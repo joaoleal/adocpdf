@@ -31,8 +31,8 @@ This project uses **OpenSpec** (`@fission-ai/openspec`), not Speckit. The order
 is **propose → apply → archive**:
 
 ```bash
-npx @fission-ai/openspec@1.9.0 status --change "<name>" --json
-npx @fission-ai/openspec@1.9.0 validate <name> --strict
+npx @fission-ai/openspec@2.4.1 status --change "<name>" --json
+npx @fission-ai/openspec@2.4.1 validate <name> --strict
 ```
 
 Planning artifacts live in `openspec/changes/<name>/`: `proposal.md`,
@@ -40,8 +40,8 @@ Planning artifacts live in `openspec/changes/<name>/`: `proposal.md`,
 carries the project context and the per-artifact rules; read it rather than
 re-deriving the conventions below.
 
-`/opsx:propose` is planning-only — it must not edit project code, even when the
-request that triggered it asks to build something.
+`/openspec-propose` is planning-only — it must not edit project code, even when
+the request that triggered it asks to build something.
 
 ## Architecture
 

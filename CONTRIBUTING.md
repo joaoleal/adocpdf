@@ -18,9 +18,9 @@ verifiable steps).
 The CLI is not installed; run it through `npx`:
 
 ```bash
-npx @fission-ai/openspec@1.9.0 list
-npx @fission-ai/openspec@1.9.0 status --change "<name>" --json
-npx @fission-ai/openspec@1.9.0 validate "<name>" --strict
+npx @fission-ai/openspec@2.4.1 list
+npx @fission-ai/openspec@2.4.1 status --change "<name>" --json
+npx @fission-ai/openspec@2.4.1 validate "<name>" --strict
 ```
 
 Read `openspec/config.yaml` for the project context and the per-artifact rules

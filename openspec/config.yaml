@@ -1,5 +1,11 @@
 schema: spec-driven
 
+# The OpenSpec skills are checked into this repo (`.agents/skills/`, linked
+# from `.claude/skills/`) so every contributor and CI agent runs the same
+# workflow version. Recording the choice stops `openspec update` offering to
+# move them to global skills.
+skillsScope: project
+
 context: |
   # adocpdf
 
