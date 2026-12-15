@@ -45,7 +45,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
 
       - name: Install cargo-mutants
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-mutants@27.1.0
 
@@ -65,7 +65,7 @@ jobs:
 
       - name: Upload the enforced-file report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-enforced
           path: mutants.out/
@@ -89,7 +89,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
 
       - name: Install cargo-mutants
-        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-mutants@27.1.0
 
@@ -101,7 +101,7 @@ jobs:
 
       - name: Upload the workspace report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-workspace
           path: mutants.out/
