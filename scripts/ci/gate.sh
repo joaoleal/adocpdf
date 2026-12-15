@@ -93,7 +93,10 @@ coverage() {
 }
 
 msrv_build() {
-    if ! rustup toolchain list | grep -q "^${MSRV}"; then
+    # Not a pipe: `grep -q` exits on the first match, and under `pipefail`
+    # the SIGPIPE that leaves `rustup` with would fail the test even though
+    # the toolchain is installed (SC2337).
+    if ! grep -q "^${MSRV}" < <(rustup toolchain list); then
         printf '    the %s toolchain is not installed\n' "$MSRV"
         printf '    install it with:  rustup toolchain install %s --profile minimal\n' "$MSRV"
         return 1
