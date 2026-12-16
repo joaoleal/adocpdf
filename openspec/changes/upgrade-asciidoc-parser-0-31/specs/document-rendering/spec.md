@@ -25,8 +25,8 @@ works around a component defect is bounded", and "An abrupt failure in a
 component is contained".
 
 **Migration**: Documents previously refused for those characters or that
-construct now render. An image or icon macro with no target is reported as an
-unsupported inline construct, with its text kept. No action is needed.
+construct now render. An image or icon macro with no target is not a macro, as
+in Asciidoctor, so its text renders as written. No action is needed.
 
 ## ADDED Requirements
 
@@ -68,7 +68,10 @@ outside the source to be read.
   marker (U+E000–U+E003), alone or in sequences shaped like that component's
   former placeholders
 - **THEN** the document renders without error
-- **AND** each such character reaches the rendered text unchanged
+- **AND** each such character is carried into the document's text unchanged,
+  as content; how it is drawn depends on whether the font in use has a glyph
+  for it, as for any other character
+- **AND** the text around it reaches the page
 - **AND** no formatting, cross-reference, footnote, passthrough or other
   structure results from it
 
@@ -99,8 +102,8 @@ and no input SHALL cause the process to abort.
   target, as in `image:[alt]`, whether written directly or assembled by
   attribute substitution
 - **THEN** the render succeeds
-- **AND** the macro is reported as an unsupported inline construct with its
-  text kept, as any other unsupported inline macro is
+- **AND** the text renders exactly as written, since a macro needs a target
+  and nothing was recognised to report
 
 #### Scenario: An ordinary empty document is unaffected
 

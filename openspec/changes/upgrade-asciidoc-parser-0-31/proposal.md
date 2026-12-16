@@ -24,7 +24,7 @@ Upstream's own regression suite (`tests/sentinels.rs`) pins that a typed
 sentinel is ordinary content.
 
 Three upstream defects that this project works around are also gone in 0.30,
-verified against 0.31.2:
+verified against 0.31.3:
 
 - the vertical-tab and form-feed hang;
 - the carriage-return-plus-whitespace hang;
@@ -37,7 +37,7 @@ it". This change is that adoption.
 
 ## What Changes
 
-- Upgrade `asciidoc-parser` from 0.29.20 to 0.31.2.
+- Upgrade `asciidoc-parser` from 0.29.20 to 0.31.3.
 - Map inline content by walking the parser's inline tree directly into the
   model's `InlineNode` tree. **Remove** the noncharacter encoding, the
   `TypesetRenderer`, the string decoder and the entity round-trip. Inline
@@ -49,8 +49,8 @@ it". This change is that adoption.
   feed, or a carriage return followed by whitespace other than a line feed, are
   no longer refused. The parser terminates on them.
 - An inline image or icon macro with no target (`image:[alt]`) is no longer
-  refused as a contained parser failure. It is reported as an unsupported
-  inline image, and its text is kept, like any other.
+  refused as a contained parser failure. It is not a macro at all, as in
+  Asciidoctor, so its text renders as written and nothing is reported.
 - A passthrough macro with an explicit substitution list (`pass:q[…]`) renders
   the author's text literally and is reported as skipped. 0.31 renders that
   body when it builds the tree, with whichever renderer the parse carries, and
@@ -126,5 +126,5 @@ None.
 - **Behaviour:** documents that were refused for the characters or constructs
   above now render. Every other document renders identically. That is the
   regression bar, and the design says how it is held.
-- **Dependency:** `asciidoc-parser` 0.31.2, `MIT OR Apache-2.0`, already
+- **Dependency:** `asciidoc-parser` 0.31.3, `MIT OR Apache-2.0`, already
   allowed by `deny.toml`. It supersedes Dependabot's PR #24.

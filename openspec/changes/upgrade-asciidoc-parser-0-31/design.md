@@ -22,14 +22,37 @@ the parser and the model, all in `crates/adocpdf-asciidoc`:
 `Content::rendered()`, which 0.31 renames to `rendered_html()`. That covers
 simple blocks, admonitions, quotes, verbatim blocks, list terms and titles.
 
-### What was verified against 0.31.2, and how
+### Why 0.31.3 and not 0.31.2
+
+The plan first targeted 0.31.2. Implementation found that, in 0.31.2, a section
+heading's inline tree and the document title's inline tree are crate-private:
+`section_title_content()` is `pub(crate)`, and only the rendered string is
+public. Reading either would have needed a string renderer, which is the in-band
+encoding this change removes. 0.31.3, published 2026-12-15, makes both public
+(upstream #1418, #1419). Every fact below was re-checked against 0.31.3, where
+its inline AST, char-ref, styled-node and inline-renderer types are unchanged
+from 0.31.2 apart from comments.
+
+### What was verified against 0.31.3, and how
 
 Each fact below was checked in this session against the published crate source
-(`~/.cargo/registry/src/*/asciidoc-parser-0.31.2`), or by running it from a
+(`~/.cargo/registry/src/*/asciidoc-parser-0.31.3`), or by running it from a
 scratch binary outside this workspace.
 
 - `Content::inlines() -> &[InlineNode]` exists. Every parse builds it, and it
   is canonical: `rendered_html()` is a fold of it (`content/content.rs:648`).
+- Every inline read `parser.rs` makes has a public tree, with one exception
+  (Decision 7):
+  - paragraph, admonition, quote and verbatim bodies: `Content::inlines()`;
+  - a list term: the `DefinedTerm` marker's `term: Content`;
+  - a block title: `IsBlock::title_content()`;
+  - a section heading: `SectionBlock::section_title_inlines()`;
+  - the document title: `Header::title_inlines()`.
+- **The exception:** a quote's attribution and citation title.
+  `QuoteBlock::attribution()` and `citetitle()` return `&str` only. For the
+  block-attribute form, the value is taken from the attribute list as is. For
+  the paragraph and Markdown forms, it is rendered with the parse's configured
+  renderer (`blocks/quote.rs:680-729`).
 - `InlineNode` variants: `Text`, `CharRef`, `Raw`, `Styled`, `Ref`, `Image`,
   `Footnote`, `Anchor`, `Ui`, `IndexTerm`, `Callout`, `Stem`, `LineBreak`.
   Each carries a `Span`.
@@ -52,10 +75,15 @@ scratch binary outside this workspace.
   placeholder pair (U+0096/U+0097, escaped by U+E005) survives inside
   attribute-list tokenising, and every reader unescapes it.
 - **Termination:** every string of length 0–4 over
-  `{CR, LF, TAB, SP, 'a', VT, FF}` parses: 2,801 inputs, 0 over 5 s, 0 panics.
+  `{CR, LF, TAB, SP, 'a', VT, FF}` parses: 2,801 inputs, 0 over 5 s, 0 panics
+  (re-run on 0.31.3 in a debug build, together with the four crash samples
+  below: 2,805 inputs, none hung, none panicked).
   The ten named reproducers from the current guards' docs all return.
 - **Panics:** `image:[]\u{2}]`, `image:[alt]` and the shorthand
-  `debug_assert!` sample all parse without panicking, in a debug build.
+  `debug_assert!` sample all parse without panicking, in a debug build. A
+  targetless `image:[alt]` is not recognised as a macro at all, as in
+  Asciidoctor: it stays as literal text and nothing is reported (found
+  during apply; the plan first assumed it would be reported).
 - Licence: `MIT OR Apache-2.0`.
 
 **Unverified:** that Typst compiles a string literal containing a noncharacter
@@ -84,7 +112,7 @@ end to end before any refusal is removed.
 
 ## Decisions
 
-### 1. Walk `Content::inlines()`; configure no inline renderer
+### 1. Walk `Content::inlines()`; the renderer is not how inlines are read
 
 **Chosen:** a recursive mapper,
 `map_inlines(&[asciidoc_parser::inlines::InlineNode], SoftBreaks) ->
@@ -101,9 +129,11 @@ treats as secondary to the tree.
 **Alternative — `render_with()` our own renderer.** Rejected for the same
 reason: it is a fold back to a string.
 
-Consequence: `Parser::with_inline_renderer` is not called. The parse carries
-the default HTML renderer, and its output reaches the model only through
-`Raw.value` for `pass:<subs>[…]`. Decision 3 closes that.
+Consequence: no inline in the model is read from a renderer's output, with
+one exception. Quote attribution and citation title have no tree, and
+Decision 7 reads them through a plain-text renderer registered with
+`Parser::with_inline_renderer`. That renderer also produces `Raw.value` for
+`pass:<subs>[…]`, which Decision 3 does not read.
 
 ### 2. The mapping, node by node
 
@@ -135,7 +165,7 @@ whether 0.31's `alt: None` needs the same derivation is settled by the
 corpus's image fixtures.
 
 `InlineNode` is matched **exhaustively, with no wildcard arm**, and the crate
-is pinned to an exact version (`=0.31.2`). A future upstream variant is then a
+is pinned to an exact version (`=0.31.3`). A future upstream variant is then a
 compile error, not a silent drop.
 
 ### 3. `pass:<subs>[…]` is reported, and its source text kept
@@ -208,11 +238,45 @@ them. The properties become:
 comment is reworded from "treating a marker as content, or content as a marker"
 to "mapping a node to the wrong structure, or source text to any structure".
 
+### 7. Quote attribution and citation title: a plain-text renderer, for now
+
+These two are the only inline reads with no public tree in 0.31.3 (see the
+verified facts). With no renderer configured, 0.31.3 hands back HTML for the
+paragraph and Markdown quote forms, and HTML must not reach the model.
+
+**Chosen (interim):** register a `PlainTextRenderer` with
+`Parser::with_inline_renderer`. It writes every construct as its plain text:
+special characters as themselves, replacements without U+200B, styled spans as
+their children, macros as their visible text. It writes no tags, no entities
+and no markers. `attribution()` and `citetitle()` are then plain text, and
+reach the model as a single text node.
+
+- **Cost:** bold and italic inside a paragraph-form or Markdown-form
+  attribution are lost. No test or spec scenario covers that formatting, and
+  the block-attribute form never had it.
+- **Side benefit:** a `pass:<subs>[…]` body's build-time value is plain text
+  rather than HTML. Decision 3 still reports it, and uses `source_text`.
+- **Not an in-band encoding:** the renderer emits nothing a reader parses
+  back, so there is no alphabet to forge and no guard to keep.
+
+**Rejected:**
+- a marker-encoding renderer for these strings, which would revive the
+  reserved alphabet and its guard;
+- re-parsing the attribution in a throwaway parse, which would see different
+  attribute state;
+- reading the HTML back, which would trust renderer markup.
+
+**Exit:** a feature request upstream asks for `QuoteBlock::attribution_inlines()`
+and `citetitle_inlines()`, mirroring the `section_title_inlines()` and
+`title_inlines()` accessors added in 0.31.3. When a release has them,
+the attribution moves to the tree mapper, the renderer is deleted, and the
+corpus shows formatting returning.
+
 ### Dependency direction and the guard
 
 No new crate and no new edge. `asciidoc-parser` stays confined to
 `adocpdf-asciidoc`, and `architecture.toml` is unchanged. The bump is
-`asciidoc-parser = "=0.31.2"` in `[workspace.dependencies]`, exact for the
+`asciidoc-parser = "=0.31.3"` in `[workspace.dependencies]`, exact for the
 reason in Decision 2. `cargo deny` already allows `MIT OR Apache-2.0`.
 
 ### Boundaries touched
@@ -224,7 +288,7 @@ reason in Decision 2. `cargo deny` already allows `MIT OR Apache-2.0`.
 - **Sandbox:** none. The `image_uri` and `icon_uri` overrides disappear with
   the renderer, and nothing in the mapper reads a file. The default renderer
   runs only for `pass:<subs>` bodies, which are discarded. It also cannot read a
-  file. Verified in the 0.31.2 source:
+  file. Verified in the 0.31.3 source:
   - the crate's only `std::fs` calls are in the `#[cfg(test)]` snapshot module;
   - images are read only through an `ImageFileHandler` registered with
     `Parser::with_image_file_handler`, which this adapter never calls;
@@ -245,7 +309,7 @@ reason in Decision 2. `cargo deny` already allows `MIT OR Apache-2.0`.
   author's text in `Text` nodes, the same literal reading 0.29 gave them, so
   coarseness cannot introduce markup.
 - [A new upstream panic appears] → Containment is kept, and the weekly fuzz job
-  still runs `parse_plan_emit` against 0.31.2. The known-crashes record starts
+  still runs `parse_plan_emit` against 0.31.3. The known-crashes record starts
   empty and grows only by deliberate entries.
 - [Typst rejects a newly admitted character, or sets it wrongly] → Task 2.1 tests it
   before the guards go. If Typst rejects one, the spec's "bounded refusal" rule
