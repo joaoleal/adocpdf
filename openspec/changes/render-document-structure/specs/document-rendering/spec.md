@@ -45,8 +45,9 @@ text. A header with none of these SHALL render exactly as it does today.
 ### Requirement: Sections are numbered when the document asks
 
 When a document enables section numbering, the system SHALL number each section
-heading up to the depth the document sets, with the number the language
-assigns, set as part of the heading wherever the heading appears.
+heading up to the depth the document sets, as Asciidoctor PDF numbers it, set
+as part of the heading wherever the heading appears. A number SHALL be printed
+with a trailing period, as in "1.2.".
 
 A document that does not enable numbering SHALL have no numbers. Turning
 numbering off part-way SHALL leave the sections after that point unnumbered.
@@ -76,6 +77,33 @@ numbering off part-way SHALL leave the sections after that point unnumbered.
 - **THEN** the discrete heading carries no number
 - **AND** the second section's number is the one it would have had without it
 
+### Requirement: Special sections are unnumbered unless every section is numbered
+
+A special section — one styled as a preface, abstract, glossary, colophon,
+dedication, acknowledgments, bibliography, index or another special style, or
+a manual page's Synopsis — SHALL NOT be numbered and SHALL NOT consume a
+number unless the document sets section numbering to `all`. A section nested
+in a special section SHALL be numbered only if that special section is.
+
+#### Scenario: A special section takes no number
+
+- **WHEN** a document enables section numbering and has a section, then a
+  section styled as a glossary, then another section
+- **THEN** the glossary heading carries no number
+- **AND** the headings of the other two read "1." and "2."
+
+#### Scenario: A section inside an unnumbered special section is unnumbered
+
+- **WHEN** a numbered document has a section styled as a preface containing a
+  subsection
+- **THEN** neither the preface nor its subsection carries a number
+
+#### Scenario: Numbering every section includes special sections
+
+- **WHEN** a document sets section numbering to `all` and has a section styled
+  as a glossary between two sections
+- **THEN** the three headings read "1.", "2." and "3."
+
 ### Requirement: Appendices are lettered
 
 A section styled as an appendix SHALL be lettered in sequence and its heading
@@ -91,6 +119,12 @@ content.
 - **WHEN** a document has two sections styled as appendices
 - **THEN** their headings begin "Appendix A:" and "Appendix B:"
 
+#### Scenario: An appendix is lettered, not numbered
+
+- **WHEN** a numbered document has two sections and then an appendix
+- **THEN** the appendix heading begins "Appendix A:" and carries no number
+- **AND** the two sections read "1." and "2."
+
 #### Scenario: An appendix's subsections follow its letter
 
 - **WHEN** a numbered document has an appendix with a subsection
@@ -100,6 +134,11 @@ content.
 
 - **WHEN** a document sets the appendix caption to "Annex"
 - **THEN** its first appendix heading begins "Annex A:"
+
+#### Scenario: An unset caption leaves the letter
+
+- **WHEN** a document unsets the appendix caption
+- **THEN** its first appendix heading begins "A." with no caption word
 
 ### Requirement: Special sections render as sections
 
@@ -158,18 +197,95 @@ outline.
 - **THEN** sections do not begin on new pages
 - **AND** the title is set at the top of the first page as before
 
+### Requirement: Chapters and parts carry their signifier in a book
+
+In a book, a numbered chapter's heading SHALL begin with the chapter signifier
+and its number ("Chapter 1. Title"), and a numbered part's with the part
+signifier and its roman numeral ("Part I: Title"). Parts SHALL be numbered only
+when the document asks. The document outline SHALL show the heading's text;
+the table of contents SHALL omit the signifier. Articles, appendices and
+unnumbered chapters or parts SHALL have no signifier.
+
+#### Scenario: A numbered chapter carries the default signifier
+
+- **WHEN** a book enables section numbering and has a chapter titled "Intro"
+- **THEN** its heading and its document outline entry read "Chapter 1. Intro"
+
+#### Scenario: The table of contents omits the signifier
+
+- **WHEN** a numbered book with a chapter titled "Intro" asks for a table of
+  contents
+- **THEN** the entry for the chapter reads "1. Intro"
+
+#### Scenario: A numbered part carries its signifier
+
+- **WHEN** a book asks for part numbering and has two parts
+- **THEN** their headings begin "Part I:" and "Part II:"
+- **AND** their table-of-contents entries begin "I:" and "II:"
+
+#### Scenario: Parts are unnumbered unless asked
+
+- **WHEN** a numbered book has a part and does not ask for part numbering
+- **THEN** the part heading is its title alone
+
+#### Scenario: Chapters count across parts
+
+- **WHEN** a numbered book has two parts of two chapters each
+- **THEN** the chapters are numbered 1 to 4 in order
+
+#### Scenario: An article has no signifier
+
+- **WHEN** a numbered article has a section
+- **THEN** its heading begins "1." with no signifier
+
+### Requirement: The document chooses the signifier
+
+The signifier SHALL be "Chapter" or "Part" when the document does not specify
+one, the document's own word when it sets one, and absent when it unsets it.
+A signifier SHALL be content only, under the same rule as all other source
+text.
+
+#### Scenario: A document-defined signifier is used
+
+- **WHEN** a numbered book sets the chapter signifier to "Kapitel"
+- **THEN** its first chapter heading begins "Kapitel 1."
+
+#### Scenario: An unset signifier leaves the number
+
+- **WHEN** a numbered book unsets the chapter signifier
+- **THEN** its first chapter heading begins "1." with no word before it
+
+#### Scenario: A signifier cannot become an instruction
+
+- **WHEN** a book sets its chapter signifier to text resembling a rendering
+  directive
+- **THEN** it appears as literal text before the chapter number
+- **AND** the layout is unchanged by its presence
+
 ### Requirement: An unhonoured doctype is reported
 
 A doctype other than article or book SHALL be named in the skipped report, and
-the document SHALL render as an article.
+the document SHALL be laid out as an article. For a manual page, each of the
+manual-page header attributes it sets — its name, purpose and volume — SHALL
+also be named in the skipped report, since the section Asciidoctor PDF
+generates from them is not set.
 
 A level-0 heading in a document that is not a book SHALL render as a heading no
 less prominent than a level-1 section, and SHALL NOT be reported as a part.
 
 #### Scenario: A manual page renders as an article
 
-- **WHEN** a document declares the manpage doctype
-- **THEN** the render succeeds and every section appears
+- **WHEN** a document declares the manpage doctype and sets its name and
+  purpose
+- **THEN** the render succeeds and every section appears, laid out as in an
+  article
+- **AND** the doctype, the name and the purpose are each named in the skipped
+  report
+
+#### Scenario: An inline document renders as an article
+
+- **WHEN** a document declares the inline doctype
+- **THEN** the render succeeds and its content is laid out as in an article
 - **AND** the doctype is named in the skipped report
 
 ### Requirement: A table of contents lists the sections
@@ -209,14 +325,25 @@ one placed at the preamble after the preamble, and one placed by macro where the
 macro appears. A placement that names a side column SHALL be treated as
 automatic.
 
-A table-of-contents macro in a document that has not asked for macro placement
-SHALL be reported, and SHALL NOT produce a table of contents.
 
 #### Scenario: Placed by macro
 
 - **WHEN** a document asks for macro placement and has the macro after its
   first section
 - **THEN** the table of contents appears after the first section's content
+
+### Requirement: A table of contents that cannot be placed is reported
+
+A table-of-contents macro in a document that has not asked for macro placement,
+and a request for preamble placement in a document without a preamble, SHALL
+each be named in the skipped report and SHALL NOT produce a table of contents.
+
+#### Scenario: Preamble placement without a preamble
+
+- **WHEN** a document asks for preamble placement and its first section
+  follows the header directly
+- **THEN** no table of contents is set
+- **AND** the table of contents is named in the skipped report
 
 #### Scenario: A stray macro is reported
 
@@ -227,10 +354,11 @@ SHALL be reported, and SHALL NOT produce a table of contents.
 
 ### Requirement: Unhonoured IDs, roles and options are reported
 
-An explicit ID on a block, section or inline span, a role on a block or section
-that the renderer does not honour, and an option that nothing in the renderer
-acts on SHALL each be named in the skipped report with its location, and the
-content carrying it SHALL render unchanged.
+An explicit ID on a block or section, a role on a block or section that the
+renderer does not honour, and an option that nothing in the renderer acts on
+SHALL each be named in the skipped report with its location, and the content
+carrying it SHALL render unchanged. Each explicit ID SHALL be reported in an
+entry of its own.
 
 An ID the parser generated rather than the author wrote SHALL NOT be reported.
 
@@ -239,6 +367,11 @@ An ID the parser generated rather than the author wrote SHALL NOT be reported.
 - **WHEN** a section heading carries an explicit ID
 - **THEN** the section renders as it would without one
 - **AND** the ID is named in the skipped report
+
+#### Scenario: Every explicit ID is reported
+
+- **WHEN** a document has two blocks, each with its own explicit ID
+- **THEN** the skipped report names each ID in a separate entry
 
 #### Scenario: A generated ID is not reported
 

@@ -8,15 +8,17 @@ later groups start from a skipped report that already names what they fix.
       every option on any block or section, in `adocpdf-asciidoc`'s mapper
       (design D9). Verified by mapper tests that an explicit section ID, a role
       on an example block and an option on a paragraph are each reported with
-      their location and leave the rendered content unchanged, and that a
-      document with only generated section IDs reports nothing about IDs. Any
+      their location and leave the rendered content unchanged, that two
+      explicit IDs produce two entries, and that a document with only
+      generated section IDs reports nothing about IDs. Any
       option exempted as already applied by the parser is exempted only with a
       test proving the parser applied it.
-- [ ] 1.2 Report an inline span's `Styled::id` through `Frame::Unsupported`
-      instead of dropping it, keeping its text. Verified by an `inline.rs` test
-      that `[#x]#text#` renders `text` and reports `id "x"`, by the `properties`
-      module still passing, and by
-      `PROPTEST_CASES=50000 cargo test -p adocpdf-asciidoc --lib properties::`.
+- [ ] 1.2 Confirm that the separate change `report-span-ids-and-options`,
+      which reports an inline span's ID and options, has merged, and rebase
+      onto it; do not re-implement it here (design D9). Verified by an
+      existing `inline.rs` test showing `[#x]#text#` renders `text` and
+      reports `id "x"`. If that change has not merged when this task is
+      reached, stop and ask rather than duplicating it.
 - [ ] 1.3 Move the "Roles, IDs, options" and "Auto and custom IDs" rows in
       `docs/asciidoc-support.md` to tier 3, and record in its prose that IDs,
       unhonoured roles and options are reported, and the embedded-anchor gap
@@ -56,11 +58,21 @@ later groups start from a skipped report that already names what they fix.
       appendix label, validated on construction) and an optional appendix
       caption to `Section` in `adocpdf-core` (design D2, D3). Verified by unit
       tests that an empty or zero-component number cannot be constructed.
-- [ ] 3.2 Map `section_number()`, `appendix_letter()` and the appendix
-      `caption()` in the mapper. Verified by mapper tests: `:sectnums:` with
+- [ ] 3.2 Compute section numbers in `adocpdf-asciidoc` by Asciidoctor PDF's
+      rule (design D2): a pure function over the mapped section tree that
+      takes the parser's `section_number()` only as the signal that numbering
+      is on at that level, leaves special sections and their descendants
+      unnumbered unless `sectnums` is `all`, counts only numbered siblings,
+      and takes `appendix_letter()` and `caption()` for appendices. Verified
+      by unit tests of the function and mapper tests: `:sectnums:` with
       nesting; `:sectnumlevels: 1`; `:sectnums!:` part-way; a discrete heading
-      between numbered sections; two appendices; an appendix subsection under
-      `:sectnums:`; `:appendix-caption: Annex`.
+      between numbered sections; a `[glossary]` section between two sections
+      (`1.`, unnumbered, `2.`); a `[preface]` with a subsection (both
+      unnumbered); `:sectnums: all` numbering the glossary; a manpage
+      `Synopsis` section unnumbered; `[abstract]` in a book numbered as a
+      chapter; two appendices; an appendix subsection under `:sectnums:`
+      (`A.1.`); `:appendix-caption: Annex`; `:appendix-caption!:` giving
+      `A.`. Each test's expected numbers are the ones Asciidoctor PDF prints.
 - [ ] 3.3 Plan and emit numbered and captioned headings, the number formatted
       with a trailing period and passed through `markup::string_literal`.
       Verified by an emitter test, a render-level test that the heading text and
@@ -73,33 +85,67 @@ later groups start from a skipped report that already names what they fix.
       and an updated `list_presentation.rs` case.
 - [ ] 3.5 Mark "Section numbering" `honoured` and "Special sections"
       `partial (tier 5)` with samples, naming bibliography (tier 3) and index
-      (tier 5) in the prose. Verified by green `support_inventory.rs`.
+      (tier 5) in the prose. State that numbering follows Asciidoctor PDF
+      rather than the parser, and the one known divergence: `sectnums`
+      switched between `all` and a plain value part-way is read from its
+      final value (design D2). Verified by green `support_inventory.rs`.
+- [ ] 3.6 Draft an upstream issue for `asciidoc-parser` describing the
+      numbering divergence: with plain `sectnums`, special sections are
+      numbered and the sections after them count on from them, where
+      Asciidoctor (`parser.rb`, `initialize_section`; `abstract_block.rb`,
+      `assign_numeral`) leaves them unnumbered and consuming nothing. Include
+      a minimal document, the parser's numbers, Asciidoctor's, and the source
+      lines. Hand the draft to the user for review; **never post it**.
+      Verified by the user having the draft.
 
 ## 4. Doctype, parts and chapters
 
-- [ ] 4.1 Add `Doctype::{Article, Book}` to `Document` and `Block::Part` to
-      `adocpdf-core` (design D4, D8). Verified by unit tests, and by the
-      workspace compiling with every `Block` match exhaustive.
+- [ ] 4.1 Add `Doctype::{Article, Book}` to `Document`, `Block::Part` with an
+      optional validated part number and an optional signifier, and an
+      optional signifier on `Section`, to `adocpdf-core` (design D4, D8, D10).
+      Verified by unit tests, including that a zero part number cannot be
+      constructed, and by the workspace compiling with every `Block` match
+      exhaustive.
 - [ ] 4.2 Read the doctype in the mapper; under `book` map a level-0 section to
-      a `Part` holding its chapters; report any doctype other than article and
-      book. Verified by mapper tests: a part with two chapters; a level-0
-      heading in an article still clamped to level 1; `:doctype: manpage`
-      reported and planned as an article.
+      a `Part` holding its chapters, numbering parts when `partnums` is set;
+      give each numbered chapter and numbered part its signifier — the
+      attribute's value, `Chapter`/`Part` when unspecified, none when unset
+      (design D10); report any doctype other than article and book, and under
+      `manpage` each of `manname`, `manpurpose` and `manvolnum` that is set
+      (design D8). Verified by mapper tests: a part with two chapters; two
+      parts with `:partnums:` and without `:sectnums:` numbered I and II; a
+      part without `:partnums:` unnumbered; chapters numbered across parts;
+      the default, overridden (`:chapter-signifier: Kapitel`) and unset
+      (`:chapter-signifier!:`) chapter signifier, which also pins the
+      `has_attribute` reading of an unset attribute; no signifier on an
+      appendix, an unnumbered chapter or in an article; a level-0 heading in
+      an article still clamped to level 1; `:doctype: manpage` with
+      `manname` and `manpurpose` reporting all three and planned as an
+      article; `:doctype: inline` reported and planned as an article.
 - [ ] 4.3 Plan the book layout in `adocpdf-domain`: header as a title page,
       a page break before every part and chapter, merged with a geometry theme
-      break at the same point, and an outline depth on every heading item
-      offset by one when parts exist (design D4, D5). Verified by planner unit
-      tests, including `forced_page_breaks()` for a chapter that also changes
-      geometry, and that an article plans no extra breaks.
-- [ ] 4.4 Emit the title page, part headings and the depth-offset headings.
-      Verified by render-level tests in `adocpdf-cli/tests` reading the laid-out
-      pages: the title page holds only the header, each chapter starts a page,
-      a geometry-changing chapter adds no blank page, and the PDF outline nests
-      chapters under parts.
+      break at the same point, an outline depth on every heading item offset
+      by one when parts exist, and on every heading item both its formal text
+      (signifier, number, title) and its table-of-contents form (number,
+      title) (design D4, D5, D10). Verified by planner unit tests, including
+      `forced_page_breaks()` for a chapter that also changes geometry, the two
+      forms of a signified chapter, and that an article plans no extra
+      breaks.
+- [ ] 4.4 Emit the title page, part headings, the depth-offset headings and
+      the signifiers, every signifier and part number through
+      `markup::string_literal`. Verified by render-level tests in
+      `adocpdf-cli/tests` reading the laid-out pages: the title page holds only
+      the header, each chapter starts a page, a geometry-changing chapter adds
+      no blank page, the PDF outline nests chapters under parts, a chapter
+      heading and its outline entry read `Chapter 1. Title`, a numbered part
+      reads `Part I: Title`; and by an injection case with a hostile
+      `chapter-signifier`.
 - [ ] 4.5 Mark "Parts and chapters" `honoured` and "Doctype"
-      `partial (tier 5)` with samples, and say in the prose what `manpage` and
-      `inline` do; update `README.md`. Verified by green
-      `support_inventory.rs`.
+      `partial (tier 5)` with samples. Say in the prose that `manpage` is laid
+      out as an article with its header attributes reported and its generated
+      Name section scheduled for tier 5, and that `inline` is laid out as an
+      article by design and never gets special handling (design D8); update
+      `README.md`. Verified by green `support_inventory.rs`.
 
 ## 5. Table of contents
 
@@ -108,33 +154,40 @@ later groups start from a skipped report that already names what they fix.
       the range `toclevels` allows cannot be constructed.
 - [ ] 5.2 Place it in the mapper per `toc_mode()`, and keep reporting a
       `toc::[]` outside macro placement. Verified by mapper tests for `auto`,
-      `left`, `preamble` (with and without a preamble), `macro`, a stray macro
-      and `:toc!:`.
+      `left`, `preamble` with a preamble, `preamble` without one (no contents,
+      and the request reported), `macro`, a stray macro and `:toc!:`.
 - [ ] 5.3 Plan and emit it with the engine's `outline`, its title through
       `markup::string_literal`, its depth offset when parts exist, on its own
-      page under `book`. Verified by render-level tests: entries in order with
-      page numbers, `:toclevels: 1` respected, `:toc-title: Contents` used, a
-      discrete heading absent; by a byte-identical repeated render of a
-      document with a table of contents; and by an injection case with a
-      hostile `toc-title`.
+      page under `book`, each entry showing the heading's table-of-contents
+      form. Start with a spike settling how an entry is made to read
+      differently from its heading (design D7); if the engine cannot, take
+      the fallback and record it in `docs/asciidoc-support.md` as a
+      divergence. Verified by render-level tests: entries in order with page
+      numbers, `:toclevels: 1` respected, `:toc-title: Contents` used, a
+      discrete heading absent, a chapter entry reading `1. Title` and a
+      numbered part's `I: Title`; by a byte-identical repeated render of a
+      document with a table of contents; and by injection cases with a
+      hostile `toc-title` and a hostile `chapter-signifier`.
 - [ ] 5.4 Mark "Table of contents" `honoured` with a sample and update
       `README.md`. Verified by green `support_inventory.rs`.
 
 ## 6. Integration
 
 - [ ] 6.1 Render one document using every construct this change honours —
-      a book with parts, numbered chapters, an appendix, a glossary, a header
-      with subtitle, authors and revision, and a table of contents — and read
-      the pages rather than trusting the suite. Verified by the title page,
-      contents page numbers, part and chapter breaks, and the appendix caption
-      appearing as the specs describe, with nothing in the skipped report but
-      what is deliberately unhonoured.
+      a book with numbered parts, numbered chapters, an appendix, a glossary,
+      a header with subtitle, authors and revision, and a table of contents —
+      and read the pages rather than trusting the suite. Where Asciidoctor PDF
+      is available, render the same document with it and compare the headings,
+      numbers and contents entries. Verified by the title page, contents page
+      numbers, part and chapter breaks, `Chapter N.` headings with
+      signifier-free contents entries, an unnumbered glossary, and the
+      appendix caption appearing as the specs describe, with nothing in the
+      skipped report but what is deliberately unhonoured.
 - [ ] 6.2 Run `scripts/ci/gate.sh`, holding the 90% coverage floor without
       lowering it. Verified by a green gate across all eighteen jobs.
 
 ## Workflow follow-up
 
-- Answer design.md's open questions before 3.2 (numbering of special
-  sections), 1.1 (reporting explicit IDs) and 4.5 (the Doctype row's status);
-  the tasks follow each question's stated default otherwise.
+- Hand the upstream issue drafted in 3.6 to the user; posting it is their
+  decision.
 - Archive the change once implemented and reviewed.

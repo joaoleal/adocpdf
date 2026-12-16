@@ -55,6 +55,59 @@ a sample of each and reading the skipped report and the PDF text):
 - Built-in defaults: `appendix-caption` = `Appendix`, `version-label` =
   `Version`, `toc-title` = `Table of Contents`. No `chapter-signifier` default
   exists, and the source says `partnums` is not modelled.
+- `Document::attribute_value`, `has_attribute` and `is_attribute_set` report
+  the document's **final** attribute state, not the value at a given block.
+  `attribute_value` returns `InterpretedValue::Unset` both for an absent
+  attribute and an explicitly unset one; `has_attribute` is documented as true
+  "whether or not it is set", so `has_attribute && !is_attribute_set` is the
+  explicit unset (read from the rustdoc in `document/document.rs`; a test pins
+  it).
+- **Where the parser departs from Asciidoctor:** `sectnums_active` has no style
+  check, so with plain `:sectnums:` a `[glossary]`, `[preface]` or other
+  special section takes a number and the sections after it count on from it.
+
+**What Asciidoctor and Asciidoctor PDF do** (read in their `main` branches,
+December 2026). Where the two renderers differ from the parser, this change
+follows Asciidoctor PDF.
+
+- `asciidoctor` `parser.rb`, `initialize_section`: a section with a style other
+  than `abstract`-in-a-book or `sectN` is **special**, and a level-0 special
+  section becomes level 1. A special section is numbered only if it is an
+  appendix, or if `sectnums` is `all` — then, in a book, a level-1 one is
+  numbered as a chapter. With plain `sectnums`, a non-special section at level
+  1 or deeper is numbered, but a section nested in a special section (which
+  inherits `special` from its parent, `section.rb`) is numbered only if its
+  parent is. In a book, a level-0 section is a part, numbered when `partnums`
+  is set, independently of `sectnums`. Under `manpage`, a section titled
+  `Synopsis` is special. `[abstract]` in a book is an ordinary chapter.
+  `sectnums` is read at the section's position.
+- `asciidoctor` `abstract_block.rb`, `assign_numeral`: an unnumbered section
+  consumes no number. An appendix takes its numeral from the `appendix-number`
+  counter (`A`, `B`, …) and the caption `"{appendix-caption} {letter}: "`, or
+  `"{letter}. "` when `appendix-caption` is unset. Chapters take theirs from
+  one `chapter-number` counter, so chapters are numbered across parts, not
+  per part. Parts are numbered in roman numerals.
+- `asciidoctor` `section.rb`, `sectnum`: a number prints with a trailing
+  period (`1.`, `1.1.`, `A.1.`), which settles what was unverified here.
+- `numbered` is not a block option: `parser.rb` treats it only as a legacy
+  alias of the `sectnums` attribute.
+- `asciidoctor-pdf` `ext/asciidoctor/section.rb`, `numbered_title`: a section
+  is set with its number only when it is numbered, has no caption and its
+  level is within `sectnumlevels` (default 3). In a book, a numbered level-1
+  section's heading is `Chapter 1. Title` — the `chapter-signifier`, `Chapter`
+  when the attribute is unspecified and nothing when it is explicitly unset —
+  and a numbered part's is `Part I: Title` (`part-signifier`, same rule,
+  `Part`). The table of contents uses the form without the signifier
+  (`1. Title`, `I: Title`); the heading and the PDF outline use the form with
+  it (`converter.rb`, `TitleStyles` and `add_outline_level`). Articles get no
+  signifier. An appendix uses its caption, never a signifier.
+- `asciidoctor-pdf` `converter.rb`: the table of contents is set at the top
+  for any `toc` placement other than `macro` and `preamble`, so `left` and
+  `right` become top. A `preamble` placement is set only from
+  `convert_preamble`, so a document without a preamble gets no table of
+  contents. For `manpage` with `manpurpose` set, a "Name" section is generated
+  (`generate_manname_section`); otherwise the document is laid out like any
+  other.
 
 **What the engine offers** (`typst-library` 0.15.1): `outline` takes
 `title: Smart<Option<Content>>`, `depth: Option<NonZeroUsize>` and a `target`
@@ -66,8 +119,11 @@ selector defaulting to headings; `heading` takes `level: NonZeroUsize`,
 
 **Goals:**
 
-- The structure the parser computed reaches the page unchanged: no number,
-  letter or caption is recomputed here.
+- The page matches Asciidoctor PDF: the numbers, captions and signifiers a
+  document gets are the ones Asciidoctor PDF would print for it.
+- The AsciiDoc rules that decide them stay in the AsciiDoc adapter. The domain
+  and the emitter receive finished model values and know nothing of
+  `sectnums`, special sections or signifier attributes.
 - Every structural decision — which page a part or chapter starts on, where the
   title page ends — is made in the domain planner, where it can be tested
   without the engine.
@@ -91,41 +147,76 @@ construct changes the `Document`/`Section` model and whether it can be tested
 without the others; the seven document-structure rows fail the second test
 together, and the two ID rows fail the first.
 
-### D2 — Section numbers come from the parser, as model values
+### D2 — Section numbers are computed in the AsciiDoc adapter, by Asciidoctor PDF's rule
 
 `adocpdf-core` gains `SectionNumber`: a non-empty sequence of positive
 components, with an optional leading label for an appendix's letter. It
-validates on construction. The mapper copies `components()` and
-`appendix_letter()` across; the planner carries it; the emitter formats it
-(`1.2.`, `A.1.`) and passes the result through `markup::string_literal`.
+validates on construction. The planner carries it; the emitter formats it
+(`1.2.`, `A.1.`, always with the trailing period Asciidoctor's `sectnum`
+prints) and passes the result through `markup::string_literal`.
+
+**The numbers are not copied from the parser.** The parser numbers special
+sections and counts on from them (Context), which Asciidoctor PDF does not. So
+`adocpdf-asciidoc` computes the components itself, in one pass over the
+sections in document order, applying the rule quoted in Context:
+
+1. A section is a **candidate** for a number only where the parser gave it
+   one. That is the parser's answer to "is `sectnums` on at this point, and is
+   this level within `sectnumlevels`", which it gets right, toggling included;
+   the adapter does not re-derive it.
+2. A candidate is **numbered** unless it is special — a styled section, a
+   section nested in a special section, or `Synopsis` under `manpage` — and is
+   neither an appendix nor numbered by `sectnums` being `all`. A section nested
+   in a special section is numbered only if its parent is.
+3. A numbered section takes the next number among its numbered siblings;
+   chapters (level 1 in a book) count across the whole book, parts included.
+   An unnumbered section consumes nothing.
+4. An appendix takes the parser's `appendix_letter()` and `caption()` (D3) and
+   counts as numbered for rule 2, so its subsections become `A.1.`.
+
+The parser's own components are read only for rule 1. If the parser's
+numbering is fixed upstream, rule 3 can go back to copying them; the tests
+written for this pass are the ones that would prove it.
+
+**Why the adapter, not the domain.** Which sections are special, what
+`sectnums: all` means and when a section is a chapter are the AsciiDoc
+language's rules. The domain must not know AsciiDoc, and the adapter is the
+ring that already translates the parser's output into the model, so the rule
+lives beside the mapper, as a pure function over the mapped section tree with
+its own unit tests. The model still receives a finished `SectionNumber`.
+
+**`sectnums: all` is read from the final attribute state.** The parser exposes
+no per-position attribute value (Context), so a document that switches
+`sectnums` between `all` and a plain value part-way is numbered as its last
+value says. Switching `sectnums` on and off is unaffected — rule 1 handles it.
+This is a known divergence, recorded in the inventory's prose.
 
 **Alternative rejected: the engine's `numbering`.** Typst could number headings
 itself, but then the engine chooses the number — the argument the list
 positions already settled — and it knows nothing of `sectnums` being switched
-off mid-document or of a document-set `appendix-number`.
+off mid-document, of special sections or of a document-set `appendix-number`.
 
-**Alternative rejected: recomputing in the domain.** It would duplicate the
-language's rules (levels, toggling, appendix counters) in a ring that must not
-know AsciiDoc, and two implementations of one rule eventually disagree.
-
-**The trailing period** (`1.1.` rather than `1.1`) is what Asciidoctor's
-converters print; `SectionNumber`'s `Display` in the parser omits it. That
-Asciidoctor PDF prints the same is **unverified**.
-
-**Special-section numbering follows the parser.** `sectnums_active` has no
-style check, so a numbered `[glossary]` section takes a number and the sections
-after it count on from it. Asciidoctor's documentation is understood to leave
-special sections unnumbered unless `sectnums` is `all` — **unverified**, and
-an open question below.
+**Alternative rejected: following the parser.** It is the implementation that
+already exists, but after a `[glossary]` section it prints `2.` where
+Asciidoctor PDF prints `1.`, and the project's rule is to match Asciidoctor
+PDF. The divergence is drafted as an upstream issue (tasks.md, 3.6) so the
+correction can eventually move to where it belongs.
 
 ### D3 — An appendix shows its caption, its subsections their number
 
 The appendix root's heading is set as the parser's `caption()` followed by the
 title, and the caption is not combined with a number: `Appendix A: Title`,
 never `A. Appendix A: Title`. Its subsections carry their `SectionNumber`
-(`A.1.`). The caption comes from a document attribute, so it is **content**: it
-is read with `map_plain_text`, as an attribution is, and modelled as
-`InlineText` on the section, never as part of the number.
+(`A.1.`) when `sectnums` is on (D2). The caption comes from a document
+attribute, so it is **content**: it is read with `map_plain_text`, as an
+attribution is, and modelled as `InlineText` on the section, never as part of
+the number. An appendix is captioned whether or not `sectnums` is set, and
+never carries a chapter signifier (D10).
+
+With `:appendix-caption!:` Asciidoctor sets the caption `A. ` (Context).
+Whether the parser's `caption()` does the same is **unverified**; if it does
+not, the adapter builds `{letter}. ` itself, and a test pins the result either
+way.
 
 ### D4 — A part is its own block, and the engine's levels shift under it
 
@@ -135,7 +226,8 @@ construction, and widening it would let a level-0 section appear in an article,
 where it means nothing. The mapper produces a part only under `book`; under any
 other doctype a level-0 section keeps today's behaviour (clamped to level 1).
 What the parser produces for a level-0 heading in an article is
-**unverified**; the existing clamping covers whatever it is.
+**unverified**; the existing clamping covers whatever it is. A part also
+carries an optional number and signifier (D10).
 
 The engine has no level 0, so in a document containing a part the planner gives
 every heading an outline depth one greater than its level, and a part depth 1.
@@ -192,15 +284,18 @@ the mapper:
 | `toc_mode()` | Position |
 |---|---|
 | `Auto`, `Left`, `Right`, `Top`, `Bottom` | first body block |
-| `Preamble` | after the preamble's blocks |
+| `Preamble` | after the preamble's blocks; nowhere, and reported, without a preamble |
 | `Macro` | where `Block::Toc` appears |
 | `Disabled` | nowhere |
 
 A `Block::Toc` under any mode but `Macro` is reported as today. The side-column
 modes become `Auto` because a page has no side column; Asciidoctor PDF does
-the same — **unverified**. Where `Preamble` is asked for and the document has no
-preamble, the contents go after the header — Asciidoctor's behaviour there is
-**unverified**.
+the same (Context). Where `Preamble` is asked for and the document has no
+preamble, **no** table of contents is set, as in Asciidoctor PDF, and the
+request is named in the skipped report so the absence is not silent.
+
+Each entry shows a heading's **table-of-contents form**: its number or caption
+and its title, without a chapter or part signifier (D10).
 
 The emitter sets it with `outline(title: <string_literal>, depth: <n>)`, with
 `n` offset by one when the document has parts (D4). The engine computes page
@@ -209,15 +304,44 @@ Whether a string literal is accepted where `title` expects content is
 **unverified**; `text(<string_literal>)` is the fallback. Under `book`, the
 contents sit on their own page(s) after the title page (D5).
 
+How an entry is made to read differently from its heading (`1. Title` against
+`Chapter 1. Title`) is **unverified**. The candidate is to carry the
+table-of-contents form on the heading — its `supplement` or a metadata value,
+both built with `markup::string_literal` — and have an emitted `outline.entry`
+show rule set that form in place of the heading's body. A spike settles it
+before the emitter work (tasks.md, 5.3). If the engine cannot do it, the
+fallback sets the signifier in the entry too, and the inventory records that
+as a divergence rather than leaving it silent.
+
 ### D8 — Doctype
 
 `Document` gains `Doctype::{Article, Book}`, read from
-`attribute_value("doctype")`. Any other value is reported
-(`doctype "manpage"`) and the document is planned as an article.
+`attribute_value("doctype")`. The model has no third value: nothing in the
+domain would treat one differently.
+
+- **`manpage`** is laid out like an article and reported
+  (`doctype "manpage"`). What Asciidoctor PDF adds to the article layout — the
+  "Name" section it generates from `manname` and `manpurpose` — is deferred to
+  **tier 5**, beside the other generated section, the index. Until then
+  `manname`, `manpurpose` and `manvolnum`, where set, are each reported as
+  unsupported, because they are content Asciidoctor PDF would have printed.
+  The one manpage rule that changes numbering — a `Synopsis` section is
+  special — is applied now, in D2, because the numbering pass is where it
+  belongs and leaving it out would print a number Asciidoctor PDF does not.
+- **`inline`** is laid out like an article and reported. It never gets special
+  handling: it is the doctype for converting a single paragraph into an
+  embeddable fragment, which a paged PDF has no use for, and Asciidoctor PDF
+  gives it none either.
+- Any other value is reported by name and laid out like an article.
+
+The inventory's Doctype row is therefore `partial (tier 5)`: `article` and
+`book` are honoured; `manpage` is laid out but its Name section is not
+generated; `inline` is laid out as an article by design.
 
 ### D9 — Reporting what is not honoured
 
-The mapper reports, at the block's location:
+The mapper reports, at the block's location, until tier 3 gives IDs something
+to link to:
 
 - an **explicit** ID — `attrlist().id()` or `anchor()`, never `IsBlock::id()`,
   which returns generated section IDs;
@@ -226,14 +350,54 @@ The mapper reports, at the block's location:
 - every option, except those a test shows the parser already applied (for
   example, whether `%hardbreaks` is applied upstream is **unverified**).
 
-The inline mapper reports a span's `Styled::id` through the existing
-`Frame::Unsupported`, which keeps its text.
+**Every explicit ID is reported, one entry each.** Nothing visible is lost when
+an ID is dropped, but the project's rule is that nothing is dropped without a
+report, and the inventory already promises one. It also matches the separate
+change `report-span-ids-and-options`, which reports an inline span's ID and
+options through `Frame::Unsupported`; this change does not re-implement that,
+and relies on it having landed (tasks.md, 1.2).
+
+`numbered` is not an option (Context), so no `%numbered` exemption is needed.
 
 **Known gap:** an anchor embedded at the end of a section title
 (`== Title [[id]]`) is stored by the parser in the same field as a generated ID,
 and the accessor that distinguishes them is `#[cfg(test)]`. It is not reported.
 Reading the title's source span for `]]` would be reconstructing structure from
 text, which this project does not do.
+
+### D10 — Chapter and part signifiers, as Asciidoctor PDF prints them
+
+In a book, a numbered chapter's heading reads `Chapter 1. Title` and a numbered
+part's `Part I: Title`. The table of contents reads `1. Title` and `I: Title`;
+the PDF outline uses the heading's form. An article never has a signifier, nor
+does an appendix, an unnumbered chapter or an unnumbered part.
+
+- **The label is content.** `chapter-signifier` and `part-signifier` are
+  document attributes, and their defaults `Chapter` and `Part` are words the
+  reader sees. All of them reach the markup through `markup::string_literal`,
+  like any other text, and the injection tests gain a hostile signifier.
+- **The AsciiDoc rule stays in the adapter.** The adapter decides the label:
+  the attribute's value when set, the default when it is unspecified, none
+  when it is explicitly unset (`:chapter-signifier!:`, read with
+  `has_attribute` as in Context). The default words are literals in
+  `adocpdf-asciidoc`, because "unspecified means `Chapter`" is an Asciidoctor
+  PDF rule, not a domain one. The model gains `signifier: Option<InlineText>`
+  on `Section` and on `Part`; the domain carries it and never invents one.
+- **Part numbers.** `asciidoc-parser` does not model `partnums`, so the adapter
+  numbers parts itself when `partnums` is set, in order, independently of
+  `sectnums` (Context). `Part` gains an optional number, a positive integer the
+  model validates; the emitter formats it in roman numerals (`I`, `II`) with
+  the colon Asciidoctor PDF prints, and passes the result through
+  `markup::string_literal`.
+- **Which form goes where** is decided by the planner from model values only:
+  the heading item carries the formal text (signifier, number, title) and the
+  table-of-contents form (number, title); the emitter sets each where it
+  belongs (D7).
+
+**Alternative rejected: leaving the signifier out until the parser or a theme
+defines it.** That was this design's first answer. It prints a heading
+Asciidoctor PDF does not, and the label is a document attribute rather than a
+theme setting, so the document already says what it is.
 
 ### Dependency direction and the guard
 
@@ -244,8 +408,10 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
 ### Boundaries this change touches
 
 - **Injection.** Subtitle, author names and emails, revision fields, the
-  appendix caption and letter, the contents title and the formatted section
-  number are all source-derived and all reach the markup through
+  appendix caption and letter, the chapter and part signifiers (the default
+  words included), the contents title, the formatted section and part numbers
+  and each heading's table-of-contents form are all source-derived or
+  reader-visible text, and all reach the markup through
   `markup::string_literal`. Depths and levels are validated integers. The
   existing `properties` modules and `tests/injection.rs` gain header and
   heading cases.
@@ -268,14 +434,32 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
   heading change, which is a smaller problem than the one it solves.
 - [Reporting every explicit ID makes the skipped report noisy for documents
   written with cross-references in mind] → It is what the inventory already
-  promises, the noise disappears in tier 3, and the alternative is a silence
-  the project's first rule forbids. Open question below.
+  promises, it matches how inline span IDs are reported, the noise disappears
+  in tier 3, and the alternative is a silence the project's first rule
+  forbids.
 - [The subtitle fallback loses formatting silently] → It triggers only when the
   parser and the tree disagree on where the subtitle starts; a test pins the
   common case to the tree path.
-- [Following the parser's numbering of special sections may diverge from
-  Asciidoctor] → Recorded as unverified and as an open question; the change
-  takes the parser's answer because it is the one that exists.
+- [Numbering is computed in the adapter, a second implementation beside the
+  parser's] → Two implementations of one rule eventually disagree; that is
+  why the adapter takes the parser's answer for everything it gets right
+  (whether numbering is on, the depth, appendix letters) and computes only the
+  part that differs. The upstream issue is drafted so the duplication can be
+  removed; the tests stay.
+- [`sectnums: all` switched part-way is read from its final value] → A rare
+  document; the divergence is named in the inventory's prose, and a parser
+  that exposed attribute values by position would close it.
+- [A table of contents that reads differently from its headings depends on an
+  engine capability not yet verified] → A spike precedes the emitter task; the
+  fallback is a recorded divergence, never a silent one.
+- [The `preamble` placement with no preamble now sets no contents] → It is
+  what Asciidoctor PDF does; the request is reported, so an author who
+  expected contents is told why there are none.
+- [Chapters are numbered across parts, not per part] → Asciidoctor's counter
+  does the same and its source records it as deliberate (issue 979); a test
+  pins it so a later "fix" is a visible decision.
+- [`manname`, `manpurpose` and `manvolnum` are reported but not printed] → The
+  Name section is tier 5; until then the report says what is missing.
 - [`Block` and `PlanItem` gain variants and every match must handle them] → The
   compiler finds every site.
 
@@ -287,15 +471,7 @@ inventory honest (tasks.md).
 
 ## Open Questions
 
-These change user-visible output but not the shape of the plan; each has a
-default the tasks follow unless the answer differs.
-
-1. **Special-section numbering.** Follow the parser (numbered, default) or
-   Asciidoctor's documented rule (unnumbered unless `sectnums: all`, which
-   would mean computing numbers here, against D2)?
-2. **Explicit IDs.** Report each one until tier 3 (default), or stay silent
-   because nothing visible is lost?
-3. **The `manpage` and `inline` doctypes.** Report them and record the Doctype
-   row as `partial (tier 5)` (default), or record them as `never`?
-4. **Chapter signifier.** Confirm that `Chapter 1.` stays out until the parser
-   or a theme defines the label.
+None. The four questions this design first raised — special-section
+numbering, reporting explicit IDs, the `manpage` and `inline` doctypes, and
+the chapter signifier — are decided in D2, D9, D8 and D10, each by the rule
+that the page matches Asciidoctor PDF.
