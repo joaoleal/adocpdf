@@ -266,7 +266,7 @@ reach the model as a single text node.
   attribute state;
 - reading the HTML back, which would trust renderer markup.
 
-**Exit:** a feature request upstream asks for `QuoteBlock::attribution_inlines()`
+**Exit:** a feature request upstream (asciidoc-rs/asciidoc-parser#1478) asks for `QuoteBlock::attribution_inlines()`
 and `citetitle_inlines()`, mirroring the `section_title_inlines()` and
 `title_inlines()` accessors added in 0.31.3. When a release has them,
 the attribution moves to the tree mapper, the renderer is deleted, and the

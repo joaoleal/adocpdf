@@ -34,4 +34,4 @@
 [span_slice_debug_assertion]
 location = "asciidoc-parser-0.31.3/src/span/slice.rs:17"
 sample = "= Café {version}"
-reason = "A debug_assert! that a span's subrange is in bounds. A document title holding non-ASCII text before an unset attribute reference, with attribute-missing=warn, builds the warning's location from an out-of-range span. It fires in a debug build and is compiled out of a release one, where the span falls back to empty and the document renders - so the shipped binary is unaffected, and a debug build refuses the document through contain. An upstream report is pending."
+reason = "A debug_assert! that a span's subrange is in bounds. A document title holding non-ASCII text before an unset attribute reference, with attribute-missing=warn, builds the warning's location from an out-of-range span. It fires in a debug build and is compiled out of a release one, where the span falls back to empty and the document renders - so the shipped binary is unaffected, and a debug build refuses the document through contain. Reported upstream as asciidoc-rs/asciidoc-parser#1479."
