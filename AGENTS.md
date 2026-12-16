@@ -182,6 +182,20 @@ engine at a lower case count. Failing seeds are saved to
 `proptest-regressions/` and **are committed** — that directory is a record of
 every counterexample ever found, and deleting it throws that away.
 
+**A new or widened property is run deep before it merges.** The gate's case
+count finds what is common; a counterexample that needs several characters in
+a particular order can take thousands of cases to appear, and a pull request
+that passes the gate by luck leaves `main` to fail on it later. That is how the
+bare-role defect reached `main`: the generator was widened, the pull request
+went green, and the first run on `main` met the shape. Run the module with a
+case count in the tens of thousands before merging:
+
+```bash
+PROPTEST_CASES=50000 cargo test -p adocpdf-asciidoc --lib properties::
+```
+
+`PROPTEST_CASES` overrides a module's own `with_cases` setting.
+
 **Fuzzing needs nightly** and cannot run from the pinned toolchain:
 `cargo-fuzz` depends on LLVM sanitizer instrumentation, which is unstable.
 

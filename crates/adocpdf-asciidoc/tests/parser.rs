@@ -162,6 +162,21 @@ fn a_skipped_construct_reports_where_it_was() {
 }
 
 #[test]
+fn a_role_written_without_its_dot_is_reported_and_its_text_kept() {
+    let outcome = parse("Lead [warning]^x^ end.\n");
+
+    assert_eq!(paragraphs(outcome.document.body()), ["Lead x end."]);
+    assert_eq!(
+        outcome
+            .skipped
+            .iter()
+            .map(|skipped| skipped.construct.as_str())
+            .collect::<Vec<_>>(),
+        [r#"role "warning""#]
+    );
+}
+
+#[test]
 fn a_document_using_only_supported_constructs_skips_nothing() {
     let outcome = parse("= Title\n\nBody.\n\n== Section\n\nMore body.\n");
 
