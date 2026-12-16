@@ -226,13 +226,12 @@ full.
 
 The system SHALL honour the inline roles the AsciiDoc language defines with a
 typographic meaning — underline, strikethrough, and the relative sizes larger
-and smaller — applying them to the text they enclose and composing them with
-the styles already honoured.
+and smaller — however the author spells the role, composing them with the
+styles already honoured.
 
 A role the system cannot honour SHALL be reported as a skipped construct, named,
-and the text it enclosed SHALL still be rendered. A role is a stylesheet class
-by origin, and this renderer has no stylesheet: inventing a presentation for an
-unknown role would put on the page something the author did not ask for.
+and the text it enclosed SHALL still be rendered. No role SHALL be dropped
+without either being honoured or being reported.
 
 #### Scenario: An underlined span is underlined
 
@@ -261,6 +260,36 @@ unknown role would put on the page something the author did not ask for.
 
 - **WHEN** a span is both underlined by a role and bold
 - **THEN** both are visible on the page
+
+#### Scenario: A role written without the leading dot is a role
+
+- **WHEN** a span's attribute list names a role with no leading dot, as in
+  `[underline]#text#` or `[warning]^text^`
+- **THEN** it is treated exactly as the same role written `[.underline]` or
+  `[.warning]`: a role with a meaning here is applied, and any other is named
+  in the skipped report
+- **AND** a value holding several space-separated words, as in
+  `[underline big]#text#`, is that many roles
+
+#### Scenario: Every spelling of a role on one span is read
+
+- **WHEN** a span carries roles in more than one spelling at once, as in
+  `[underline.big]#text#` or `[underline,role=big]#text#`
+- **THEN** every role named is applied or reported, none lost
+
+#### Scenario: A quoted attribute is reported as written
+
+- **WHEN** a span's attribute list is a single quoted value, as in
+  `["warning"]#text#`
+- **THEN** the text still appears on the page
+- **AND** the value, quotes included, is named as a role in the skipped report
+
+#### Scenario: An attribute list naming no role reports none
+
+- **WHEN** a span's attribute list carries only an id, an option or nothing,
+  as in `[#anchor]#text#`, `[%option]#text#` or `[ ]#text#`
+- **THEN** the text appears on the page
+- **AND** no role is reported
 
 ### Requirement: A passthrough naming its own substitutions keeps its text
 
