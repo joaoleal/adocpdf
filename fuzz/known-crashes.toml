@@ -25,12 +25,13 @@
 # `\t`, `\r`, `\\` and `\uNNNN` — because this really is TOML and the gate's
 # `taplo` job parses it.
 
-[image_macro_with_no_target]
-location = "asciidoc-parser-0.29.19/src/content/macros.rs:291"
-sample = "image:[]\u0002]"
-reason = "The inline image macro's regex makes the target group optional and the replacer indexes it unconditionally, so regex panics with 'no group at index 1'. image:[alt] is enough - a typo, not an adversarial input. Refused by parse_without_letting_a_panic_escape; no source-text rule can predict it, because attribute references are substituted before macros."
+# The two defects this file held under asciidoc-parser 0.29 — an inline image
+# macro with no target, and a `debug_assert!` on `%` shorthands in a block
+# attribute list — were both fixed in 0.31.3, and their entries went with the
+# upgrade, as the paragraph above says they must. The entry below was found by
+# the fuzz run that verified that upgrade.
 
-[shorthand_attrlist_debug_assertion]
-location = "asciidoc-parser-0.29.19/src/attributes/element_attribute.rs:509"
-sample = "\\i\n[%%%%\t\t%%%f]\r\n[f]"
-reason = "A debug_assert! that merging block-style shorthand produces no warnings. Two consecutive block attribute lines, the first holding a % option shorthand, whitespace and another %, produce one. It fires in a debug build and is compiled out of a release one, so such a document is refused by a debug build and rendered by the shipped binary - nothing here can close that gap."
+[span_slice_debug_assertion]
+location = "asciidoc-parser-0.31.3/src/span/slice.rs:17"
+sample = "= Café {version}"
+reason = "A debug_assert! that a span's subrange is in bounds. A document title holding non-ASCII text before an unset attribute reference, with attribute-missing=warn, builds the warning's location from an out-of-range span. It fires in a debug build and is compiled out of a release one, where the span falls back to empty and the document renders - so the shipped binary is unaffected, and a debug build refuses the document through contain. An upstream report is pending."

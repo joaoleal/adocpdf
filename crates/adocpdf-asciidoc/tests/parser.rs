@@ -381,3 +381,61 @@ fn a_defined_attribute_is_substituted_and_not_reported() {
         outcome.skipped
     );
 }
+
+#[test]
+fn a_passthrough_naming_its_substitutions_is_reported_where_it_sits() {
+    let outcome = parse("Opening words.\n\nA pass:q[*bold* <b>tag</b>] here.\n");
+
+    assert_eq!(
+        paragraphs(outcome.document.body()),
+        ["Opening words.", "A *bold* <b>tag</b> here."],
+        "the author's own text, with no span and no markup"
+    );
+    let reported: Vec<_> = outcome
+        .skipped
+        .iter()
+        .map(|skipped| (skipped.construct.as_str(), skipped.location.line))
+        .collect();
+    assert_eq!(reported, [("passthrough with substitutions", 3)]);
+}
+
+#[test]
+fn a_plain_passthrough_renders_literally_and_reports_nothing() {
+    for source in ["A pass:[*x*] here.\n", "A +++*x*+++ here.\n"] {
+        let outcome = parse(source);
+
+        assert_eq!(paragraphs(outcome.document.body()), ["A *x* here."]);
+        assert!(
+            outcome.skipped.is_empty(),
+            "for {source:?}: {:?}",
+            outcome.skipped
+        );
+    }
+}
+
+#[test]
+fn a_passthrough_cannot_smuggle_in_an_image() {
+    // Even with the macros substitution named, the bracket text is kept as the
+    // author typed it: the passthrough is reported, not run, so no image is
+    // recognised and nothing names a file to read.
+    for source in [
+        "A pass:q[image:/etc/passwd[]] here.\n",
+        "A pass:q,m[image:/etc/passwd[]] here.\n",
+    ] {
+        let outcome = parse(source);
+
+        assert_eq!(
+            paragraphs(outcome.document.body()),
+            ["A image:/etc/passwd[] here."],
+            "for {source:?}"
+        );
+        assert!(
+            outcome
+                .skipped
+                .iter()
+                .all(|skipped| skipped.construct == "passthrough with substitutions"),
+            "no image construct may be reported for {source:?}: {:?}",
+            outcome.skipped
+        );
+    }
+}

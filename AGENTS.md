@@ -117,19 +117,18 @@ the output through `markup::string_literal` and nothing else. Structural
 instructions are built only from validated model values. Adding a new emitter
 path that interpolates source text directly is an injection.
 
-**Structure is spelled in an alphabet the document cannot type.** Inline
-structure crosses from the parser to the model as characters in a string, and
-the characters it uses are Unicode noncharacters (U+FDD0–U+FDEF), which
-`parser::refuse_input_that_could_forge_structure` refuses in source. That is
-what makes a forged span impossible rather than merely escaped — and it is load
-bearing, because `pass:[…]` and `+++…+++` reach the parser's output verbatim,
-without substitution. Never introduce an in-band encoding whose alphabet a
-document can type, and never relax the guard.
-
-Relatedly: special characters must be rendered as `&lt;`, `&gt;` and `&amp;`
-and no other spelling. Later substitution steps in `asciidoc-parser` match
-those exact strings — the arrow replacements are `Regex::new(r"\\?-&gt;")` —
-so a different encoding silently stops them firing.
+**Structure never travels in-band.** Inline structure crosses from the parser
+to the model as a tree: `inline::map_inlines` walks `asciidoc-parser`'s
+`InlineNode`s and builds the model's own, node by node, matching every kind by
+name. No string carries structure, so no character a document can type means
+anything but itself — which is why no character is refused in source, and why
+`pass:[…]` and `+++…+++`, which reach the parser's output verbatim, are safe.
+Never fold the tree into a string and read structure back out of it, and never
+take inline content from a renderer's output when a tree for it exists. The one
+read that has no tree upstream — a quote's attribution and citation title — goes
+through `inline::PlainTextRenderer`, which writes text and nothing else. The
+`properties` module in `inline.rs` is the enforcement: once-reserved
+characters create no structure, survive as text, and no construct leaks markup.
 
 **Paths are judged by where they resolve, not how they are spelled.** The
 containment rule lives in `adocpdf-domain::sandbox`; resolution is the
@@ -204,7 +203,7 @@ and NCSA is not in `deny.toml`'s allow-list — see the note in that file.
 testing. A green gate means the checks in `scripts/ci/gate.sh` passed; it says
 nothing about whether the fuzzer has found something since, and mutation
 testing is enforced on three files only — the injection boundary, the inline
-decoder and the sandbox rule — with the rest of the workspace reported as
+mapper and the sandbox rule — with the rest of the workspace reported as
 information and no threshold applied.
 
 ### Commit messages, and a decision this project reversed
