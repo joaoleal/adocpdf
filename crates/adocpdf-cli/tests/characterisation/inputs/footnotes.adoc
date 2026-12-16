@@ -1,0 +1,1 @@
+A sentence.footnote:[The body.] Another.footnote:named[Named body.] Again.footnote:named[]

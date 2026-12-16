@@ -1,0 +1,9 @@
+--- markup ---
+#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
+#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#par("line one" + linebreak() + "line two")
+#par("first" + linebreak() + "second" + linebreak() + "third")
+
+--- skipped ---

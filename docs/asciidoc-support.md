@@ -212,33 +212,30 @@ and body; there is no such thing in a PDF.
 
 ## What the sandbox refuses regardless
 
-Three rules sit outside this table and apply to every tier. Everything read or
+Two rules sit outside this table and apply to every tier. Everything read or
 written stays inside the project root, judged by where a path resolves rather
 than how it is spelled — so an include pointing outside the root is refused
-however it is scheduled here. And a document containing a Unicode noncharacter
-(U+FDD0–U+FDEF) is refused outright: those characters are how inline structure
-is marked internally, and accepting one would let a document forge formatting
-it did not write. The four characters the parser reserves for its own
-placeholders (U+E000–U+E003) are refused for the same reason; other private-use
-characters, such as the icon-font glyphs real documents contain, still render.
+however it is scheduled here.
 
-Third, two kinds of input are refused because the parser does not return from
-them, both found by fuzzing: a vertical tab or a form feed anywhere in the
-document, and a carriage return immediately followed by whitespace that is not
-a line feed. Both refusals are deliberately wider than the defect — some inputs
-matching them do render — because the exact condition is not stable enough to
-encode. **Windows line endings are unaffected**: in CRLF text every carriage
-return is followed by a line feed.
+Second, a document is refused if the parser fails abruptly while reading it.
+The two cases found by fuzzing `asciidoc-parser` 0.29, an inline `image:`
+macro with no target and a block attribute list combining `%` shorthands, were
+fixed in 0.31.3, and both documents now render. One case is known in 0.31.3,
+and only in a debug build: a document title with non-ASCII text before an
+attribute that is not set, such as `= Café {version}`, trips an internal
+assertion. A debug build refuses that document; the released binary, where the
+assertion is compiled out, renders it and reports the missing attribute. It reads nothing in the source — attribute
+references are substituted before macros, so no rule about the source text
+could predict a failure — and catches it at the parse call instead, reporting
+an ordinary error that names the document and says the parser, not the
+document, is at fault.
 
-Fourth, a document is refused if the parser fails abruptly while reading it.
-Two cases are known. An inline `image:` or `icon:` macro written without a
-target — `image:[alt]`, or the fuzzer's `image:[]` — panics inside the parser's
-macro substitution. And two consecutive block attribute lines, the first
-holding a `%` option shorthand followed by whitespace and another `%`, trip a
-debug assertion; that one fires only in a debug build, so such a document is
-refused there and renders in a release build. Unlike the three rules above,
-this one reads nothing: attribute references are substituted before macros, so the macro need
-not appear in the source at all, and no rule about the source text could decide
-it. The failure is contained at the parse call and reported as an ordinary
-error instead. An image macro that names a target is unaffected, and still
-renders as a skipped construct until tier 4.
+**No character is refused.** Earlier versions refused the Unicode
+noncharacters U+FDD0–U+FDEF and the private-use characters U+E000–U+E003,
+because inline structure was marked internally with characters a document
+could otherwise type. Inline structure is now read from the parser's tree, so
+every character a document contains is content and renders as text — drawn
+with a glyph if the font has one. They also refused a vertical tab or form
+feed, and a carriage return followed by whitespace other than a line feed,
+because the parser did not return from them; it now does, and those documents
+render too.

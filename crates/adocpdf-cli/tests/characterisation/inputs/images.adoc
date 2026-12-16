@@ -1,0 +1,1 @@
+Inline image:x.png[] and image:x.png[Alt text] and image:dir/y.svg[Y,20,30].

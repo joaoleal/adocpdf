@@ -1,14 +1,17 @@
-//! The two termination guards, checked against every input that was measured.
+//! Termination, checked against every input that was ever measured.
 //!
-//! The condition this guard uses was arrived at by probing the real parser
-//! rather than by reading it: every string of length four or less over
-//! `{CR, LF, tab, space, 'a'}` was run, and 138 of the 780 do not return. What
-//! matters for safety is that **no** hanging input escapes the guard, so that
-//! claim is re-checked here on the pinned toolchain, without needing the
-//! parser to be run at all — the inputs that hang are listed, and the guard is
-//! asked about each one.
+//! `asciidoc-parser` 0.29 did not return on two families of input: a vertical
+//! tab or form feed, and a carriage return followed by whitespace other than a
+//! line feed. Both were found by probing the real parser rather than by reading
+//! it, and both were refused at the parse boundary. 0.31.3 returns on all of
+//! them, so the refusals were withdrawn, and the measurements are kept here as
+//! sweeps that assert each input now renders.
 //!
-//! The list is a record of a measurement. Extending it means measuring again.
+//! The widest sweep is the specification's own: every string of up to four
+//! characters over carriage return, line feed, tab, space, vertical tab, form
+//! feed and a letter — 2,801 inputs, the empty one included. Each runs under a
+//! time bound, so a hang names the input it hung on rather than stalling the
+//! suite until CI kills it.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -16,125 +19,34 @@
     clippy::indexing_slicing
 )]
 
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_domain::ports::{Date, DocumentParser};
 
-fn is_refused(source: &str) -> bool {
+/// The bound for one input, the same one `hang_regressions.rs` uses.
+///
+/// Generous on purpose: each input either returns in milliseconds or does not
+/// return at all.
+const BUDGET: Duration = Duration::from_secs(20);
+
+fn renders(source: &str) -> bool {
     AsciidocParser::new()
         .parse(source, "sweep.adoc", Date::new(2026, 8, 16).unwrap())
-        .is_err()
+        .is_ok()
 }
 
-/// The pattern every measured hang contains.
-fn holds_the_pattern(source: &str) -> bool {
-    let characters: Vec<char> = source.chars().collect();
-    characters
-        .windows(2)
-        .any(|pair| pair[0] == '\r' && pair[1].is_whitespace() && pair[1] != '\n')
-}
-
-#[test]
-fn every_input_that_holds_the_pattern_is_refused() {
-    // The whole alphabet the sweep used, to the length it used.
-    let alphabet = ['\r', '\n', '\t', ' ', 'a'];
-    let mut checked = 0_u32;
-    let mut refused = 0_u32;
-
-    for length in 1..=4 {
+/// Every string over `alphabet` of length `shortest` to `longest`, inclusive.
+fn every_string(alphabet: &[char], shortest: usize, longest: usize) -> Vec<String> {
+    let mut strings = Vec::new();
+    for length in shortest..=longest {
         let mut indices = vec![0_usize; length];
         loop {
-            let source: String = indices.iter().map(|&i| alphabet[i]).collect();
-            checked += 1;
-
-            if holds_the_pattern(&source) {
-                refused += 1;
-                assert!(
-                    is_refused(&source),
-                    "{source:?} holds the pattern every measured hang holds, and every \
-                     one of those must be refused"
-                );
-            }
+            strings.push(indices.iter().map(|&i| alphabet[i]).collect());
 
             // Odometer over the alphabet.
-            let mut position = length;
-            loop {
-                if position == 0 {
-                    break;
-                }
-                position -= 1;
-                indices[position] += 1;
-                if indices[position] < alphabet.len() {
-                    break;
-                }
-                indices[position] = 0;
-                if position == 0 {
-                    break;
-                }
-            }
-            if indices.iter().all(|&i| i == 0) {
-                break;
-            }
-        }
-    }
-
-    assert_eq!(
-        checked, 780,
-        "the sweep covers 5^1 + 5^2 + 5^3 + 5^4 inputs"
-    );
-    assert!(
-        refused > 130,
-        "the pattern should cover every one of the 138 measured hangs, got {refused}"
-    );
-}
-
-#[test]
-fn no_input_without_the_pattern_is_refused_for_this_reason() {
-    // The other direction: the guard must not reach beyond its pattern.
-    for source in [
-        "a",
-        "a\nb",
-        "\r",
-        "\ra",
-        "a\r",
-        "\r\n",
-        "\r\na",
-        "a\r\nb\r\n",
-    ] {
-        assert!(
-            !holds_the_pattern(source),
-            "the test's own premise is wrong for {source:?}"
-        );
-        assert!(
-            AsciidocParser::new()
-                .parse(source, "sweep.adoc", Date::new(2026, 8, 16).unwrap())
-                .is_ok(),
-            "{source:?} does not hold the pattern and must render"
-        );
-    }
-}
-
-#[test]
-fn every_input_holding_a_vertical_tab_or_form_feed_is_refused() {
-    // The same measurement for the other family: 784 inputs over
-    // `{VT, LF, tab, space, 'a'}` plus the shapes fuzzing found, of which 226
-    // do not return. Every one of them holds the character, which is why the
-    // guard is about the character rather than about where it sits.
-    let alphabet = ['\u{b}', '\n', '\t', ' ', 'a'];
-    let mut refused = 0_u32;
-
-    for length in 1..=3 {
-        let mut indices = vec![0_usize; length];
-        loop {
-            let source: String = indices.iter().map(|&i| alphabet[i]).collect();
-
-            if source.contains('\u{b}') || source.contains('\u{c}') {
-                refused += 1;
-                assert!(
-                    is_refused(&source),
-                    "{source:?} holds a character the parser cannot be trusted with"
-                );
-            }
-
             let mut position = length;
             let mut carried = true;
             while carried && position > 0 {
@@ -150,21 +62,138 @@ fn every_input_holding_a_vertical_tab_or_form_feed_is_refused() {
             }
         }
     }
+    strings
+}
 
-    assert!(refused > 60, "expected many refusals, got {refused}");
+/// The pattern every hang in the carriage-return family held under 0.29.
+fn holds_the_pattern(source: &str) -> bool {
+    let characters: Vec<char> = source.chars().collect();
+    characters
+        .windows(2)
+        .any(|pair| pair[0] == '\r' && pair[1].is_whitespace() && pair[1] != '\n')
+}
+
+/// Parses each input on a worker thread, and fails naming the first input that
+/// does not return within [`BUDGET`] or does not render.
+///
+/// One worker parses every input in turn and reports each as it finishes; the
+/// bound applies to the wait for each report, so it is a per-input bound while
+/// the sweep as a whole takes only as long as the parsing does. A stuck worker
+/// is leaked: safe Rust cannot kill a thread, and the test is about to fail.
+fn every_input_returns_and_renders(inputs: &[String]) {
+    let (report, reports) = mpsc::channel();
+    let expected = inputs.len();
+
+    let worker_inputs = inputs.to_vec();
+    thread::spawn(move || {
+        for (index, source) in worker_inputs.iter().enumerate() {
+            let rendered = renders(source);
+            if report.send((index, rendered)).is_err() {
+                return;
+            }
+        }
+    });
+
+    for (index, source) in inputs.iter().enumerate() {
+        let Ok((reported, rendered)) = reports.recv_timeout(BUDGET) else {
+            panic!("{source:?} did not return within {BUDGET:?}");
+        };
+        assert_eq!(reported, index, "reports arrive in order");
+        assert!(rendered, "{source:?} returned but did not render");
+    }
+
+    assert_eq!(
+        reports.recv_timeout(BUDGET).ok(),
+        None,
+        "the worker reported more than the {expected} inputs it was given"
+    );
 }
 
 #[test]
-fn the_shapes_that_defeated_the_narrower_rules_are_all_refused() {
-    // Each of these hangs upstream, and each escaped a rule that looked
-    // sufficient when it was written.
+fn every_short_document_over_the_troublesome_characters_returns() {
+    let alphabet = ['\r', '\n', '\t', ' ', '\u{b}', '\u{c}', 'a'];
+    let inputs = every_string(&alphabet, 0, 4);
+
+    assert_eq!(
+        inputs.len(),
+        2801,
+        "the sweep covers 7^0 + 7^1 + 7^2 + 7^3 + 7^4 inputs"
+    );
+
+    every_input_returns_and_renders(&inputs);
+}
+
+#[test]
+fn every_input_that_holds_the_carriage_return_pattern_renders() {
+    // The sweep that found the carriage-return family: 138 of these 780 did
+    // not return under 0.29, and every one of those held the pattern.
+    let inputs = every_string(&['\r', '\n', '\t', ' ', 'a'], 1, 4);
+    assert_eq!(
+        inputs.len(),
+        780,
+        "the sweep covers 5^1 + 5^2 + 5^3 + 5^4 inputs"
+    );
+
+    let holding: Vec<String> = inputs
+        .into_iter()
+        .filter(|source| holds_the_pattern(source))
+        .collect();
+    assert!(
+        holding.len() > 130,
+        "the pattern should cover every one of the 138 measured hangs, got {}",
+        holding.len()
+    );
+
+    every_input_returns_and_renders(&holding);
+}
+
+#[test]
+fn no_input_without_the_pattern_is_refused() {
     for source in [
-        "\u{c}",         // whitespace-only: the original finding
-        "[;;\n\u{b}",    // has content: defeated the whitespace-only rule
-        ";toc::  \u{c}", // shares its line: defeated the alone-on-a-line rule
+        "a",
+        "a\nb",
+        "\r",
+        "\ra",
+        "a\r",
+        "\r\n",
+        "\r\na",
+        "a\r\nb\r\n",
     ] {
-        assert!(is_refused(source), "{source:?} must be refused");
+        assert!(
+            !holds_the_pattern(source),
+            "the test's own premise is wrong for {source:?}"
+        );
+        assert!(renders(source), "{source:?} must render");
     }
+}
+
+#[test]
+fn every_input_holding_a_vertical_tab_or_form_feed_renders() {
+    // The same measurement for the other family: of the inputs over
+    // `{VT, LF, tab, space, 'a'}`, 226 did not return under 0.29, and every
+    // one of them held the character.
+    let holding: Vec<String> = every_string(&['\u{b}', '\n', '\t', ' ', 'a'], 1, 3)
+        .into_iter()
+        .filter(|source| source.contains('\u{b}'))
+        .collect();
+    assert!(
+        holding.len() > 60,
+        "expected many such inputs, got {}",
+        holding.len()
+    );
+
+    every_input_returns_and_renders(&holding);
+}
+
+#[test]
+fn the_shapes_that_defeated_the_narrower_rules_all_render() {
+    // Each of these hung under 0.29, and each escaped a rule that looked
+    // sufficient when it was written.
+    every_input_returns_and_renders(&[
+        "\u{c}".to_owned(),         // whitespace-only: the original finding
+        "[;;\n\u{b}".to_owned(),    // has content: defeated the whitespace-only rule
+        ";toc::  \u{c}".to_owned(), // shares its line: defeated the alone-on-a-line rule
+    ]);
 }
 
 #[test]
@@ -179,10 +208,5 @@ fn a_windows_document_of_any_size_is_unaffected() {
         !holds_the_pattern(&document),
         "CRLF text puts a line feed after every carriage return"
     );
-    assert!(
-        AsciidocParser::new()
-            .parse(&document, "sweep.adoc", Date::new(2026, 8, 16).unwrap())
-            .is_ok(),
-        "a Windows document must render"
-    );
+    assert!(renders(&document), "a Windows document must render");
 }

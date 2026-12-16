@@ -1,0 +1,7 @@
+line one +
+line two
+
+[%hardbreaks]
+first
+second
+third

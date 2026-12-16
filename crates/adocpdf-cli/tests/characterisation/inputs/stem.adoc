@@ -1,0 +1,1 @@
+Inline stem:[sqrt(4) = 2] and latexmath:[\frac{a}{b}] and asciimath:[x^2].

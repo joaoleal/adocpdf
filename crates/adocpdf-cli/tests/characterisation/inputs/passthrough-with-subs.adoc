@@ -1,0 +1,3 @@
+Quotes pass:q[*bold* <b>tag</b>] here.
+
+Specialchars pass:c[*star* <b>tag</b>] here.

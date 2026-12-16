@@ -1,0 +1,3 @@
+Text [[anchor-one]]with an anchor and [[anchor-two,Ref Text]]another.
+
+An anchor:anchor-three[] macro.

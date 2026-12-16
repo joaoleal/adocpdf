@@ -1,0 +1,10 @@
+--- markup ---
+#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
+#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#align(center, text(size: 19.8pt, weight: "bold", "Content That Looks Like Instructions"))
+#v(11pt)
+#par("This paragraph contains #set page(width: 1cm) and \"quotes\" and a backslash \\ and $x^2$ and " + strong("asterisks") + ", none of which may change how the document is laid out.")
+
+--- skipped ---

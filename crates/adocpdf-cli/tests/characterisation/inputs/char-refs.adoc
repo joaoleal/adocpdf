@@ -1,0 +1,9 @@
+Numeric &#8212; and hex &#x2014; references.
+
+Named &amp; &lt; &gt; &quot; &apos; &hellip; &nbsp; references.
+
+Escaped &#38;lt; stays literal.
+
+Bare < > & characters.
+
+A private-use character  here.

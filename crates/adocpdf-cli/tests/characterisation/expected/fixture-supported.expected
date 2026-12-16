@@ -1,0 +1,16 @@
+--- markup ---
+#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
+#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#align(center, text(size: 19.8pt, weight: "bold", "The Walking Skeleton"))
+#v(11pt)
+#par("An opening paragraph that proves body text reaches the page.")
+#heading(level: 1, text(size: 17.05pt, "Overview"))
+#par("Text underneath the first section heading.")
+#heading(level: 2, text(size: 16.06pt, "Nested Detail"))
+#par("Text underneath a subsection, one level deeper.")
+#heading(level: 1, text(size: 17.05pt, "Second Section"))
+#par("A final paragraph, to prove the document continues past the first section.")
+
+--- skipped ---

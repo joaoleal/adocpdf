@@ -1,0 +1,3 @@
+:experimental:
+
+Press kbd:[Ctrl+C] or kbd:[F11], click btn:[OK], choose menu:File[Save] or menu:File[Export > PDF].

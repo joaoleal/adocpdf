@@ -1,0 +1,6 @@
+:product: Widget <Pro> & Co
+:empty:
+
+The {product} is here{empty}.
+
+A missing {nope} reference.

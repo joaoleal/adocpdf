@@ -1,22 +1,24 @@
-//! The parse boundary's refusal, from both sides.
+//! The parse boundary's refusals, and the ones it has withdrawn.
 //!
-//! `tests/hang_regressions.rs` records the inputs fuzzing found and asserts
-//! they terminate. This file describes the guard that makes them terminate:
-//! what it refuses, and — the part worth testing — what it deliberately does
-//! not.
+//! `asciidoc-parser` 0.29 needed three guards in front of it: two for inputs it
+//! did not return from, and one for characters that could forge inline
+//! structure while that structure travelled as characters in a string. 0.31.3
+//! returns on every one of those inputs, and inline structure now arrives as a
+//! tree, so all three were withdrawn. Each test that asserted a refusal now
+//! asserts what the specification asks for instead: the document renders, the
+//! characters it held are content, and nothing about the old refusal is
+//! reported.
 //!
-//! The distinction is the whole design. Each guard here started as a narrow
-//! rule fitted to the inputs in hand and was outflanked by the next fuzzing
-//! run, so the rules that survive are the structural ones — about a character,
-//! or a character followed by whitespace — and each test below says both what
-//! it refuses and what it deliberately leaves alone.
+//! `tests/hang_regressions.rs` in the CLI crate records the inputs fuzzing
+//! found and asserts they terminate, unchanged: it was written to pass once the
+//! defect was gone.
 //!
-//! The last group is not a guard at all: it records a parser *panic*, which no
-//! rule about the source text can predict, caught at the parse call instead.
+//! The last group records inputs that once *panicked* the parser, and asserts
+//! that each now renders.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use adocpdf_asciidoc::parser::AsciidocParser;
-use adocpdf_core::document::Block;
+use adocpdf_core::document::{Block, InlineNode, InlineText};
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
@@ -37,60 +39,90 @@ fn plain_text(outcome: &ParseOutcome) -> String {
     out
 }
 
-#[test]
-fn a_whitespace_only_document_containing_a_form_feed_is_refused() {
-    let error = parse("\u{c}").expect_err("this input cannot be parsed without hanging");
+/// Whether every paragraph in a parsed document is plain text, with no span.
+fn holds_no_structure(outcome: &ParseOutcome) -> bool {
+    outcome.document.body().iter().all(|block| match block {
+        Block::Paragraph(paragraph) => paragraph
+            .text()
+            .nodes()
+            .iter()
+            .all(|node| matches!(node, InlineNode::Text(_))),
+        _ => true,
+    })
+}
 
-    assert!(
-        matches!(error, DomainError::ParseFailed { .. }),
-        "expected a parse failure, got {error:?}"
-    );
-    assert!(
-        error.to_string().contains("U+000C"),
-        "the error must name the character, got: {error}"
-    );
+/// Every document a withdrawn refusal used to decline, one per shape.
+const ONCE_REFUSED: [&str; 8] = [
+    "\u{c}",
+    "  \u{b}\n",
+    "Hello\u{c}world",
+    "\n\r\r\r",
+    "= T\n\n\r\r",
+    "Ordinary text \u{fdd0} more text\n",
+    "text \u{e001} more",
+    "pass:[\u{fdd1}] and +++\u{fdd2}+++\n",
+];
+
+// ---------------------------------------------------------------------------
+// Vertical tab and form feed: once refused because the parser did not return.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_whitespace_only_document_containing_a_form_feed_renders() {
+    let outcome = parse("\u{c}").expect("the parser now returns on a form feed");
+
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
 }
 
 #[test]
-fn a_whitespace_only_document_containing_a_vertical_tab_is_refused() {
-    let error = parse("  \u{b}\n").expect_err("this input cannot be parsed without hanging");
+fn a_whitespace_only_document_containing_a_vertical_tab_renders() {
+    let outcome = parse("  \u{b}\n").expect("the parser now returns on a vertical tab");
 
-    assert!(
-        error.to_string().contains("U+000B"),
-        "the error must name the character, got: {error}"
-    );
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
 }
 
 #[test]
-fn a_vertical_tab_or_form_feed_is_refused_wherever_it_appears() {
-    // These four all render today, and `"Hello\u{c}world"` was previously
-    // asserted here as an allowance that must be preserved. It is refused now,
-    // deliberately: see the guard's own documentation for why three narrower
-    // rules were tried and each was outflanked by the next fuzzing run.
+fn a_vertical_tab_or_form_feed_renders_wherever_it_appears() {
+    // The first four rendered under 0.29 too until the guard had to be widened
+    // to the whole character; the rest are the shapes that hung, each of which
+    // defeated a narrower rule in turn.
     for source in [
         "Hello\u{c}world",
         "a\u{c}",
         "\u{c}a",
         "\u{b}text",
-        // And the shapes that do hang, which the narrower rules missed in turn.
         "[;;\n\u{b}",
         "= T\n\n\u{b}",
         ";toc::  \u{c}",
         "a\n\u{c}",
     ] {
         assert!(
-            parse(source).is_err(),
-            "a vertical tab or form feed must be refused wherever it sits: {source:?}"
+            parse(source).is_ok(),
+            "a vertical tab or form feed must not stop a document rendering: {source:?}"
         );
     }
+
+    let outcome = parse("Hello\u{c}world").expect("renders");
+    let text = plain_text(&outcome);
+    assert!(
+        text.contains("Hello") && text.contains("world"),
+        "the text around the character reaches the page, got: {text:?}"
+    );
 }
 
 #[test]
-fn the_refusal_is_bounded_to_those_two_characters() {
-    // Every other control character, and ordinary text, still parses. The
-    // refusal is a rule about two characters, not about control characters in
-    // general.
-    for source in ["a\tb", "a\u{7}b", "a\u{1b}b", "a\u{85}b", "ordinary text"] {
+fn control_characters_render() {
+    // Every control character, and ordinary text, parses. There is no longer
+    // a rule about any of them.
+    for source in [
+        "a\tb",
+        "a\u{7}b",
+        "a\u{1b}b",
+        "a\u{85}b",
+        "a\u{b}b",
+        "a\u{c}b",
+        "ordinary text",
+    ] {
         assert!(
             parse(source).is_ok(),
             "this document must still parse: {source:?}"
@@ -109,106 +141,106 @@ fn ordinary_empty_documents_are_still_accepted() {
 }
 
 #[test]
-fn the_refusal_names_the_document_it_refused() {
-    let error = parse("\u{c}").expect_err("refused");
-
-    assert!(
-        error.to_string().contains("boundary.adoc"),
-        "the error must name the document, got: {error}"
-    );
-}
-
-#[test]
-fn the_refusal_is_distinguishable_from_a_syntax_error() {
-    let error = parse("\u{c}").expect_err("refused");
-    let message = error.to_string();
-
-    // An author reading this needs to know the document was declined because
-    // of a defect in the parser, not because they wrote something invalid.
-    assert!(
-        message.contains("asciidoc-parser"),
-        "the message must say what could not handle it, got: {message}"
-    );
-    assert!(
-        message.contains("terminate"),
-        "the message must say why it was declined, got: {message}"
-    );
-}
-
-// The second guard: characters reserved for marking inline structure.
-//
-// This one is not about termination. `pass:[…]` and `+++…+++` reach the
-// parser's rendered output verbatim, so without this guard a document could
-// type a structural marker straight into the stream the inline decoder reads.
-
-#[test]
-fn a_document_containing_a_structural_marker_is_refused() {
-    let error =
-        parse("Ordinary text \u{fdd0} more text\n").expect_err("a marker character is refused");
-
-    assert!(
-        matches!(error, DomainError::ParseFailed { .. }),
-        "expected a parse failure, got {error:?}"
-    );
-    assert!(
-        error.to_string().contains("U+FDD0"),
-        "the error must name the code point, got: {error}"
-    );
-}
-
-#[test]
-fn the_refusal_explains_why_the_character_is_not_allowed() {
-    let error = parse("\u{fdef}").expect_err("a marker character is refused");
-    let message = error.to_string();
-
-    assert!(
-        message.contains("noncharacter"),
-        "the message must say what the character is, got: {message}"
-    );
-    assert!(
-        message.contains("forge"),
-        "the message must say what accepting it would allow, got: {message}"
-    );
-    assert!(
-        !message.contains("does not terminate"),
-        "this must not be confused with the hang refusal, got: {message}"
-    );
-}
-
-#[test]
-fn every_character_in_the_reserved_range_is_refused() {
-    for code_point in 0xFDD0..=0xFDEF_u32 {
-        let character = char::from_u32(code_point).expect("a noncharacter is still a char");
-        let source = format!("text {character} text");
+fn a_withdrawn_refusal_leaves_no_report_behind() {
+    // The specification's own test of a withdrawal: a document once refused
+    // only because of a component defect renders, and nothing reported about
+    // it refers to the refusal that was withdrawn.
+    for source in ONCE_REFUSED {
+        let outcome = parse(source).expect("every once-refused document renders");
 
         assert!(
-            parse(&source).is_err(),
-            "U+{code_point:04X} must be refused; a gap in the range is a gap in the guard"
+            outcome.skipped.is_empty(),
+            "nothing about {source:?} should be reported, got: {:?}",
+            outcome.skipped
         );
     }
 }
 
 #[test]
-fn a_marker_inside_a_passthrough_is_refused_too() {
-    // The channel the guard exists for: passthrough content bypasses every
-    // substitution, so a marker typed here would otherwise reach the decoder.
-    let error = parse("pass:[\u{fdd1}] and +++\u{fdd2}+++\n")
-        .expect_err("a marker in a passthrough is still a marker");
+fn nothing_said_about_a_once_refused_document_blames_the_parser() {
+    // The refusals said the parser could not handle the document. That is no
+    // longer true, so nothing the renderer says may still claim it.
+    for source in ONCE_REFUSED {
+        let outcome = parse(source).expect("renders");
 
-    assert!(matches!(error, DomainError::ParseFailed { .. }));
+        for skipped in &outcome.skipped {
+            assert!(
+                !skipped.construct.contains("asciidoc-parser")
+                    && !skipped.construct.contains("terminate"),
+                "{source:?} reported {:?}",
+                skipped.construct
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Noncharacters: once refused because they were this crate's markers.
+//
+// Inline structure travelled as characters in a string, and these were the
+// characters. Passthrough content reached that string verbatim, so a document
+// that could type one could forge a span. Structure is now read from the
+// parser's tree, so each is content and nothing else.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_document_containing_a_once_reserved_marker_renders_it_as_text() {
+    let outcome = parse("Ordinary text \u{fdd0} more text\n").expect("renders");
+
+    assert_eq!(plain_text(&outcome), "Ordinary text \u{fdd0} more text\n");
+    assert!(
+        holds_no_structure(&outcome),
+        "U+FDD0 once opened a strong span"
+    );
 }
 
 #[test]
-fn ordinary_documents_are_unaffected_by_the_marker_guard() {
-    // Characters that sit near the reserved range, and characters that look
-    // exotic but are perfectly ordinary content.
+fn a_once_reserved_marker_is_reported_as_nothing() {
+    let outcome = parse("\u{fdef}").expect("renders");
+
+    assert_eq!(plain_text(&outcome), "\u{fdef}\n");
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
+}
+
+#[test]
+fn every_character_in_the_once_reserved_range_renders_as_text() {
+    for code_point in 0xFDD0..=0xFDEF_u32 {
+        let character = char::from_u32(code_point).expect("a noncharacter is still a char");
+        let source = format!("text {character} text");
+
+        let outcome = parse(&source).expect("renders");
+
+        assert_eq!(
+            plain_text(&outcome),
+            format!("{source}\n"),
+            "U+{code_point:04X} must be carried as text, unchanged"
+        );
+        assert!(
+            holds_no_structure(&outcome),
+            "U+{code_point:04X} must create no structure"
+        );
+    }
+}
+
+#[test]
+fn a_marker_inside_a_passthrough_is_text_too() {
+    // The channel the old guard existed for: passthrough content bypasses
+    // every substitution. With no in-band encoding, there is nothing for it to
+    // reach.
+    let outcome = parse("pass:[\u{fdd1}] and +++\u{fdd2}+++\n").expect("renders");
+
+    assert_eq!(plain_text(&outcome), "\u{fdd1} and \u{fdd2}\n");
+    assert!(holds_no_structure(&outcome));
+}
+
+#[test]
+fn ordinary_documents_are_unaffected() {
+    // Characters that sit near the once-reserved ranges, and characters that
+    // look exotic but are perfectly ordinary content.
     for source in [
         "Plain text.\n",
         "Arabic presentation forms: \u{fdcf} and \u{fdf0}\n",
-        // U+E000 used to sit in this list. It is refused now: the parser
-        // reserves it, and a document containing one makes it misread its own
-        // output. Private use characters outside that range still parse.
-        "Emoji \u{1f600}, CJK \u{4e2d}\u{6587}, private use \u{f8ff}\n",
+        "Emoji \u{1f600}, CJK \u{4e2d}\u{6587}, private use \u{f8ff} and \u{e000}\n",
         "= Title\n\nBody with *bold* and _italic_.\n",
     ] {
         assert!(
@@ -219,39 +251,27 @@ fn ordinary_documents_are_unaffected_by_the_marker_guard() {
 }
 
 #[test]
-fn the_refusal_reports_where_the_character_was_found() {
-    let error = parse("line one\nline two \u{fdd0}\n").expect_err("a marker character is refused");
+fn a_marker_on_a_later_line_renders_where_it_was_typed() {
+    let outcome = parse("line one\nline two \u{fdd0}\n").expect("renders");
 
-    let DomainError::ParseFailed { location, .. } = error else {
-        panic!("expected a parse failure");
-    };
-    assert_eq!(location.line, 2, "the marker is on the second line");
-    assert_eq!(location.column, 10, "and after nine characters of it");
+    assert_eq!(plain_text(&outcome), "line one line two \u{fdd0}\n");
 }
 
-// The third guard: a line of carriage returns.
-//
-// A second hang of the same family as the form feed, and a worse one: it
-// affects documents that have real content, so the whitespace-only shape of
-// the first guard does not cover it.
+// ---------------------------------------------------------------------------
+// A carriage return followed by whitespace: once refused because the parser
+// did not return.
+// ---------------------------------------------------------------------------
 
 #[test]
-fn a_carriage_return_followed_by_whitespace_is_refused() {
-    let error = parse("\n\r\r\r").expect_err("this input cannot be parsed without hanging");
+fn a_carriage_return_followed_by_whitespace_renders() {
+    let outcome = parse("\n\r\r\r").expect("the parser now returns on this");
 
-    assert!(
-        matches!(error, DomainError::ParseFailed { .. }),
-        "expected a parse failure, got {error:?}"
-    );
-    assert!(
-        error.to_string().contains("carriage return"),
-        "the error must say what it found, got: {error}"
-    );
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
 }
 
 #[test]
-fn every_demonstrated_hang_of_this_family_is_refused() {
-    // Each of these was measured against the real parser and does not return.
+fn every_demonstrated_hang_of_this_family_renders() {
+    // Each of these was measured against 0.29 and did not return.
     for source in [
         "\r\r",
         "\r\t",
@@ -262,39 +282,36 @@ fn every_demonstrated_hang_of_this_family_is_refused() {
         "= T\n\n\r\r",
     ] {
         assert!(
-            parse(source).is_err(),
-            "this input does not terminate upstream and must be refused: {source:?}"
+            parse(source).is_ok(),
+            "this input returns now and must render: {source:?}"
         );
     }
 }
 
 #[test]
-fn a_document_with_real_content_is_refused_too_when_it_holds_such_a_line() {
-    // The distinguishing case. `= T` is a document title, so this is not a
-    // whitespace-only document, and the earlier guard does not see it.
-    let error = parse("= T\n\n\r\r").expect_err("a titled document can hang too");
+fn a_titled_document_holding_such_a_line_keeps_its_title() {
+    // The case that needed a guard of its own: `= T` is a document title, so
+    // this was never a whitespace-only document.
+    let outcome = parse("= T\n\n\r\r").expect("renders");
 
-    assert!(matches!(error, DomainError::ParseFailed { .. }));
-}
-
-#[test]
-fn the_carriage_return_refusal_reports_where_it_found_it() {
-    let error = parse("= T\n\n\r\r").expect_err("a titled document can hang too");
-
-    let DomainError::ParseFailed { location, .. } = error else {
-        panic!("expected a parse failure");
-    };
     assert_eq!(
-        location.line, 3,
-        "the offending carriage return is on line 3"
+        outcome.document.title().map(InlineText::plain_text),
+        Some("T".to_owned())
     );
 }
 
 #[test]
+fn a_document_once_refused_for_a_carriage_return_reports_nothing() {
+    let outcome = parse("= T\n\n\r\r").expect("renders");
+
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
+}
+
+#[test]
 fn windows_line_endings_are_not_refused() {
-    // The rule counts carriage returns per line, so CRLF text has one to a
-    // line and never trips it. Refusing every Windows document would be a far
-    // worse defect than the hang.
+    // CRLF text puts a line feed after every carriage return. Refusing every
+    // Windows document would have been a far worse defect than the hang, and
+    // it renders exactly as it always has.
     for source in [
         "= Title\r\n\r\nA paragraph.\r\n",
         "\r\n\r\n\r\n",
@@ -309,24 +326,22 @@ fn windows_line_endings_are_not_refused() {
 }
 
 #[test]
-fn the_refusal_is_wider_than_the_defect_and_says_so() {
-    // These three parse upstream, and are refused anyway. The pattern is
-    // necessary for the hang but not sufficient, and the exact condition
-    // depends on block structure in a way not worth encoding against a defect
-    // that should be fixed upstream. Recorded as a test rather than left as a
-    // surprise: if a later change narrows the guard, this is where it shows.
+fn the_documents_the_refusal_overreached_on_render() {
+    // These parsed under 0.29 too, and the guard refused them anyway: it was
+    // deliberately wider than the defect. With it gone, they render and keep
+    // their text.
     for source in ["\r\ra", "a\r\r\r", "a\n\r\r"] {
+        let outcome = parse(source).expect("renders");
+
         assert!(
-            parse(source).is_err(),
-            "the guard is deliberately conservative here: {source:?}"
+            plain_text(&outcome).contains('a'),
+            "the text must reach the page: {source:?}"
         );
     }
 }
 
 #[test]
 fn a_carriage_return_that_is_not_followed_by_whitespace_is_accepted() {
-    // The refusal is bounded: only a carriage return followed by *whitespace*
-    // other than a line feed is refused.
     for source in ["\ra", "a\rb", "\r", "line\r"] {
         assert!(
             parse(source).is_ok(),
@@ -335,79 +350,102 @@ fn a_carriage_return_that_is_not_followed_by_whitespace_is_accepted() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// U+E000–U+E003: once refused because 0.29 used them as its own placeholders.
+// ---------------------------------------------------------------------------
+
 #[test]
-fn a_parser_sentinel_in_source_is_refused() {
-    // `asciidoc-parser` brackets its cross-reference placeholders with U+E000
-    // and U+E001, and its footnote markers with U+E002 and U+E003, on the
-    // stated assumption that they "cannot collide with user text". A document
-    // can type them. `"*\u{e000}<<>>"` makes the parser misread its own
-    // output: a debug assertion in a debug build, a corrupt placeholder in the
-    // rendered text otherwise.
-    //
-    // Found by the property test beside the inline decoder, which generates
-    // private-use characters among ordinary content.
+fn a_once_reserved_parser_sentinel_renders_as_text() {
+    // 0.29 bracketed its cross-reference placeholders with U+E000 and U+E001,
+    // and its footnote markers with U+E002 and U+E003, on the stated assumption
+    // that they "cannot collide with user text". `"*\u{e000}<<>>"` made it
+    // misread its own output. 0.31.3 keeps no placeholders in text, so each is
+    // just a private-use character.
     for source in [
         "*\u{e000}<<>>",
         "text \u{e001} more",
         "\u{e002}",
         "a\u{e003}b",
     ] {
-        let error = parse(source).expect_err("a parser sentinel must be refused");
+        let outcome = parse(source).expect("a once-reserved sentinel renders");
+        let sentinel = source
+            .chars()
+            .find(|character| ('\u{e000}'..='\u{e003}').contains(character))
+            .expect("each sample holds one");
 
         assert!(
-            error.to_string().contains("asciidoc-parser"),
-            "the message must say whose sentinel it is, got: {error}"
+            plain_text(&outcome).contains(sentinel),
+            "U+{:04X} must reach the page from {source:?}, got: {:?}",
+            sentinel as u32,
+            plain_text(&outcome)
         );
     }
 }
 
 #[test]
-fn a_character_reference_cannot_smuggle_a_reserved_character_past_the_guard() {
-    // The guard reads the source, and a numeric character reference spells the
-    // character in ASCII, so the guard cannot see it. The reference is resolved
-    // later, by the decoder — which is why the decoder refuses the same two
-    // ranges. Without that, `&#xE000;` put back exactly what the guard exists
-    // to keep out: `"*&#xE000;<<>>"` reproduced the upstream defect in full.
+fn the_former_placeholder_shapes_are_ordinary_text() {
+    // The exact shapes 0.29 wrote for its own placeholders: an index between
+    // U+E000 and U+E001, a footnote between U+E002 and U+E003. A document
+    // spelling one out gets the characters it typed, not a cross-reference or
+    // a footnote.
     for source in [
-        "&#xE000;text",
-        "&#57344;text",
-        "*&#xE000;<<>>",
-        "&#xE003;",
-        "&#xFDD0;text",
-        "&#64976;text",
+        "see \u{e000}0\u{e001} here",
+        "note \u{e002}1\u{e003} here",
+        "\u{e000}0\u{e001}\u{e002}0\u{e003}",
     ] {
-        let outcome = parse(source).expect("a reference is content, not a refusal");
+        let outcome = parse(source).expect("renders");
 
-        let rendered = plain_text(&outcome);
-        assert!(
-            !rendered.chars().any(|character| {
-                ('\u{e000}'..='\u{e003}').contains(&character)
-                    || ('\u{fdd0}'..='\u{fdef}').contains(&character)
-            }),
-            "a reserved character reached the document from {source:?}: {rendered:?}"
-        );
+        assert_eq!(plain_text(&outcome), format!("{source}\n"));
+        assert!(holds_no_structure(&outcome));
+        assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
     }
+}
+
+#[test]
+fn a_character_reference_to_a_once_reserved_character_is_that_character() {
+    // These were left unresolved while the guard refused the ranges, because a
+    // resolved one would have put back exactly what the guard kept out. Nothing
+    // reads them as structure now, so a reference means what it says.
+    for (source, expected) in [
+        ("&#xE000;text", "\u{e000}text"),
+        ("&#57344;text", "\u{e000}text"),
+        ("&#xE003;", "\u{e003}"),
+        ("&#xFDD0;text", "\u{fdd0}text"),
+        ("&#64976;text", "\u{fdd0}text"),
+    ] {
+        let outcome = parse(source).expect("a reference is content");
+
+        assert_eq!(plain_text(&outcome).trim_end(), expected, "for {source:?}");
+        assert!(holds_no_structure(&outcome), "for {source:?}");
+    }
+
+    assert!(
+        parse("*&#xE000;<<>>").is_ok(),
+        "the reference that once reproduced the upstream defect renders"
+    );
 }
 
 #[test]
 fn an_unresolvable_character_reference_is_left_as_the_author_wrote_it() {
-    // Refusing to resolve it must not lose the text either: what the author
-    // typed still reaches the page, as an ordinary run of characters.
-    let outcome = parse("&#xE000;text").expect("accepted");
+    // A reference naming no character — a surrogate, or a code point past
+    // the end of Unicode — cannot be resolved, and must not lose the text
+    // either: what the author typed reaches the page, as written.
+    for source in ["&#xD800;text", "&#x110000;text"] {
+        let outcome = parse(source).expect("accepted");
+        let reference = source.trim_end_matches("text");
 
-    assert!(
-        plain_text(&outcome).contains("&#xE000;"),
-        "the reference must survive as written, got: {:?}",
-        plain_text(&outcome)
-    );
+        assert!(
+            plain_text(&outcome).contains(reference),
+            "the reference must survive as written, got: {:?}",
+            plain_text(&outcome)
+        );
+    }
 }
 
 #[test]
 fn a_reference_resolving_to_an_ampersand_does_not_decode_twice() {
     // `&#38;` is an ampersand, and the four characters after it are `lt;`. The
-    // author asked for the text `&lt;`, not for a less-than sign. The decoder
-    // reads left to right and cannot tell a resolved `&` from one the parser
-    // emitted, so the encoder writes `&amp;` instead of a bare ampersand.
+    // author asked for the text `&lt;`, not for a less-than sign.
     for source in ["a &#38;lt; b", "a &amp;lt; b", "a \\&lt; b"] {
         let outcome = parse(source).expect("accepted");
 
@@ -421,7 +459,6 @@ fn a_reference_resolving_to_an_ampersand_does_not_decode_twice() {
 
 #[test]
 fn ordinary_character_references_still_resolve() {
-    // The refusal is bounded to the two reserved ranges.
     let outcome = parse("An em dash &#8212; and a &#x2192; arrow.").expect("accepted");
     let rendered = plain_text(&outcome);
 
@@ -433,10 +470,10 @@ fn ordinary_character_references_still_resolve() {
 
 #[test]
 fn ordinary_private_use_characters_are_still_accepted() {
-    // The refusal is bounded to the four the parser reserves. Private-use
-    // characters are used in practice — icon fonts put glyphs there — so
-    // refusing the whole area would break real documents.
-    for source in ["icon \u{f8ff} here", "\u{e004}", "\u{efff}"] {
+    // Private-use characters are used in practice — icon fonts put glyphs
+    // there — and every one of them, including the four 0.29 reserved,
+    // renders.
+    for source in ["icon \u{f8ff} here", "\u{e004}", "\u{efff}", "\u{e000}"] {
         assert!(
             parse(source).is_ok(),
             "this document must still parse: {source:?}"
@@ -445,13 +482,14 @@ fn ordinary_private_use_characters_are_still_accepted() {
 }
 
 // ---------------------------------------------------------------------------
-// A panic, rather than a hang.
+// Once a panic, now a document.
 //
 // The cases above are all guards that read the source and decline before
 // parsing. This last group is different in kind: `asciidoc-parser` 0.29.19
-// *panics* on an inline `image:` or `icon:` macro with no target, and no rule
-// about the source text can decide which documents do that, so the unwind is
-// caught at the parse call instead. See the guard's own documentation.
+// *panicked* on these inputs, and the unwind was caught at the parse call and
+// reported as a refusal. 0.31.3 fixed both defects, so each document now
+// renders. The containment itself is still there, and is unit-tested in
+// `parser.rs` with an operation that panics, because no document does.
 // ---------------------------------------------------------------------------
 
 /// The reproducer the `parse_plan_emit` fuzz target found, ten bytes as
@@ -463,20 +501,18 @@ fn ordinary_private_use_characters_are_still_accepted() {
 const FUZZED_IMAGE_MACRO: &str = "image:[]\u{2}]";
 
 #[test]
-fn the_fuzzed_image_macro_is_refused_rather_than_crashing() {
-    let error = parse(FUZZED_IMAGE_MACRO).expect_err("this input panics the parser");
+fn the_fuzzed_image_macro_renders_as_written() {
+    let outcome = parse(FUZZED_IMAGE_MACRO).expect("this input no longer panics the parser");
 
-    assert!(
-        matches!(error, DomainError::ParseFailed { .. }),
-        "expected a parse failure, got {error:?}"
-    );
+    assert_eq!(plain_text(&outcome), format!("{FUZZED_IMAGE_MACRO}\n"));
 }
 
 #[test]
-fn an_image_macro_with_no_target_is_refused_however_it_is_written() {
+fn an_image_macro_with_no_target_renders_as_written_however_it_is_written() {
     // Nothing here is adversarial. `image:[Figure 1]` is what an author writes
-    // when they forget the filename, and before this guard it crashed the
-    // renderer.
+    // when they forget the filename, and it once crashed the renderer. A macro
+    // needs a target, so — as in Asciidoctor — this is not one: the text is
+    // kept as typed, and there is no construct to report.
     for source in [
         "image:[]",
         "icon:[]",
@@ -486,52 +522,39 @@ fn an_image_macro_with_no_target_is_refused_however_it_is_written() {
         "`image:[]`",
         "image:[\n]",
     ] {
-        let error = parse(source).expect_err("this input panics the parser");
+        let outcome = parse(source).expect("this input no longer panics the parser");
 
         assert!(
-            error.to_string().contains("image:"),
-            "the message must name the construct that caused it, got: {error}"
+            plain_text(&outcome).contains(":["),
+            "the macro's text must reach the page, got: {:?}",
+            plain_text(&outcome)
+        );
+        assert!(
+            outcome.skipped.is_empty(),
+            "nothing was recognised, so nothing is reported: {source:?}, got: {:?}",
+            outcome.skipped
         );
     }
 }
 
 #[test]
-fn a_macro_assembled_out_of_an_attribute_is_refused_too() {
-    // The case that decided the mechanism. Attribute references are
-    // substituted *before* macros, so neither of these documents contains the
-    // text `image:` in a form a guard reading the source could match, and both
-    // panic. A rule about the source cannot be written; catching the unwind
-    // needs no rule at all.
+fn a_macro_assembled_out_of_an_attribute_renders_too() {
+    // The case that decided the containment mechanism. Attribute references
+    // are substituted *before* macros, so neither of these documents contains
+    // the text `image:` in a form a guard reading the source could match, and
+    // under 0.29 every one of them panicked. Each now renders the text the
+    // substitution assembled.
     for source in [
         ":foo: imag\n{foo}e:[]",
         ":foo: e:[]\nimag{foo}",
         ":foo: image:[]\n{foo}",
         ":foo: image:\n{foo}[]",
     ] {
-        assert!(
-            parse(source).is_err(),
-            "a macro assembled after substitution must be refused too: {source:?}"
-        );
+        let outcome = parse(source).expect("a macro assembled after substitution renders");
+
+        assert_eq!(plain_text(&outcome), "image:[]\n", "for {source:?}");
+        assert!(outcome.skipped.is_empty(), "for {source:?}");
     }
-}
-
-#[test]
-fn the_panic_refusal_is_distinguishable_from_a_syntax_error() {
-    let error = parse("image:[alt]").expect_err("refused");
-    let message = error.to_string();
-
-    assert!(
-        message.contains("boundary.adoc"),
-        "the error must name the document, got: {message}"
-    );
-    assert!(
-        message.contains("asciidoc-parser"),
-        "the message must say what failed, got: {message}"
-    );
-    assert!(
-        message.contains("panicked"),
-        "the message must say how it failed, got: {message}"
-    );
 }
 
 #[test]
@@ -563,26 +586,57 @@ fn image_macros_that_name_a_target_are_unaffected() {
 const FUZZED_SHORTHAND_ATTRLIST: &str = "\\i\n[%%%%\t\t%%%f]\r\n[f]";
 
 #[test]
-fn a_shorthand_attrlist_that_trips_a_debug_assertion_does_not_escape() {
-    // Unlike the image macro, this one is a `debug_assert!` in
-    // `attributes/element_attribute.rs:509` — it fires in a debug build and is
-    // compiled out of a release one, where the parser instead discards a
-    // warning it says cannot happen. So the assertion here is about
-    // containment in both profiles: the call returns rather than taking the
-    // process with it, and *when* the assertion is compiled in, what it
-    // returns is the refusal.
+fn a_shorthand_attrlist_that_once_tripped_a_debug_assertion_renders() {
+    // Under 0.29 this was a `debug_assert!` in
+    // `attributes/element_attribute.rs:509`: it fired in a debug build and was
+    // compiled out of a release one, so the same document was refused by one
+    // profile and rendered by the other. 0.31.3 fixed it, and the two profiles
+    // now agree: the document renders in both.
     for source in [
         FUZZED_SHORTHAND_ATTRLIST,
         "[%\t%f]\n[f]",
         "[% %]\n[f]",
         "[% \t%f]\n[f]",
     ] {
+        assert!(
+            parse(source).is_ok(),
+            "this document must render in every profile: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_title_that_trips_a_debug_assertion_upstream_does_not_escape() {
+    // Found by the fuzz run that verified the 0.31.3 upgrade, as `# Ɍp{5}`. A
+    // document title with non-ASCII text before an unset attribute reference
+    // makes the parser build the missing-attribute warning's location from an
+    // out-of-range span, and `span/slice.rs:17` asserts against that. It is a
+    // `debug_assert!`, so the two profiles differ, as the `%` shorthand once
+    // did: a debug build contains the panic and refuses the document, and a
+    // release build — the shipped one — renders it and reports the attribute.
+    // Either way the call returns.
+    for source in [
+        "= Café {version}",
+        "# \u{24c}p{5}",
+        "= \u{65e5}\u{672c}\u{8a9e} {x}",
+    ] {
         let outcome = parse(source);
 
         if cfg!(debug_assertions) {
+            let error = outcome.expect_err("a debug build contains the assertion");
             assert!(
-                outcome.is_err(),
-                "the debug assertion must be contained as a refusal: {source:?}"
+                error.to_string().contains("panicked"),
+                "the refusal must say how it failed, got: {error}"
+            );
+        } else {
+            let outcome = outcome.expect("a release build renders the document");
+            assert!(
+                outcome
+                    .skipped
+                    .iter()
+                    .any(|skipped| skipped.construct.contains("not set")),
+                "the unset attribute is still reported: {:?}",
+                outcome.skipped
             );
         }
     }

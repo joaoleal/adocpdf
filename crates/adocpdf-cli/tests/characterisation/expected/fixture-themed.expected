@@ -1,0 +1,21 @@
+--- markup ---
+#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
+#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#align(center, text(size: 19.8pt, weight: "bold", "Themed Document"))
+#v(11pt)
+#par("Body text set in the default theme, on the first page.")
+#set text(font: "DejaVu Sans", size: 16pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 22pt, linebreaks: "optimized", justify: false)
+#heading(level: 1, text(size: 24.8pt, "Set Larger"))
+#par("This section changes typography only, so it must continue on the same page rather than starting a new one.")
+#set page(width: 841.8897637795276pt, height: 595.2755905511812pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
+#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#heading(level: 1, text(size: 17.05pt, "Turned Sideways"))
+#par("This section changes page geometry, so it must start a new page.")
+
+--- skipped ---

@@ -54,9 +54,10 @@ jobs:
       #
       # `inline.rs` earns its place for the same reason as the other two: it
       # decides what counts as structure and what counts as text. A mutant that
-      # widened that boundary — treating a marker as content, or content as a
-      # marker — would let a document forge formatting, so a test must notice.
-      - name: Mutate the injection boundary, the inline decoder and the sandbox rule
+      # mapped a parser node to the wrong structure, or source text to any
+      # structure, would put formatting on the page that the author never
+      # asked for, so a test must notice.
+      - name: Mutate the injection boundary, the inline mapper and the sandbox rule
         run: |
           cargo mutants --no-shuffle \
             --file crates/adocpdf-typst/src/markup.rs \
