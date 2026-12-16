@@ -439,3 +439,43 @@ fn a_passthrough_cannot_smuggle_in_an_image() {
         );
     }
 }
+
+#[test]
+fn a_title_set_by_the_doctitle_attribute_is_the_document_title() {
+    // Upstream builds no inline tree for a title that comes from the
+    // attribute, only text, so this is the path that falls back to it.
+    for (source, title) in [
+        (":doctitle: Attr Title\n\nBody.\n", "Attr Title"),
+        ("= Line Title\n:doctitle: Override\n\nBody.\n", "Override"),
+        (":doctitle: Tom & Jerry <x>\n\nBody.\n", "Tom & Jerry <x>"),
+    ] {
+        let outcome = parse(source);
+
+        assert_eq!(
+            outcome.document.title().map(InlineText::plain_text),
+            Some(title.to_owned()),
+            "for {source:?}"
+        );
+        assert!(
+            outcome.skipped.is_empty(),
+            "for {source:?}: {:?}",
+            outcome.skipped
+        );
+    }
+}
+
+#[test]
+fn a_title_line_keeps_its_formatting() {
+    let outcome = parse("= *Bold* Title\n\nBody.\n");
+
+    assert_eq!(
+        outcome.document.title().map(InlineText::nodes),
+        Some(
+            [
+                InlineNode::styled(InlineStyle::Strong, vec![InlineNode::text("Bold")]),
+                InlineNode::text(" Title"),
+            ]
+            .as_slice()
+        )
+    );
+}

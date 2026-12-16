@@ -113,6 +113,12 @@ impl DocumentParser for AsciidocParser {
             // output — so a title reading `= *Bold* Title` put a literal
             // `<strong>` on the page.
             document = document.with_title(mapper.inline(title, SourceLocation::START));
+        } else if let Some(title) = parsed.doctitle() {
+            // A title set by the `doctitle` attribute has no tree upstream,
+            // even when a title line is also present, so it is read as the
+            // text `PlainTextRenderer` made of it, as an attribution is.
+            document =
+                document.with_title(mapper.decoded(map_plain_text(title), SourceLocation::START));
         }
         for block in parsed.child_blocks() {
             for mapped in mapper.blocks(block) {
