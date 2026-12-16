@@ -1,0 +1,7 @@
+[source,ruby]
+----
+puts "hello" # <1>
+exit # <2>
+----
+<1> Prints.
+<2> Exits.

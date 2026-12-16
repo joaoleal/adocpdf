@@ -1,0 +1,9 @@
+A [.underline]#underlined# and [.line-through]#struck# span.
+
+A [.big]#larger# and [.small]#smaller# span.
+
+A [.underline]*bold underline* and [.line-through]_struck emphasis_.
+
+A [.mystery]#unknown role# keeps its text.
+
+A [.underline.line-through]#two roles# span.

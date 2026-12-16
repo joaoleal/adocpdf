@@ -1,0 +1,5 @@
+Visit https://example.org[Example] or https://example.org bare.
+
+Relative link:/path/file.html[A link] and link:/bare[].
+
+Mail mailto:someone@example.org[Write].

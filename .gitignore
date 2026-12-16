@@ -63,3 +63,6 @@ Desktop.ini
 # Local environment overrides.
 /.env
 /.env.local
+
+# Characterisation corpus mismatches, written for diffing; never committed.
+crates/adocpdf-cli/tests/characterisation/expected/*.actual

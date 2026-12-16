@@ -1,0 +1,11 @@
+Triple +++*x* <b>y</b>+++ plus.
+
+Macro pass:[*x* <b>y</b>] plus.
+
+Double ++*x* <b>y</b>++ plus.
+
+Dollar $$*x* <b>y</b>$$ plus.
+
+Single +*x*+ plus.
+
+Escaped \*not bold* text.

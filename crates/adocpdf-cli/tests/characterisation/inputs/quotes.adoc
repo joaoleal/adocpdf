@@ -1,0 +1,3 @@
+Curly "`double quotes`" and '`single quotes`' here.
+
+A "`*bold* inside`" quote.

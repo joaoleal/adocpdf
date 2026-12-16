@@ -1,0 +1,3 @@
+A ((visible term)) and a (((hidden, term))) here.
+
+Macro indexterm2:[visible two] and indexterm:[hidden two].

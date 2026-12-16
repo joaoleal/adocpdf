@@ -1,0 +1,5 @@
+Plain *strong* _emphasis_ `monospace` ^super^ ~sub~ #mark# text.
+
+Unconstrained **st**rong __un__constrained ``mo``no ##ma##rk.
+
+Nested *bold _and italic_ text* and `code with *star*`.

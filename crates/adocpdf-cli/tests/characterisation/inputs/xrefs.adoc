@@ -1,0 +1,4 @@
+[[target]]
+== Target Section
+
+See <<target>> and <<target,the target>> and xref:other.adoc[Other] and <<missing>>.

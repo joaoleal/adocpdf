@@ -1,0 +1,34 @@
+= Document *Title*
+
+== Section with _emphasis_
+
+.A block title with `code`
+A titled paragraph.
+
+----
+listing <b>kept</b>
+  indented *not bold*
+----
+
+....
+literal -> kept
+....
+
+[verse, Poet]
+____
+Line *one*
+Line two
+____
+
+[quote, Someone, Source]
+____
+Quoted _text_.
+____
+
+NOTE: An *admonition*.
+
+Term *one*:: Definition _one_.
+Term two:: Definition two.
+
+* item *one*
+* item two

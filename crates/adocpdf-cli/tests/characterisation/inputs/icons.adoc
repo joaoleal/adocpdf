@@ -1,0 +1,3 @@
+:icons: font
+
+An icon:heart[] and icon:heart[Like] here.
