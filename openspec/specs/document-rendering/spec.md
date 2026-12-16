@@ -155,17 +155,15 @@ than from the host clock.
   same supplied date but at different wall-clock times
 - **THEN** both outputs show the supplied date
 - **AND** the two output files are byte-identical
-### Requirement: Source content cannot alter rendering instructions
 
-Text drawn from the source document SHALL be treated as content only. No
-sequence of characters in an AsciiDoc source SHALL be able to introduce,
-terminate, or alter a rendering instruction, change page geometry, change
-typography, or cause anything outside the source to be read.
+### Requirement: Source text is content only
 
-This SHALL hold for every channel by which source text reaches the renderer,
-including content that arrives without substitution applied to it, and
-including content that resembles the renderer's own internal encoding of
-document structure.
+Text drawn from the source document SHALL be treated as content only, through
+every channel by which it reaches the renderer — including content that arrives
+without substitution, and content resembling any internal encoding of
+structure. No sequence of source characters SHALL introduce, terminate or alter
+a rendering instruction, change page geometry or typography, or cause anything
+outside the source to be read.
 
 #### Scenario: Layout-control syntax in body text stays literal
 
@@ -181,14 +179,6 @@ document structure.
 - **THEN** the heading renders as literal text
 - **AND** no page geometry or typography change occurs as a result
 
-#### Scenario: A marker the parser reserves cannot be typed by a document
-
-- **WHEN** a document contains a character the parsing component reserves for
-  its own internal markers
-- **THEN** the document is refused with an error naming the character
-- **AND** the refusal is bounded to the characters actually reserved, so
-  ordinary private-use characters still render
-
 #### Scenario: Unsubstituted content cannot escape into instructions
 
 - **WHEN** source text reaches the renderer with no substitution applied to it,
@@ -196,56 +186,64 @@ document structure.
   encoding of structure
 - **THEN** it renders as literal text
 - **AND** the document's layout is unchanged by its presence
-### Requirement: Rendering terminates or refuses, on every input
 
-The system SHALL return a result for every input it is given, whether that
-result is a rendered document or an error. No input SHALL cause rendering to
-continue indefinitely, and no input SHALL cause it to abort.
+#### Scenario: A character a component once reserved renders as text
 
-Where an underlying component cannot be relied on to process a particular input
-without failing to terminate, the system SHALL refuse that input with an error
-naming what was found and where, rather than passing it on. The error SHALL
-make clear that the input was declined because a component cannot handle it,
-not because the document is invalid.
+- **WHEN** a document contains a Unicode noncharacter (U+FDD0–U+FDEF) or a
+  private-use character the parsing component formerly used as an internal
+  marker (U+E000–U+E003), alone or in sequences shaped like that component's
+  former placeholders
+- **THEN** the document renders without error
+- **AND** each such character is carried into the document's text unchanged,
+  as content; how it is drawn depends on whether the font in use has a glyph
+  for it, as for any other character
+- **AND** the text around it reaches the page
+- **AND** no formatting, cross-reference, footnote, passthrough or other
+  structure results from it
 
-A refusal MAY be wider than the input demonstrated not to terminate. Where the
-condition for the defect cannot be stated reliably, the system SHALL prefer a
-rule that cannot be outflanked — a rule about a character, rather than about
-the shape it appears in — and SHALL bound and record what else that refuses. A
-renderer that declines a malformed document is a nuisance; one that never
-returns is a vulnerability.
+### Requirement: Rendering returns on every input
 
-A refusal SHALL NOT extend to input any ordinary authoring tool produces. In
-particular, a document using carriage-return-and-line-feed line endings SHALL
-render exactly as the same document with line-feed endings does.
+The system SHALL return a result for every input it is given: a rendered
+document or an error. No input SHALL cause rendering to continue indefinitely,
+and no input SHALL cause the process to abort.
 
-Where an underlying component fails abruptly on an input — rather than failing
-to terminate — and the inputs it fails on cannot be identified from the source
-text, the system SHALL contain that failure and report it as a refusal, rather
-than letting it end the process. A rule that reads the source is preferred
-where one can be written; where the source cannot decide the question, the
-system SHALL NOT ship a rule known to be incomplete in its place.
+#### Scenario: Control characters the parser once could not finish now render
 
-#### Scenario: A character the parser cannot be trusted with is refused
+- **WHEN** a document contains a vertical tab or a form feed, anywhere in it,
+  or a carriage return immediately followed by whitespace that is not a line
+  feed
+- **THEN** rendering returns a result promptly
+- **AND** the document is not refused for containing those characters
 
-- **WHEN** a document contains a vertical tab or a form feed, anywhere in it
-- **THEN** rendering fails with an error identifying the offending character
-  and where it was found
-- **AND** the command exits rather than continuing to run
-- **AND** this holds whether or not the character sits beside other content
+#### Scenario: Every short document over the troublesome characters returns
 
-#### Scenario: A carriage return that cannot be parsed without hanging is refused
+- **WHEN** a document is any string of up to four characters drawn from
+  carriage return, line feed, tab, space, vertical tab, form feed and a letter
+- **THEN** rendering returns a result promptly, whether a rendered document or
+  an error
 
-- **WHEN** a document contains a carriage return immediately followed by
-  whitespace that is not a line feed
-- **THEN** rendering fails with an error identifying what was found and where
-- **AND** this holds whether or not the document has other content
+#### Scenario: An inline image or icon macro with no target renders
 
-#### Scenario: The refusal is bounded
+- **WHEN** a document contains an inline image or icon macro written without a
+  target, as in `image:[alt]`, whether written directly or assembled by
+  attribute substitution
+- **THEN** the render succeeds
+- **AND** the text renders exactly as written, since a macro needs a target
+  and nothing was recognised to report
 
-- **WHEN** a document contains any other control character, or a carriage
-  return followed by ordinary text, or one ending the document
-- **THEN** it renders as it did before
+#### Scenario: An ordinary empty document is unaffected
+
+- **WHEN** a document is empty, or contains only spaces and newlines
+- **THEN** it is accepted and renders as it did before
+
+### Requirement: A refusal that works around a component defect is bounded
+
+Where a component cannot be relied on to process an input, the system SHALL
+refuse that input with an error naming what was found and where, saying that a
+component cannot handle it rather than that the document is invalid. A refusal
+MAY be wider than the defect, but SHALL be bounded and recorded, SHALL NOT
+extend to input ordinary authoring tools produce, and SHALL be withdrawn once
+the component handles the input.
 
 #### Scenario: Ordinary Windows line endings are unaffected
 
@@ -254,29 +252,25 @@ system SHALL NOT ship a rule known to be incomplete in its place.
 - **THEN** it renders exactly as the same document with line-feed endings does
 - **AND** no error is reported
 
-#### Scenario: An ordinary empty document is unaffected
+#### Scenario: A refusal is withdrawn with the defect
 
-- **WHEN** a document is empty, or contains only spaces and newlines
-- **THEN** it is accepted and renders as it did before
+- **WHEN** a document was refused only because of a component defect, and the
+  component in use no longer has that defect
+- **THEN** the document renders
+- **AND** no error or warning refers to the withdrawn refusal
 
-#### Scenario: A construct that makes the parser fail abruptly is refused
+### Requirement: An abrupt failure in a component is contained
 
-- **WHEN** a document contains an inline image or icon macro written without a
-  target, as in `image:[alt]`
-- **THEN** rendering fails with an error naming the document and the construct
-  responsible
+Where a component fails abruptly on an input, rather than returning, the system
+SHALL contain that failure and report it as a refusal naming the document,
+distinguishable from a syntax error, rather than letting it end the process.
+A rule that reads the source is preferred where one can be written; where the
+source cannot decide the question, a rule known to be incomplete SHALL NOT be
+shipped in its place.
+
+#### Scenario: An abrupt failure in the parsing component is contained
+
+- **WHEN** the parsing component fails abruptly while reading a document
+- **THEN** rendering fails with an error naming the document
 - **AND** the process ends through that error rather than aborting
-- **AND** this holds even when the macro is assembled by attribute
-  substitution and so appears nowhere in the source text
-
-#### Scenario: Containing an abrupt failure does not refuse anything else
-
-- **WHEN** a document contains an image or icon macro that names a target, or
-  prose merely containing the word
-- **THEN** it renders as it did before
-
-#### Scenario: The refusal explains itself
-
-- **WHEN** input is refused for this reason
-- **THEN** the error names what was found and where
 - **AND** the message distinguishes this from a syntax error in the document
