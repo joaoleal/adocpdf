@@ -34,6 +34,15 @@ consult. Inventing a presentation for it would put something on the page the
 author did not ask for. When a theme can name the roles it styles, this list
 stops being closed; that is the work tier 5 schedules.
 
+The rest of a span's attribute list is reported, not honoured. An id
+(`[#here]#x#`, `[id=here]#x#`) is reported as `id "here"`: nothing can link to
+it until cross-references are honoured in tier 3. An option (`[%o]#x#`,
+`[opts=o]#x#`) is reported as `option "o"`, and any other entry
+(`[x,extra]#x#`, `[name=value]#x#`) as `attribute "extra"` or
+`attribute "name=value"`. The span's text is rendered either way, and none of
+these reaches the page as text. The same holds for a passthrough with an
+attribute list in front of it, such as `[#here]++x++`.
+
 Skipping is never silent: an unsupported construct is reported by name and
 source location. An unsupported construct used *inline* keeps its text, so a
 sentence never loses a phrase. An unsupported *block* is reported and left out
