@@ -3,7 +3,9 @@
 #set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
 #show raw: set text(font: "DejaVu Sans Mono")
 #set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#par("Quotes " + strong("bold") + " <b>tag</b> here.")
-#par("Specialchars *star* <b>tag</b> here.")
+#par("Quotes " + "*bold* <b>tag</b>" + " here.")
+#par("Specialchars " + "*star* <b>tag</b>" + " here.")
 
 --- skipped ---
+passthrough with substitutions at 1:1
+passthrough with substitutions at 3:1
