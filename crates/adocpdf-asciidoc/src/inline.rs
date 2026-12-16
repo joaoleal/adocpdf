@@ -20,7 +20,8 @@
 //! upstream exposes a tree for both, the renderer goes.
 
 use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
-use asciidoc_parser::attributes::Attrlist;
+use asciidoc_parser::HasSpan;
+use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
 use asciidoc_parser::inlines::Callout;
 use asciidoc_parser::inlines::{
     CharRef, Footnote, Image, IndexTerm, InlineNode as ParsedNode, RawOrigin, Ref, RefVariant,
@@ -203,8 +204,8 @@ impl Builder {
     /// innermost, as each one wraps everything decided before it.
     fn styled(&mut self, styled: &Styled<'_>) {
         // An id is deliberately dropped: nothing can link to it yet.
-        for role in styled.roles.iter().rev() {
-            let role: &str = role;
+        let roles = span_roles(styled);
+        for role in roles.iter().rev() {
             // A role is a stylesheet class by origin, and there is no
             // stylesheet to consult. One with no typographic meaning here is
             // named, and its text kept.
@@ -243,7 +244,7 @@ impl Builder {
             self.close();
         }
 
-        for _ in &styled.roles {
+        for _ in &roles {
             self.close();
         }
     }
@@ -367,6 +368,47 @@ impl Builder {
 }
 
 /// Closes the innermost frame, folding it into its parent.
+/// Every role a styled span carries, in the order upstream's own HTML renderer
+/// writes them into the `class` attribute.
+///
+/// `Styled::roles` holds only the roles written as `.role` shorthand or
+/// `role=`. A bare first attribute — `[underline]#x#`, which Asciidoctor reads
+/// as a role — is left in the attribute list as its block style, and a
+/// quote-delimited one (`["x"]#y#`) as a value Asciidoctor keeps verbatim,
+/// quotes included. `HtmlRenderer::render_styled` gathers all three; reading
+/// `roles` alone dropped the other two without a trace. Each entry is a
+/// space-separated list, as a class attribute is, and a role named twice is
+/// one role.
+fn span_roles(styled: &Styled<'_>) -> Vec<String> {
+    let first = styled.attrs.nth_attribute(1);
+    let mut named: Vec<&str> = first
+        .and_then(ElementAttribute::block_style)
+        .into_iter()
+        .chain(styled.roles.iter().map(|role| -> &str { role }))
+        .collect();
+
+    // Upstream's fallback reads the first positional attribute's source up to
+    // the first comma, and only when nothing else named a role or an id.
+    if named.is_empty() && styled.id.is_none() {
+        let source = styled.attrs.span().data();
+        let piece = source
+            .split_once(',')
+            .map_or(source, |(piece, _)| piece)
+            .trim();
+        if piece.starts_with(['"', '\'']) {
+            named.push(piece);
+        }
+    }
+
+    let mut roles: Vec<String> = Vec::new();
+    for role in named.iter().flat_map(|entry| entry.split_whitespace()) {
+        if !roles.iter().any(|seen| seen == role) {
+            roles.push(role.to_owned());
+        }
+    }
+    roles
+}
+
 fn close(stack: &mut Vec<(Option<Frame>, Vec<InlineNode>)>, unsupported: &mut Vec<String>) {
     // Never pop the bottom frame: there would be nowhere left to put the rest
     // of the content.
@@ -830,6 +872,65 @@ mod tests {
             )],
             "a role and the quote syntax are two independent asks"
         );
+    }
+
+    #[test]
+    fn a_role_is_read_however_the_author_spells_it() {
+        // Each row's roles are the classes asciidoc-parser 0.31.3's own HTML
+        // renderer writes for the same source, innermost first.
+        for (source, roles) in [
+            ("[x]#y#", &["x"][..]),
+            ("[x y]#y#", &["x", "y"]),
+            ("[x.y]#y#", &["x", "y"]),
+            ("[.a.b]#y#", &["a", "b"]),
+            ("[x,role=r]#y#", &["x", "r"]),
+            ("[role=r]#y#", &["r"]),
+            ("[x#i]#y#", &["x"]),
+            ("[\"q\"]#y#", &["\"q\""]),
+            ("['q']#y#", &["'q'"]),
+            ("[\"q\",role=r]#y#", &["r"]),
+            ("[x,role=x]#y#", &["x"]),
+            ("[#i]#y#", &[]),
+            ("[%o]#y#", &[]),
+            ("[ ]#y#", &[]),
+        ] {
+            let mapped = mapped(source);
+
+            let expected: Vec<String> = roles.iter().map(|role| format!("role {role:?}")).collect();
+            assert_eq!(mapped.unsupported, expected, "for {source}");
+            assert_eq!(mapped.text.plain_text(), "y", "for {source}");
+        }
+    }
+
+    #[test]
+    fn a_role_without_its_leading_dot_is_honoured() {
+        let mapped = mapped("[underline]#x#");
+
+        assert_eq!(
+            mapped.text.nodes(),
+            [InlineNode::styled(
+                InlineStyle::Underline,
+                vec![InlineNode::text("x")]
+            )]
+        );
+        assert!(mapped.unsupported.is_empty());
+    }
+
+    #[test]
+    fn a_bare_role_list_is_several_roles() {
+        let mapped = mapped("[underline big]#x#");
+
+        assert_eq!(
+            mapped.text.nodes(),
+            [InlineNode::styled(
+                InlineStyle::Larger,
+                vec![InlineNode::styled(
+                    InlineStyle::Underline,
+                    vec![InlineNode::text("x")]
+                )]
+            )]
+        );
+        assert!(mapped.unsupported.is_empty());
     }
 
     #[test]
@@ -1512,6 +1613,36 @@ mod tests {
                 || (SENTINEL_RANGE_START..=SENTINEL_RANGE_END).contains(&character)
         }
 
+        /// The text with every once-reserved character replaced by `stand_in`.
+        fn substituted(text: &str, stand_in: char) -> String {
+            text.chars()
+                .map(|character| {
+                    if is_reserved(character) {
+                        stand_in
+                    } else {
+                        character
+                    }
+                })
+                .collect()
+        }
+
+        /// A skipped-report entry with the same substitution applied, in both
+        /// the spellings a report can hold a character in: as itself, and as
+        /// the escape a `{:?}`-formatted name writes for one that is not
+        /// printable.
+        fn substituted_in_report(report: &str, text: &str, stand_in: char) -> String {
+            let mut report = report.to_owned();
+            for character in text.chars().filter(|&character| is_reserved(character)) {
+                report = report
+                    .replace(
+                        &character.escape_debug().to_string(),
+                        &stand_in.escape_debug().to_string(),
+                    )
+                    .replace(character, &stand_in.to_string());
+            }
+            report
+        }
+
         /// A tree's structure, with its text reduced to a length.
         #[derive(Debug, PartialEq, Eq)]
         enum Shape {
@@ -1542,36 +1673,66 @@ mod tests {
         }
 
         proptest! {
+            // 8,192 cases, not the default 256, and not a guess. A shape that
+            // needs four characters in order — `[`, one character, `]`, a
+            // quote pair — turned up about once in 5,000 inputs, so 256 cases
+            // met it on 2 runs in 40, and a pull request passed that `main`
+            // then failed. At 8,192 a shape that rare is met on about four
+            // runs in five. Measured at roughly 1.2ms a case, linear: the
+            // three properties together took 0.39s at 256 cases and 10.1s at
+            // 8,192 under `cargo llvm-cov`, running in parallel.
+            // `PROPTEST_CASES` overrides this for a deeper run.
+            #![proptest_config(ProptestConfig::with_cases(8192))]
+
             /// A once-reserved character creates no structure. The source is
             /// mapped twice: as written, and with each such character replaced
             /// by U+F8FF, an ordinary private-use character of the same kind
             /// — neither a word character nor a space, so constrained
             /// formatting sees the same boundaries. The two trees must have
-            /// the same shape and report the same constructs.
+            /// the same shape and report the same constructs. A report may
+            /// name the character, as a role named by it does, so the reports
+            /// are compared with the substitution applied to them too.
             #[test]
             fn reserved_characters_create_no_structure(text in source_text()) {
-                let ordinary: String = text
-                    .chars()
-                    .map(|character| if is_reserved(character) { '\u{f8ff}' } else { character })
-                    .collect();
+                let ordinary = substituted(&text, '\u{f8ff}');
 
                 let (typed, typed_skips) = mapped_all(&sentence(&text));
                 let (control, control_skips) = mapped_all(&sentence(&ordinary));
 
+                let typed_skips: Vec<String> = typed_skips
+                    .iter()
+                    .map(|report| substituted_in_report(report, &text, '\u{f8ff}'))
+                    .collect();
                 prop_assert_eq!(shape(&typed), shape(&control), "for {:?}", text);
                 prop_assert_eq!(typed_skips, control_skips, "for {:?}", text);
             }
 
-            /// Every once-reserved character the author typed reaches the
-            /// model's text.
+            /// A once-reserved character survives as text exactly where an
+            /// ordinary character would, and never vanishes unreported.
+            ///
+            /// Not every character typed reaches the text: in `[x]^*^` the
+            /// `x` is a role, not text, whatever character it is. So the
+            /// source is mapped again with each once-reserved character
+            /// replaced by U+2042, a printable symbol the generator never
+            /// produces, and the two must keep the same number. Where a
+            /// once-reserved character is missing from the text, the construct
+            /// that took it must have been reported — dropping one silently
+            /// is the defect this property first found, in `[\u{fdd0}]^*^`.
             #[test]
             fn reserved_characters_survive(text in source_text()) {
-                let (nodes, _) = mapped_all(&sentence(&text));
+                const STAND_IN: char = '\u{2042}';
+                let (nodes, skips) = mapped_all(&sentence(&text));
+                let (control, _) = mapped_all(&sentence(&substituted(&text, STAND_IN)));
 
                 let typed = text.chars().filter(|&character| is_reserved(character)).count();
                 let kept = plain(&nodes).chars().filter(|&character| is_reserved(character)).count();
+                let kept_by_control = plain(&control).chars().filter(|&character| character == STAND_IN).count();
 
-                prop_assert_eq!(kept, typed, "for {:?}", text);
+                prop_assert_eq!(kept, kept_by_control, "for {:?}", text);
+                prop_assert!(
+                    kept == typed || !skips.is_empty(),
+                    "{} of {} lost without a report, for {:?}", typed - kept, typed, text
+                );
             }
 
             /// No construct leaks markup into the model. A `<` in the model's

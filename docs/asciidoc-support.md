@@ -25,6 +25,8 @@ that does not depend on a stylesheet: `underline`, `line-through`, `big` and
 `small` on a span, and `text-left`, `text-center`, `text-right`, `text-justify`
 and `lead` on a paragraph.
 
+A role is read however it is spelled: `[.warning]#x#`, `[warning]#x#` and
+`[role=warning]#x#` name the same role, and `[underline big]#x#` names two.
 Every other role is reported by name, and the text it enclosed is still
 rendered. A role is a stylesheet class by origin — `[.warning]#x#` means
 whatever a stylesheet says it means — and this renderer has no stylesheet to

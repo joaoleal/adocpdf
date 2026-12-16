@@ -95,6 +95,14 @@ that is false of the language; the new one is exactly the rule the spec now
 states, and the counterexample would still fail it before the fix — the role
 was dropped *and* nothing was reported.
 
+The sibling property, `reserved_characters_create_no_structure`, compares the
+skipped reports of the typed and the substituted source as strings. Once a role
+can be named by a once-reserved character, the two reports differ by exactly
+that character (`role "\u{fdd0}"` against `role "\u{f8ff}"`). Found during
+apply; the comparison now applies the same substitution to the typed reports,
+in both spellings a report can hold the character in — itself, and the escape
+a `{:?}`-formatted name writes. The shapes are still compared unchanged.
+
 *Alternative: exclude `[` from the generator.* That stops the property from
 ever exploring attribute lists, which is where this bug was. Rejected.
 
