@@ -41,6 +41,9 @@ the group is itself first. What is still owed when the group ends is left to
 what follows the group. A block's title is held back with the break, so the
 two move together.
 
+An example, sidebar or open block holding a page break and nothing else is not
+planned at all: an empty box would be all there was to see.
+
 In a list, only the first item hands its break out. One owed at the start or
 end of any other item is planned at the end of the item before it, where the
 engine keeps it: there is no place between two items to put one.
@@ -53,6 +56,9 @@ this way: they are set aside on entry and placed before the group.
 The plan has one page break. The emitter knows whether it is inside a group and
 writes `colbreak(weak: true)` there and `pagebreak(weak: true)` elsewhere. The
 rule is the engine's, so it belongs with the engine's adapter.
+
+In a grid cell, which is what an item of a horizontal list or a checklist is,
+the engine drops a break that ends the cell. An empty space after it keeps it.
 
 **Alternative rejected: report the break and drop it.** It was the fallback if
 the engine had no form that worked. It has one.

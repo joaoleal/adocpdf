@@ -154,6 +154,13 @@ verse block, put a line ending on the page.
 | Source highlighting | `:source-highlighter:` | yes | scheduled | 5 | — |
 | Callouts | `<1>` | yes | scheduled | 5 | — |
 
+**A page break inside a block** (`<<<` in an example, a sidebar, a quote, an
+open block, an admonition or a list item) divides the block, which goes on on
+the next page. A break that opens a block moves the whole block, and one that
+closes it moves what follows. Two details differ from Asciidoctor PDF: the
+border or background of the first piece ends with its text, not at the foot of
+the page, and an admonition's label stays with its text.
+
 ## Lists
 
 | Construct | Syntax | Parser | Status | Tier | Sample |

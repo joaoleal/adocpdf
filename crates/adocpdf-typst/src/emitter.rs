@@ -74,6 +74,7 @@ pub fn emit(plan: &LayoutPlan) -> String {
             .monospace_family()
             .as_str()
             .to_owned(),
+        depth: 0,
     };
 
     emitter.page(plan.initial_theme().geometry());
@@ -96,6 +97,8 @@ struct Emitter {
     body_size_points: f64,
     /// The family monospaced content is set in, from the theme in effect.
     monospace_family: String,
+    /// How many groups the item being emitted is inside.
+    depth: usize,
 }
 
 impl Emitter {
@@ -352,6 +355,10 @@ impl Emitter {
 
     fn block_break(&mut self, kind: BreakKind) {
         let _ = match kind {
+            // The engine refuses a page break inside a container, and allows a
+            // column break there. A page has one column, so the next is on the
+            // next page.
+            BreakKind::Page if self.depth > 0 => writeln!(self.out, "#colbreak(weak: true)"),
             BreakKind::Page => writeln!(self.out, "#pagebreak(weak: true)"),
             BreakKind::Thematic => writeln!(
                 self.out,
@@ -364,6 +371,7 @@ impl Emitter {
 
     /// Emits a group and everything inside it.
     fn group(&mut self, kind: &GroupKind, children: &[PlanItem]) {
+        self.depth += 1;
         match kind {
             GroupKind::Admonition(admonition) => self.admonition(*admonition, children),
             GroupKind::Quotation {
@@ -377,6 +385,7 @@ impl Emitter {
             // in and so which element it becomes.
             GroupKind::ListItem { .. } => self.children(children),
         }
+        self.depth -= 1;
     }
 
     fn admonition(&mut self, admonition: AdmonitionKind, children: &[PlanItem]) {
@@ -686,6 +695,11 @@ impl Emitter {
                 }
                 _ => self.item(child),
             }
+        }
+        if matches!(children, [.., PlanItem::Break(BreakKind::Page)]) {
+            // The engine drops a break that nothing follows in its container,
+            // and this one is for the next item.
+            let _ = writeln!(self.out, "#v(0pt)");
         }
         let _ = write!(self.out, "]");
     }

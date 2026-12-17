@@ -104,6 +104,9 @@ pub struct Page {
     pub runs: Vec<Run>,
     /// Every straight rule on the page.
     pub rules: Vec<Rule>,
+    /// How many shapes other than a rule are drawn on the page: the border or
+    /// the background of a block, or of the piece of one that is here.
+    pub boxes: usize,
     /// The page's width in points.
     pub width: f64,
     /// The page's height in points.
@@ -164,10 +167,18 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
         .map(|page| {
             let mut runs = Vec::new();
             let mut rules = Vec::new();
-            collect(&page.frame, Point::zero(), &mut runs, &mut rules);
+            let mut boxes = 0;
+            collect(
+                &page.frame,
+                Point::zero(),
+                &mut runs,
+                &mut rules,
+                &mut boxes,
+            );
             Page {
                 runs,
                 rules,
+                boxes,
                 width: page.frame.width().to_pt(),
                 height: page.frame.height().to_pt(),
             }
@@ -217,7 +228,13 @@ pub fn bookmarks(source: &str) -> Vec<(usize, String)> {
 /// item's position is relative to the frame holding it, so a run inside three
 /// nested groups reports a position three groups deep. Adding them as the walk
 /// descends is what makes the numbers comparable between runs.
-fn collect(frame: &Frame, origin: Point, runs: &mut Vec<Run>, rules: &mut Vec<Rule>) {
+fn collect(
+    frame: &Frame,
+    origin: Point,
+    runs: &mut Vec<Run>,
+    rules: &mut Vec<Rule>,
+    boxes: &mut usize,
+) {
     for (offset, item) in frame.items() {
         let at = origin + *offset;
         match item {
@@ -239,9 +256,11 @@ fn collect(frame: &Frame, origin: Point, runs: &mut Vec<Run>, rules: &mut Vec<Ru
                         y: at.y.to_pt(),
                         width: end.x.to_pt(),
                     });
+                } else {
+                    *boxes += 1;
                 }
             }
-            FrameItem::Group(group) => collect(&group.frame, at, runs, rules),
+            FrameItem::Group(group) => collect(&group.frame, at, runs, rules, boxes),
             _ => {}
         }
     }

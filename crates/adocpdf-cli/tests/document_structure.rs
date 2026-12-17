@@ -222,13 +222,13 @@ fn a_contents_placed_by_macro_is_where_the_macro_is() {
 }
 
 #[test]
-fn a_contents_inside_a_block_of_a_book_is_set_there() {
+fn a_contents_inside_a_block_of_a_book_is_set_there_on_its_own_page() {
     let source = "= Title\n:doctype: book\n:toc: macro\n\n== One\n\n\
                   ****\nBefore.\n\ntoc::[]\n\nAfter.\n****\n";
     let pages = layout::render(source);
 
-    assert_eq!(pages.len(), 2);
-    assert_eq!(entries(&pages[1]), [entry("One", "2")]);
+    assert_eq!(pages.len(), 4);
+    assert_eq!(entries(&pages[2]), [entry("One", "2")]);
 }
 
 #[test]

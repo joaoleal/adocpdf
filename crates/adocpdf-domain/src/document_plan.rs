@@ -216,13 +216,13 @@ impl LayoutPlan {
 pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPlan, DomainError> {
     let mut planner = Planner {
         current: themes.default_theme().clone(),
-        pending: None,
-        break_pending: false,
+        owed: Owed::default(),
         book: document.doctype() == Doctype::Book,
         contents: contents_depth(document.body()),
         outline_offset: 0,
         outline_depth: 0,
         in_group: false,
+        opened_by_break: false,
         items: Vec::new(),
     };
 
@@ -236,21 +236,37 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
     })
 }
 
-/// Builds the plan while tracking which theme is in effect.
+/// What comes before the next item, and is planned only once there is one.
 ///
-/// A theme change is recorded as *pending* and only committed when content
-/// actually follows it. Without that, leaving the last themed section of a
-/// document would emit a change with nothing after it — and, if the geometry
-/// differed, a page break producing a blank final page.
+/// Without that, leaving the last themed section of a document would emit a
+/// change with nothing after it — and, if the geometry differed, a page break
+/// producing a blank final page. A page break is held back for the same
+/// reason, and so that a theme change starting a page of its own can stand in
+/// for it.
+#[derive(Default)]
+struct Owed {
+    /// Whether the next item begins a new page.
+    page: bool,
+    /// The theme the next item is set under, if it changes.
+    theme: Option<Theme>,
+    /// What belongs with the next item and goes on the same page.
+    lead: Vec<PlanItem>,
+}
+
+/// A group's content, planned but not yet placed.
+struct Planned {
+    children: Vec<PlanItem>,
+    /// Whether a page break opened it, which is for whatever holds the group
+    /// to make: the engine makes none before the first item of a container.
+    opened_by_break: bool,
+    /// What it left owed to whatever follows it.
+    owed: Owed,
+}
+
+/// Builds the plan while tracking which theme is in effect.
 struct Planner {
     current: Theme,
-    pending: Option<Theme>,
-    /// Whether what comes next begins a new page.
-    ///
-    /// Held back like a theme change, and for the same reason: a break is owed
-    /// only to content that follows it. Holding it is also what lets a theme
-    /// change that starts a page of its own stand in for it.
-    break_pending: bool,
+    owed: Owed,
     book: bool,
     /// How deep the document's table of contents goes, if it has one.
     contents: Option<ContentsDepth>,
@@ -259,19 +275,21 @@ struct Planner {
     outline_offset: u8,
     /// The outline depth of the heading this content is under, zero for none.
     outline_depth: u8,
-    /// Whether a group is being planned, inside which no page can begin.
+    /// Whether a group is being planned.
     in_group: bool,
+    /// Whether a page break opened the group being planned.
+    opened_by_break: bool,
     items: Vec<PlanItem>,
 }
 
 impl Planner {
     fn set_theme(&mut self, theme: Theme) {
-        self.pending = Some(theme);
+        self.owed.theme = Some(theme);
     }
 
     /// Asks for what comes next to begin a new page, as far as a book does.
     const fn start_page(&mut self) {
-        self.break_pending = self.book && !self.in_group;
+        self.owed.page |= self.book;
     }
 
     fn push(&mut self, item: PlanItem) {
@@ -279,22 +297,27 @@ impl Planner {
         self.items.push(item);
     }
 
-    /// Plans the page break and the theme change that were held back.
+    /// Plans what was held back until something followed it.
     ///
     /// One new page at most: a theme change that alters the page starts one,
     /// and the break is then already made.
     fn commit(&mut self) {
-        let pending = self.pending.take();
-        let transition = pending
+        let owed = std::mem::take(&mut self.owed);
+        let transition = owed
+            .theme
             .as_ref()
             .map(|theme| ThemeTransition::classify(&self.current, theme));
 
         let broken = transition.is_some_and(ThemeTransition::forces_page_break);
-        if std::mem::take(&mut self.break_pending) && !broken && !self.items.is_empty() {
-            self.items.push(PlanItem::Break(BreakKind::Page));
+        if owed.page && !broken {
+            if !self.items.is_empty() {
+                self.items.push(PlanItem::Break(BreakKind::Page));
+            } else if self.in_group {
+                self.opened_by_break = true;
+            }
         }
 
-        if let (Some(theme), Some(transition)) = (pending, transition) {
+        if let (Some(theme), Some(transition)) = (owed.theme, transition) {
             if transition.requires_emission() {
                 self.items.push(PlanItem::ThemeChange {
                     theme: theme.clone(),
@@ -303,6 +326,7 @@ impl Planner {
             }
             self.current = theme;
         }
+        self.items.extend(owed.lead);
     }
 
     /// Plans the title and whatever the header says beneath it, on a page of
@@ -363,38 +387,59 @@ impl Planner {
             }
             Block::Section(section) => self.walk_section(section, themes)?,
             Block::Verbatim(verbatim) => self.push(PlanItem::Verbatim(verbatim.clone())),
-            Block::Break(kind) => self.push(PlanItem::Break(*kind)),
+            Block::Break(BreakKind::Page) => self.owed.page = true,
+            Block::Break(kind @ BreakKind::Thematic) => self.push(PlanItem::Break(*kind)),
             Block::Titled { title, block } => {
-                self.push(PlanItem::BlockTitle(title.clone()));
+                self.owed.lead.push(PlanItem::BlockTitle(title.clone()));
                 self.walk_block(block, themes)?;
             }
             Block::Admonition(admonition) => {
-                let children = self.group(admonition.body(), themes)?;
-                self.push(PlanItem::Group {
-                    kind: GroupKind::Admonition(admonition.kind()),
-                    children,
-                });
+                self.walk_group(
+                    GroupKind::Admonition(admonition.kind()),
+                    admonition.body(),
+                    themes,
+                )?;
             }
             Block::Quotation(quotation) => {
-                let children = self.group(quotation.body(), themes)?;
-                self.push(PlanItem::Group {
-                    kind: GroupKind::Quotation {
-                        kind: quotation.kind(),
-                        attribution: quotation.attribution().cloned(),
-                        citation: quotation.citation().cloned(),
-                    },
-                    children,
-                });
+                let kind = GroupKind::Quotation {
+                    kind: quotation.kind(),
+                    attribution: quotation.attribution().cloned(),
+                    citation: quotation.citation().cloned(),
+                };
+                self.walk_group(kind, quotation.body(), themes)?;
             }
             Block::Container(container) => {
-                let children = self.group(container.body(), themes)?;
-                self.push(PlanItem::Group {
-                    kind: GroupKind::Container(container.kind()),
-                    children,
-                });
+                self.walk_group(
+                    GroupKind::Container(container.kind()),
+                    container.body(),
+                    themes,
+                )?;
             }
             Block::List(list) => self.walk_list(list, themes)?,
         }
+        Ok(())
+    }
+
+    /// Plans a group, with a page break at either edge of it outside it.
+    fn walk_group(
+        &mut self,
+        kind: GroupKind,
+        body: &[Block],
+        themes: &ThemeSet,
+    ) -> Result<(), DomainError> {
+        let planned = self.group(body, themes)?;
+        let only_a_break = planned.children.is_empty() && planned.owed.page;
+        if only_a_break && matches!(kind, GroupKind::Container(_)) && self.owed.lead.is_empty() {
+            // An empty box beside the break would be all there was of it.
+            self.owed.page = true;
+            return Ok(());
+        }
+        self.owed.page |= planned.opened_by_break;
+        self.push(PlanItem::Group {
+            kind,
+            children: planned.children,
+        });
+        self.owed = planned.owed;
         Ok(())
     }
 
@@ -403,20 +448,35 @@ impl Planner {
     /// Each item's number is counted here, from whatever start the list
     /// declared, rather than left to the layout engine to infer from the text
     /// it was handed.
+    ///
+    /// A page break between two items goes at the end of the first of them,
+    /// there being no place between them to put one.
     fn walk_list(&mut self, list: &List, themes: &ThemeSet) -> Result<(), DomainError> {
         let start = list.presentation().start();
-        let mut items = Vec::new();
+        let mut items: Vec<PlanItem> = Vec::new();
+        let mut between = Owed::default();
 
         for (index, item) in list.items().iter().enumerate() {
-            let children = self.group(item.body(), themes)?;
+            let planned = self.group(item.body(), themes)?;
+
+            if between.page || planned.opened_by_break {
+                match items.last_mut() {
+                    Some(PlanItem::Group { children, .. }) => {
+                        children.push(PlanItem::Break(BreakKind::Page));
+                    }
+                    _ => self.owed.page = true,
+                }
+            }
+            between.lead.extend(planned.children);
             items.push(PlanItem::Group {
                 kind: GroupKind::ListItem {
                     term: item.term().cloned(),
                     position: start.position_of(index),
                     checkbox: item.checkbox(),
                 },
-                children,
+                children: between.lead,
             });
+            between = planned.owed;
         }
 
         self.push(PlanItem::Group {
@@ -426,22 +486,30 @@ impl Planner {
             },
             children: items,
         });
+        self.owed = between;
         Ok(())
     }
 
     /// Plans a group's content into its own sequence.
     ///
-    /// A page break or theme change still owed is committed before the group is
-    /// entered, not inside it: only a section can change the theme, and a
-    /// section cannot be nested in a group, so a group's content is always set
-    /// under one theme.
-    fn group(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<Vec<PlanItem>, DomainError> {
-        self.commit();
-        let outer = std::mem::take(&mut self.items);
-        let nested = std::mem::replace(&mut self.in_group, true);
+    /// What is owed on entry is set aside, for whoever places the group to
+    /// plan before it. Only a section can change the theme, and a section
+    /// cannot be nested in a group, so a group's content is always set under
+    /// one theme.
+    fn group(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<Planned, DomainError> {
+        let owed = std::mem::take(&mut self.owed);
+        let items = std::mem::take(&mut self.items);
+        let in_group = std::mem::replace(&mut self.in_group, true);
+        let opened_by_break = std::mem::take(&mut self.opened_by_break);
+
         self.walk(blocks, themes)?;
-        self.in_group = nested;
-        Ok(std::mem::replace(&mut self.items, outer))
+
+        self.in_group = in_group;
+        Ok(Planned {
+            children: std::mem::replace(&mut self.items, items),
+            opened_by_break: std::mem::replace(&mut self.opened_by_break, opened_by_break),
+            owed: std::mem::replace(&mut self.owed, owed),
+        })
     }
 
     /// What the table of contents, if there is one, makes of a heading.
@@ -460,7 +528,11 @@ impl Planner {
         heading: &InlineText,
         themes: &ThemeSet,
     ) -> Result<Theme, DomainError> {
-        let outer = self.pending.clone().unwrap_or_else(|| self.current.clone());
+        let outer = self
+            .owed
+            .theme
+            .clone()
+            .unwrap_or_else(|| self.current.clone());
 
         if let Some(id) = declared {
             let theme = themes
@@ -1231,22 +1303,117 @@ mod tests {
         );
     }
 
-    #[test]
-    fn no_page_begins_inside_a_group() {
+    fn sidebar(body: Vec<Block>) -> Block {
         use adocpdf_core::document::{Container, ContainerKind};
+        Block::Container(Container::new(ContainerKind::Sidebar, body))
+    }
 
-        let aside = Container::new(ContainerKind::Sidebar, vec![paragraph("A."), contents(1)]);
-        let document = book()
-            .with_block(Block::Container(aside))
-            .with_block(paragraph("B."));
+    /// The plan's shape: a letter for each paragraph, `|` for a page break,
+    /// `t` for a block title, `#` for the contents, and brackets round a group.
+    fn shape(items: &[PlanItem]) -> String {
+        items
+            .iter()
+            .map(|item| match item {
+                PlanItem::Paragraph { text, .. } => text.plain_text(),
+                PlanItem::Break(BreakKind::Page) => "|".to_owned(),
+                PlanItem::BlockTitle(_) => "t".to_owned(),
+                PlanItem::Contents { .. } => "#".to_owned(),
+                PlanItem::Group { children, .. } => format!("[{}]", shape(children)),
+                other => panic!("no letter for {other:?}"),
+            })
+            .collect()
+    }
 
-        let plan = plan_document(&document, &themes()).unwrap();
+    fn shape_of(document: Document, blocks: Vec<Block>) -> String {
+        let document = blocks.into_iter().fold(document, Document::with_block);
+        shape(plan_document(&document, &themes()).unwrap().items())
+    }
 
-        assert_eq!(plan.items().len(), 2, "got {:?}", plan.items());
-        let PlanItem::Group { children, .. } = &plan.items()[0] else {
-            panic!("expected the sidebar, got {:?}", plan.items()[0]);
+    const PAGE: Block = Block::Break(BreakKind::Page);
+
+    #[test]
+    fn a_page_break_goes_where_the_engine_can_make_it() {
+        let a = || paragraph("A");
+        let b = || paragraph("B");
+        let titled = |block| Block::Titled {
+            title: text("Title"),
+            block: Box::new(block),
         };
-        assert_eq!(children.len(), 2, "got {children:?}");
+        let cases = [
+            (vec![a(), PAGE, b()], "A|B"),
+            (vec![PAGE, a(), PAGE], "A"),
+            (vec![a(), PAGE, PAGE, b()], "A|B"),
+            (vec![sidebar(vec![a(), PAGE, b()])], "[A|B]"),
+            (vec![a(), sidebar(vec![PAGE, b()])], "A|[B]"),
+            (vec![sidebar(vec![a(), PAGE]), b()], "[A]|B"),
+            (vec![a(), sidebar(vec![PAGE]), b()], "A|B"),
+            (vec![a(), titled(sidebar(vec![PAGE, b()]))], "A|t[B]"),
+            (vec![a(), PAGE, titled(b())], "A|tB"),
+            (
+                vec![a(), sidebar(vec![sidebar(vec![PAGE, b()])])],
+                "A|[[B]]",
+            ),
+            (
+                vec![sidebar(vec![sidebar(vec![a(), PAGE])]), b()],
+                "[[A]]|B",
+            ),
+            (
+                vec![sidebar(vec![a(), sidebar(vec![PAGE, b()])])],
+                "[A|[B]]",
+            ),
+        ];
+
+        for (blocks, expected) in cases {
+            assert_eq!(shape_of(Document::new(), blocks), expected);
+        }
+    }
+
+    #[test]
+    fn a_page_break_between_two_items_ends_the_first() {
+        use adocpdf_core::document::ListItem;
+
+        let list = |items: Vec<Vec<Block>>| {
+            Block::List(List::new(
+                ListKind::Unordered,
+                items.into_iter().map(ListItem::new).collect(),
+            ))
+        };
+        let a = || paragraph("A");
+        let b = || paragraph("B");
+        let cases = [
+            (vec![list(vec![vec![a(), PAGE], vec![b()]])], "[[A|][B]]"),
+            (vec![list(vec![vec![a()], vec![PAGE, b()]])], "[[A|][B]]"),
+            (vec![list(vec![vec![a(), PAGE, b()]])], "[[A|B]]"),
+            (vec![a(), list(vec![vec![PAGE, b()]])], "A|[[B]]"),
+            (vec![list(vec![vec![a(), PAGE]]), b()], "[[A]]|B"),
+            (
+                vec![sidebar(vec![list(vec![vec![a(), PAGE]])]), b()],
+                "[[[A]]]|B",
+            ),
+        ];
+
+        for (blocks, expected) in cases {
+            assert_eq!(shape_of(Document::new(), blocks), expected);
+        }
+    }
+
+    #[test]
+    fn the_contents_of_a_book_have_pages_of_their_own_inside_a_group() {
+        let a = || paragraph("A");
+        let b = || paragraph("B");
+        assert_eq!(
+            shape_of(book(), vec![sidebar(vec![a(), contents(1), b()])]),
+            "[A|#|B]"
+        );
+        assert_eq!(
+            shape_of(book(), vec![a(), sidebar(vec![contents(1)]), b()]),
+            "A|[#]|B"
+        );
+        assert_eq!(
+            shape_of(Document::new(), vec![sidebar(vec![a(), contents(1), b()])]),
+            "[A#B]",
+            "an article's go where they are"
+        );
     }
 
     #[test]
