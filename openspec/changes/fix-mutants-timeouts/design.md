@@ -1,7 +1,8 @@
 ## Context
 
-See proposal.md for the failure and why it matters. Everything below was
-observed on commit `a371390` (`origin/main`, 2026-12-16), using cargo-mutants
+See proposal.md for the failure and why it matters. Items 1 to 6 below were
+observed on commit `a371390` (`origin/main`, 2026-12-16), and item 7 on
+`01ccca8`, after #46. All used cargo-mutants
 27.1.0 (MIT, already pinned in the workflow) and proptest 1.12.0 (MIT OR
 Apache-2.0, already a dev-dependency). No new crate is involved.
 
@@ -18,7 +19,8 @@ points at it.
 **Exit codes** (mutants.rs, "Exit codes"): 2 means a mutant was missed, 3
 means "Some tests timed out: possibly the mutations caused an infinite loop,
 or the timeout is too low", and 4 means the baseline failed. The page does not
-say which code wins when a run has both missed and timed-out mutants. The
+say which code wins when a run has both missed and timed-out mutants; item 7's
+run had both and exited 3. The
 test timeout is auto-set to five times the baseline test time, with a
 20-second minimum. In CI that came to 67 s (baseline 13 s); locally it was
 54 s or 63 s.
@@ -55,7 +57,7 @@ test timeout is auto-set to five times the baseline test time, with a
    else kills. A probe on unmutated `a371390` maps
    `Lead [#\u{fdd0}]~©~ end.` to `Lead `, `Subscript[©]`, ` end.` and reports
    nothing, so U+FDD0 vanishes unreported and the property fails without any
-   mutant. A local run of the three files with `PROPTEST_RNG_SEED=1` and
+   mutant. (#46 fixed this; see item 7.) A local run of the three files with `PROPTEST_RNG_SEED=1` and
    `-j 6` completed 87 of 88 mutants before `/tmp` hit its quota. It
    reported exactly those 21 as MISSED, plus the four timeouts.
 6. The fix, prototyped. Replacing the `while` with a bounded `for` in a
@@ -64,6 +66,18 @@ test timeout is auto-set to five times the baseline test time, with a
    - the three `>` mutants were no longer generated;
    - both `close` mutants were CAUGHT in 10.3 s and 10.6 s, failing tests
      such as `an_unsupported_construct_is_named_and_its_text_kept`.
+7. After #46. The same source now reports `id "\u{fdd0}"`, held by
+   `a_once_reserved_character_in_an_id_is_reported_with_it`, and the CI
+   counterexample is committed to `proptest-regressions/`. The three files now
+   yield 96 mutants. A run of the unmodified code with `PROPTEST_RNG_SEED=1`
+   gave 66 caught, 22 missed, 4 timeouts and 4 unviable. Those are the same
+   21 survivors and four timeouts at new line numbers, plus one new survivor:
+   the guard in `span_other_attributes` that says which entry is the first.
+8. The result. The enforced job's exact command with `PROPTEST_RNG_SEED=1`:
+   93 mutants in 14 min 34 s, 89 caught, 4 unviable, 0 missed, 0 timeouts,
+   exit 0. In the log audit, every one of the 89 fails at least one example
+   test. No mutant is killed by a property alone, so no leaked counterexample
+   can be hiding a survivor.
 
 ## Goals / Non-Goals
 
@@ -149,32 +163,32 @@ job's 60-minute limit.
 
 ### D5 — Survivors are killed by example tests, and only proven-equivalent ones are excluded
 
-With the masking gone, the enforced set has 21 survivors. `> → <` disappears
-with D1. Each of the other 20 is handled the same way, in `inline.rs`'s own
+With the masking gone, the enforced set has 22 survivors. `> → <` disappears
+with D1. Each of the other 21 is handled the same way, in `inline.rs`'s own
 `tests` module:
 
 - **Character references.** One test maps `&amp; &lt; &gt; &quot; &apos;` in
   body text and asserts the five characters. Today only `&lt;` is asserted.
-- **`PlainTextRenderer`.** It is reached through a quote attribution, the only
-  path that uses it, as `every_spelling_of_an_attribution_is_plain_text`
-  already does. One test per construct asserts the plain text a reader sees:
-  - a typographic replacement and a line break;
-  - an inline image and an icon (alt text, then target);
-  - a link, an anchor, a cross-reference and an index term;
-  - a button, a keyboard shortcut and a menu;
-  - a numbered footnote;
-  - a callout, if one can be written in an attribution at all.
-- **Equivalent mutants.** A construct that cannot reach `PlainTextRenderer`
-  through any source makes its method's mutants equivalent. `image_uri` and
-  `icon_uri` are the likely cases: the overrides exist so the parser's default
-  `render_image` and `render_icon` cannot reach the disk, and both of those
-  are overridden too. Such mutants go in a new `.cargo/mutants.toml` as
-  anchored `exclude_re` entries, each with a comment giving the argument. This
-  is the file and convention `behavioural-testing` D8 already chose; it needs
-  no dependency, unlike `#[mutants::skip]`. The existing test
-  `an_image_target_is_never_resolved_against_the_disk` keeps guarding the
-  disk-read property, which is what those overrides are for. An exclusion
-  removes the mutant, not the assertion.
+- **The first entry of a span's attribute list.** `["q",y]#z#` must report
+  `y`: only the quoted entry is a role.
+- **`PlainTextRenderer`, through an attribution.** One table-driven test reads
+  a quote attribution holding each construct and asserts the exact text a
+  reader sees: a replacement, a line break, an image, an icon, a link, an
+  anchor, a cross-reference, an index term, a button, a keyboard shortcut, a
+  menu and a footnote.
+- **Callouts.** The normal substitutions an attribution gets do not include
+  callouts, so that test renders a listing block instead.
+- **`image_uri` and `icon_uri`.** The proposal expected these to be equivalent,
+  because the parser calls them only from defaults that `PlainTextRenderer`
+  overrides. They are not: both are public methods with a contract, that the
+  target comes back as written and nothing is read. The test uses a small
+  renderer that asks them during a real parse, with `data-uri`, `imagesdir`,
+  `iconsdir` and a counting file handler all set up to expose the inherited
+  behaviour.
+
+So nothing is excluded, and `.cargo/mutants.toml` is still not created. If an
+equivalent mutant ever appears, it goes there as an anchored `exclude_re` with
+its proof, as `behavioural-testing` D8 decided.
 
 Test names describe behaviour, per `AGENTS.md`, not the mutant they kill.
 
@@ -218,10 +232,9 @@ because shrunk inputs are new. See Risks.
   the job is renamed `no survivors in the three enforced files`. The header
   records D2 (timeouts fail the job) and D6 (the seed is fixed, and why).
 - `AGENTS.md`, the "Where each rule is configured" table: a row for the
-  enforced scope and seed pointing at `.github/workflows/mutants.yml`, and
-  the exclusions row kept on `.cargo/mutants.toml` only if D5 created the
-  file. If D5 needed no exclusion, the row says there are none and that the
-  first goes in `.cargo/mutants.toml` with a reason.
+  enforced scope and seed pointing at `.github/workflows/mutants.yml`, and a
+  row saying there are no exclusions and that the first goes in
+  `.cargo/mutants.toml` with a proof.
 
 ### Dependency direction and boundaries
 
@@ -239,21 +252,13 @@ boundary in `markup.rs`, the sandbox, or determinism.
   tests. Implementation task 4.2 checks the final run's logs for one minimal
   input recurring across unrelated mutants. That check is a one-time manual
   audit, not a new job ("Do not write a checker").
-- [The `"[#\u{fdd0}]~©~"` defect stays on `main`, and the gate's random-seed
-  property run can fail on it by chance.] → Out of scope here. Flagged as its
-  own follow-up change against `inline-formatting`, with the probe result
-  above as its starting evidence.
-- [The chosen seed happens to generate the defect's input, so the baseline
-  fails every week until the defect is fixed.] → That is the intended
-  behaviour of D6, not a regression. If it happens during apply, record it
-  and pick no other seed to dodge it.
-- [An exclusion in D5 hides a mutant that was not really equivalent.] → Each
-  entry carries its argument, and the argument must name why no source can
-  reach the method. The disk-read property keeps its own test.
+- [The seed generates an input that exposes a defect in unmutated code, so the
+  baseline fails every week until it is fixed.] → That is what D6 is for. Fix
+  the defect; do not pick another seed to dodge it.
 - [The prototype measured `inline.rs` alone.] → Implementation task 4.1 runs
   all three files, as CI does, and must report 0 missed and 0 timeouts.
 
 ## Migration Plan
 
-None. Land on a branch, run the workflow with `workflow_dispatch` before
-merging, and merge after a green dispatch. Rollback is reverting the commit.
+None. Run the workflow on the branch with `workflow_dispatch` before merging,
+and merge after a green dispatch. Rollback is reverting the commit.

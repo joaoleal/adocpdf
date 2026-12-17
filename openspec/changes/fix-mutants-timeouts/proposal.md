@@ -39,9 +39,9 @@ timeouts):
 
 In CI every one of those 21 was "caught" by the same failure:
 `reserved_characters_survive` on the input `"[#\u{fdd0}]~©~"`. That input
-fails on unmutated `main` too. The id shorthand takes the character, the id
-is dropped without a report, and the property sees a reserved character lost
-silently. Here is how one counterexample turned into 21 kills:
+failed on unmutated code too. The id shorthand took the character, the id was
+dropped without a report, and the property saw a reserved character lost
+silently. #46 has since fixed that defect by reporting the id. Here is how one counterexample turned into 21 kills:
 
 1. The property happened to meet the input while testing `> → <`, the first
    of the 21 in source order.
@@ -51,6 +51,10 @@ silently. Here is how one counterexample turned into 21 kills:
 
 The workspace survey that same day reported `> → <` and several of the others
 as MISSED, because it did not meet the input.
+
+#46 also added code to `inline.rs`, and with it one more real survivor: the
+guard in `span_other_attributes` that says which entry is the first. Nothing
+tested a quoted role followed by another entry.
 
 A permanently red check is worse than none. A green one built on a leaked
 counterexample is worse still.
@@ -67,16 +71,13 @@ counterexample is worse still.
     lost instead of the loop spinning.
 - **Each surviving mutant gets an example test that kills it**, in
   `inline.rs`'s own test module. The tests cover the five references XML
-  defines, which a body maps to characters, and each `PlainTextRenderer`
-  method, reached through a quote's attribution. A mutant shown to be
-  equivalent is excluded instead, in `.cargo/mutants.toml`, with the argument
-  written beside it. The `image_uri` and `icon_uri` overrides are the likely
-  candidates: they exist to keep the parser's defaults off the disk and may
-  never be called.
+  defines, each `PlainTextRenderer` method, and an entry that follows a quoted
+  role. No mutant is excluded: the one equivalent mutant, `> → <`, goes away
+  with the loop.
 - **The mutants workflow fixes the proptest seed** (`PROPTEST_RNG_SEED`) in
   both jobs. The baseline and every mutant then generate the same inputs:
   - an input that fails on unmutated code fails the baseline, and the job
-    stops loudly with exit 4 instead of crediting false kills;
+    stops loudly (exit 4) instead of crediting false kills;
   - a kill credited to a property can be reproduced the next week.
 - **Enforcement stays as strict as it is.** A timeout still fails the job, and
   so does a survivor. There is no accept-exit-3 rule, no exclusion of the four
@@ -90,9 +91,8 @@ counterexample is worse still.
   "Where each rule is configured" names that file for exclusions, but it has
   never existed. The enforced scope lives in the workflow's `--file` flags, and
   no `exclude_re` or `#[mutants::skip]` exists anywhere. The row is rewritten
-  to name the workflow for scope and seed. The file is named for exclusions
-  only if this change creates it; otherwise the row says the first exclusion
-  goes there.
+  to name the workflow for scope and seed, and a second row says there are no
+  exclusions and where the first would go.
 
 ## Capabilities
 
@@ -112,11 +112,13 @@ validation would be worse than declaring the change specless.
 
 ## Non-goals
 
-- **Fixing the `"[#\u{fdd0}]~©~"` defect.** It breaks an existing
-  `inline-formatting` claim and needs its own change with a spec delta. Until
-  then it can also fail the gate's property run by chance. This change only
-  stops it from masking survivors. It is recorded in design.md so the follow-up
-  has the evidence.
+- **Fixing the `"[#\u{fdd0}]~©~"` defect.** #46 did that, in
+  `report-span-ids-and-options`. This change stops the next such defect from
+  masking survivors.
+- **Resolving character references in an attribution.** Writing the tests
+  showed that `-- Ann &#167; Bob` prints `&#167;` as typed, where a body shows
+  `§`. The parser writes such a reference without asking the renderer. Fixing
+  it changes what the reader sees, so it needs its own change and spec delta.
 - **Treating a timeout as caught.** It would turn the job green with a
   one-line edit, but cargo-mutants cannot tell a hang from a slow survivor.
   Rejected in design.md D2.
@@ -148,8 +150,7 @@ is unaffected.
 
 - `.github/workflows/mutants.yml`: the seed, the header and the job name. The
   commands and file list are unchanged.
-- `AGENTS.md`: one row.
-- `.cargo/mutants.toml`: only if an equivalent mutant needs it.
+- `AGENTS.md`: one row becomes two.
 
 The job's display name changes, but it is not a required status check:
 `quality gate` is the only one.
