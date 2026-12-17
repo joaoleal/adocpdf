@@ -241,7 +241,11 @@ impl<'src> Reader<'_, 'src> {
             return Next::GoOn;
         }
         if !self.has_text {
-            if line.text.starts_with("////") && delimiter(line.text).is_some() {
+            let rest = self.lines.get(self.at..).unwrap_or_default();
+            if line.text.starts_with("////")
+                && delimiter(line.text).is_some()
+                && rest.iter().any(|end| end.text == line.text)
+            {
                 // Asciidoctor takes the end of this comment for the beginning
                 // of one, and so loses the rest of the document.
                 return Next::End;

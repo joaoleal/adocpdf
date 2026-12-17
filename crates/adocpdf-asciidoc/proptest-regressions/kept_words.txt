@@ -41,3 +41,4 @@ cc 0d3617b36fa61704f8d3018723ff6549990a1765ad75f085f657da5f65fad06c # shrinks to
 cc b9ef3f2b74434452001887c8f2c9f2eac71b1e50c0bca3227cc4960984523cb1 # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n[comment]\n// @\n[style]\n----\nifdef::nope[]\n?\nendif::[]\n----\n===="]
 cc af841b35cf32dd3ec26388890e4a708636d5088bf1bc52b7cc37e3f520d1d099 # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n[comment]\n+\n::: @\n===="], is_noted = false
 cc dc4214b072cca05adc2fd3a608d331d36adfeff502d675c01260ed704097dc85 # shrinks to pieces = [(":x: y", None), ("c:: d", None), (":!x:", None), ("* b", Some(":x: z")), ("a", None), ("[square]", None), ("ifdef::x[]\ng\nendif::[]", None)]
+cc 5d95540150c713de55f120d1f040f6a17531ae0c8b930ac6857ae3b940a8903a # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n@ {v}:: @\n[verse,subs=attributes]\n.@\n@:: @\n===="], is_noted = false

@@ -112,6 +112,8 @@ impl<'a, 'src> Placed<'a, 'src> {
 /// What is declared about a block on the lines above it.
 #[derive(Default)]
 struct Head<'a, 'src> {
+    /// The line it begins on.
+    from: usize,
     style: Option<&'src str>,
     /// How far it asks to be indented.
     indent: Option<usize>,
@@ -139,7 +141,7 @@ impl Is {
     /// What it is called in a report, if the parser would read it as text
     /// because of the style.
     fn misread_with(self, style: &str) -> Option<&'static str> {
-        let is_text = style == "quote" || style::ADMONITIONS.contains(&style);
+        let is_text = matches!(style, "quote" | "comment") || style::ADMONITIONS.contains(&style);
         match self {
             Self::Heading if is_text || matches!(style, "literal" | "verse") => Some("section"),
             Self::List if is_text => Some("list"),
@@ -180,20 +182,21 @@ impl<'src> Reader<'_, 'src> {
             is_text &= !is_apart;
             let is_divider = place.open.is_empty() && matches!(before, Before::List(_));
             let start = self.comments(lines, at, place.open.is_empty(), is_divider);
+            let above = lines.iter().take(from).rev();
+            let blank = above.take_while(|line| line.is_blank()).count();
+            let gap = from - blank..start;
             if !is_divider {
-                let above = lines.iter().take(from).rev();
-                let blank = above.take_while(|line| line.is_blank()).count();
-                self.join_continuation(lines, from - blank..start, place);
+                self.join_continuation(lines, gap.clone(), place);
             }
             at = start;
-            let head = self.head(lines, &mut at, is_text, !place.open.is_empty());
+            let head = self.head(lines, &mut at, &mut is_text, !place.open.is_empty());
             if at >= lines.len() {
-                self.end_of_blocks(lines, from..start, place, &before);
+                self.end_of_blocks(lines, gap, place, &before);
                 return before;
             }
             let block = Placed {
                 lines,
-                start,
+                start: head.from,
                 first: at,
                 is_apart,
                 is_text,
@@ -239,12 +242,16 @@ impl<'src> Reader<'_, 'src> {
         }
         self.leave_out_styles(block, head, is);
         self.leave_out_titles(block, head, is);
-        if let Before::List(list) = before
-            && list.is_bare
-            && !block.is_in_open_list()
-            && marker.is_none()
+        if let Before::List(list) = before {
+            self.divide_from(list, block, marker.is_some());
+        }
+        if head.style == Some("comment")
+            && is == Is::Other
+            && !begins_no_comment(text)
+            && place.is_adjacent
+            && matches!(before, Before::Nothing)
         {
-            self.changes.divide(block.number());
+            return (self.leave_out_comment(block), Before::Nothing);
         }
         if delimiter(text).is_some() {
             self.attach(block, before);
@@ -272,6 +279,33 @@ impl<'src> Reader<'_, 'src> {
         (self.paragraph(block, head, before), Before::Other)
     }
 
+    /// Ends a list above the block where the parser would go on with it: after a
+    /// term with nothing after it, unless all that comes is another item.
+    fn divide_from(&mut self, list: &ListEnd<'src>, block: &Placed<'_, 'src>, is_list: bool) {
+        let sets_an_attribute =
+            (block.lines.get(block.start)).is_some_and(|line| line::is_attribute_entry(line.text));
+        if list.is_bare && !block.is_in_open_list() && (!is_list || sets_an_attribute) {
+            self.changes.divide(block.number());
+        }
+    }
+
+    /// Takes away a `[comment]` with what it makes a comment of, and says where
+    /// that ends. Under the marker of an item it is no block, and what comes
+    /// next can still be the item's text.
+    fn leave_out_comment(&mut self, block: &Placed<'_, 'src>) -> usize {
+        let Placed { lines, first, .. } = *block;
+        let end = match lines.get(first).and_then(|line| delimiter(line.text)) {
+            Some((end, _)) => (end_of_delimited(lines, first, end) + 1).min(lines.len()),
+            None => end_of_paragraph(block, false),
+        };
+        // A `+` above it attaches nothing.
+        self.changes.drop_gap_above(block.number());
+        for line in lines.get(block.start..end).unwrap_or_default() {
+            self.changes.drop(line.number);
+        }
+        end
+    }
+
     /// Accounts for what is declared at the end of `lines`, where there is no
     /// block for it. What is above it is in `gap`.
     fn end_of_blocks(
@@ -288,9 +322,13 @@ impl<'src> Reader<'_, 'src> {
                 || line::is_line_comment(line.text)
                 || line::is_attribute_line(line.text)
         };
+        // The parser would go on with it behind the term.
+        let is_under_a_term =
+            matches!(before, Before::Nothing) && place.list.is_some_and(Marker::is_of_a_term);
         if !place.open.is_empty()
             && place.groups == 0
             && !above.iter().any(|line| line.continues)
+            && !is_under_a_term
             && declared.iter().all(is_left_out)
             && (lines.last().and_then(|last| self.changes.text_after(last)))
                 .is_some_and(|next| delimiter(next).is_none())
@@ -330,6 +368,7 @@ impl<'src> Reader<'_, 'src> {
         is_divider: bool,
     ) -> usize {
         let from = at;
+        let mut is_apart = false;
         while let Some(end) = end_of_comment(lines, at) {
             let text = lines.get(at).map_or("", |line| line.text);
             let is_kept = is_divider || is_at_top && !line::is_line_comment(text);
@@ -338,16 +377,18 @@ impl<'src> Reader<'_, 'src> {
                     self.changes.drop(line.number);
                 }
             }
-            at = after_blank_lines(lines, end);
-            if !is_kept
-                && !line::is_line_comment(text)
-                && let Some(next) = lines.get(at)
+            if is_kept
+                && let Some((delimiter, _)) = delimiter(text)
+                && let Some(last) = lines.last().filter(|_| end == lines.len())
+                && (end == at + 1 || last.text != delimiter)
             {
-                self.changes.part(next.number);
+                // It goes on to the end of what it is in, and no further.
+                self.changes.end(last.number, delimiter.to_owned());
             }
+            at = after_blank_lines(lines, end);
+            is_apart |= !is_kept && !line::is_line_comment(text);
         }
-        if is_divider
-            && at > from
+        if (is_apart || is_divider && at > from)
             && let Some(line) = lines.get(at)
         {
             self.changes.part(line.number);
@@ -436,10 +477,13 @@ impl<'src> Reader<'_, 'src> {
         &mut self,
         lines: &'a [Line<'src>],
         at: &mut usize,
-        is_text: bool,
+        is_text: &mut bool,
         is_in_item: bool,
     ) -> Head<'a, 'src> {
-        let mut head = Head::default();
+        let mut head = Head {
+            from: *at,
+            ..Head::default()
+        };
         while let Some(line) = lines.get(*at) {
             let text = line.text;
             head.has_entry |= is_in_item && line::is_attribute_entry(text);
@@ -447,13 +491,25 @@ impl<'src> Reader<'_, 'src> {
                 for line in lines.get(*at..end).unwrap_or_default() {
                     self.changes.drop(line.number);
                 }
+                if *is_text && !line::is_line_comment(text) {
+                    // In the text of an item this is the block that was meant.
+                    self.leave_out_declarations(lines.get(head.from..*at).unwrap_or_default());
+                    head = Head {
+                        from: after_blank_lines(lines, end),
+                        ..Head::default()
+                    };
+                    *is_text = false;
+                    if let Some(next) = lines.get(head.from) {
+                        self.changes.part(next.number);
+                    }
+                }
                 *at = end;
             } else if line::is_attribute_line(text) {
                 head.style = line::style_of(text).or(head.style);
                 head.indent = line::indent_of(text).or(head.indent);
                 head.declares = true;
                 *at += 1;
-            } else if is_text {
+            } else if *is_text {
                 break;
             } else if line::is_block_title(text) {
                 head.titles.push(line);
@@ -576,7 +632,7 @@ impl<'src> Reader<'_, 'src> {
         };
         if style == "verse" && has_subs() {
             for line in text.iter().filter(|line| !line::is_plain(line.text)) {
-                self.changes.mark_as_text(line.number);
+                self.changes.keep_item_as_text(line);
             }
         } else if style != "verse" || is_misread() {
             self.changes.fence(text, fence);
@@ -624,8 +680,13 @@ impl<'src> Reader<'_, 'src> {
         if is_item_text {
             // It is more of the item's text, which nothing is declared about.
             self.changes.drop_gap_above(block.number());
+            self.changes.join(block.number());
             self.leave_out_declarations(block.declared());
             self.leave_out_entries(block.declared());
+            for line in text.iter().filter(|line| Marker::of(line.text).is_some()) {
+                // With a blank line above, Asciidoctor looks for no item in it.
+                self.changes.keep_item_as_text(line);
+            }
         } else {
             self.attach(block, before);
         }
@@ -645,7 +706,7 @@ impl<'src> Reader<'_, 'src> {
             }
         }
         if place.list.is_some()
-            && !block.is_text
+            && !(block.is_text && place.is_adjacent)
             && let Some(last) = text.last()
             && (self.changes.text_after(last)).is_some_and(|text| Marker::of(text).is_some())
         {
@@ -685,6 +746,7 @@ impl<'src> Reader<'_, 'src> {
                 self.changes.mark_as_text(line.number);
             }
         }
+        let sets_nothing = head.declares || block.is_text;
         match text.first() {
             Some(line) if line.text == "+" => {
                 self.changes.set_as_text(line.number);
@@ -695,7 +757,7 @@ impl<'src> Reader<'_, 'src> {
             // It would begin a section, wherever this is, or declare something.
             Some(line)
                 if line::is_heading(line.text)
-                    || head.declares
+                    || sets_nothing
                         && (line::is_block_title(line.text)
                             || line::is_attribute_entry(line.text)) =>
             {

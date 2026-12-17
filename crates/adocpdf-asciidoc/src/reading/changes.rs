@@ -7,7 +7,7 @@ use adocpdf_domain::error::SourceLocation;
 use adocpdf_domain::ports::SkippedConstruct;
 
 use super::Reading;
-use super::line::{self, Line};
+use super::line::{self, Line, Marker};
 
 /// What is done to one line.
 #[derive(Debug, Default)]
@@ -25,7 +25,8 @@ struct Change {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Text {
     Continuation,
-    Comment,
+    /// What would be a term, or a comment, which can look like one too.
+    Term,
     Other,
 }
 
@@ -147,6 +148,7 @@ impl<'src> Changes<'src> {
         above
             .take_while(|line| {
                 matches!(line.text, "" | "+") && !self.is_part_of_a_block(line.number)
+                    || self.is_dropped(line.number)
             })
             .filter(|line| line.text == "+")
             .count()
@@ -171,6 +173,7 @@ impl<'src> Changes<'src> {
             })
             .count();
         for number in number - dropped..number {
+            self.join(number);
             self.drop(number);
         }
     }
@@ -196,10 +199,14 @@ impl<'src> Changes<'src> {
     /// Takes away a `+` at the end of an item, where the parser would make more
     /// of it than Asciidoctor.
     pub(super) fn drop_idle(&mut self, number: usize) {
-        let above = number.checked_sub(1);
-        if !self.has_text_after(number) || above.is_none_or(|above| self.text(above) == Some("+")) {
+        if !self.has_text_after(number) || number == 0 || self.is_second_continuation(number) {
             self.drop(number);
         }
+    }
+
+    /// Whether a `+` is right above the line.
+    pub(super) fn is_second_continuation(&self, number: usize) -> bool {
+        (number.checked_sub(1)).is_some_and(|above| self.text(above) == Some("+"))
     }
 
     /// Makes text of a `+`. The parser takes it for a continuation wherever it
@@ -214,9 +221,18 @@ impl<'src> Changes<'src> {
         self.change(number).text.get_or_insert(Text::Other);
     }
 
-    /// Makes text of a comment.
+    /// Makes text of what would begin an item.
+    pub(super) fn keep_item_as_text(&mut self, line: &Line<'_>) {
+        if matches!(Marker::of(line.text), Some(Marker::Term(_))) {
+            self.change(line.number).text = Some(Text::Term);
+        } else {
+            self.mark_as_text(line.number);
+        }
+    }
+
+    /// Makes text of a comment, which may have what ends a term in it.
     pub(super) fn keep_comment(&mut self, number: usize) {
-        self.change(number).text = Some(Text::Comment);
+        self.change(number).text = Some(Text::Term);
     }
 
     /// Says that a `[comment]` is above a block that it makes no comment of,
@@ -228,6 +244,12 @@ impl<'src> Changes<'src> {
     /// Puts a blank line above a line.
     pub(super) fn part(&mut self, number: usize) {
         self.change(number).before.push(Added::Blank);
+    }
+
+    /// Leaves out the blank lines that were to be put above a line.
+    pub(super) fn join(&mut self, number: usize) {
+        let before = &mut self.change(number).before;
+        before.retain(|added| !matches!(added, Added::Blank));
     }
 
     /// Puts a comment above a line, which ends a list even where its last term
@@ -341,8 +363,8 @@ impl<'src> Changes<'src> {
                 }
             }
             written.is_unread |= self.no_comments.contains(&number);
-            if change.text == Some(Text::Comment) {
-                let text = line::without_terms(line, &format!("{{{}}}", written.mark));
+            if change.text == Some(Text::Term) {
+                let text = line::without_terms(line.trim_start(), &format!("{{{}}}", written.mark));
                 written.marked(&text, number, 0);
             } else if change.text.is_some() {
                 written.marked(line.trim_start(), number, 0);

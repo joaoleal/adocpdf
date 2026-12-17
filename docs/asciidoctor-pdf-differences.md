@@ -457,14 +457,6 @@ and the missing content of lists and captions.
 | `match-default-blocks` | admonitions, description lists, quotations, verses, code, examples, sidebars, lists and thematic breaks; `%autofit` |
 | `theme-running-content` | what headers and footers say; `noheader`, `pdf-folio-placement`; columns, side margins, indented sections, breaks before parts and chapters |
 
-### Conditionals inside a comment
-
-No issue yet. A conditional whose content is on its own line
-(`ifdef::x[text]`), or that holds a blank line, directly under `[comment]` can
-end the comment elsewhere than in Asciidoctor PDF, and text right after it can
-be left out without a report. It was found only in random documents, in about 1
-of 2000 that are made of little but conditionals.
-
 ### The local time is always midnight
 
 ```asciidoc

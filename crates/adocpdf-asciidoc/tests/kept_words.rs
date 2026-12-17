@@ -136,6 +136,30 @@ fn around_conditions() -> impl Strategy<Value = &'static str> {
     ])
 }
 
+/// Lists with comments around them that have conditionals in them. No comment
+/// ends in what a condition leaves out, or Asciidoctor would set the rest.
+fn around_comments() -> impl Strategy<Value = &'static str> {
+    prop_oneof![
+        prop::sample::select(vec!["* @", "** @", ". @", "@:: @", "@::"]),
+        prop::sample::select(vec!["", "+", "@", " @", ":v: x", ".@", "[NOTE]"]),
+        prop::sample::select(vec![
+            "////\n@\n\nifdef::nope[]\n?\nendif::[]\n////",
+            "////\nifdef::nope[?]\n\n@\n////",
+            "////\n* @\n\nendif::[]\n////",
+            "[comment]\n@",
+            "[comment]\nifdef::nope[?]",
+            "[comment]\nifdef::nope[]\n?\nendif::[]",
+            "[comment]\n--\n@\n\nifdef::nope[]\n?\nendif::[]\n--",
+        ]),
+        prop::sample::select(vec![
+            "ifdef::nope[]\n?\nendif::[]",
+            "ifdef::nope[]\n* ?\nendif::[]",
+            "ifndef::nope[]\n@\nendif::[]",
+            "ifdef::nope[?]",
+        ]),
+    ]
+}
+
 fn left_out() -> impl Strategy<Value = Option<&'static str>> {
     prop::option::of(prop::sample::select(vec![
         "k",
@@ -537,6 +561,18 @@ proptest! {
         let mut text = String::new();
         set(parse(&source).document.body(), &mut text);
         prop_assert!(words(&text, 'n').is_empty(), "{}\nis set as\n{}", source, text);
+    }
+
+    #[test]
+    fn what_is_left_out_by_a_condition_near_a_comment_is_never_set(
+        header in header(),
+        lines in prop::collection::vec(around_comments(), 1..12),
+    ) {
+        let source = source(header, &lines, false);
+        let mut text = String::new();
+        set(parse(&source).document.body(), &mut text);
+        prop_assert!(words(&text, 'n').is_empty(), "{}\nis set as\n{}", source, text);
+        prop_assert!(!text.contains("nope"), "{}\nis set as\n{}", source, text);
     }
 
     #[test]

@@ -506,6 +506,29 @@ later groups start from a skipped report that already names what they fix.
       were open on 2026-12-17: seven are kept, and twelve are open problems, to
       be corrected in later changes.
 
+## 15. Fifth review: conditionals around comments in lists
+
+- [x] 15.1 Settle every conditional in a comment that is in an item, however the
+      comment ends, and in the items after it (design D18). Verified by
+      `block_boundaries.rs`, each case seen to fail first.
+      **Done:** what is open in an item ends with it, and no comment in an item or
+      a block is shown to the parser while it settles conditionals.
+- [x] 15.2 Set an attribute under any item, not only the first, where Asciidoctor
+      does. Verified by `block_boundaries.rs`.
+      **Done:** by the same rule.
+- [x] 15.3 Compare with the reference on random documents of lists, comments and
+      conditionals, and correct every cause that is left. Verified by
+      `block_boundaries.rs` and a new property in `kept_words.rs`: what a condition
+      near a comment leaves out is never set.
+      **Done:** 96,000 documents, see D18. Corrected with it: text after a comment
+      under an item, a `[comment]` above a list, a title under a comment, a `+` that
+      was printed, and a term in a verse with `subs`.
+- [x] 15.4 Check the earlier random documents again, the properties with 50,000
+      cases each, and `scripts/ci/gate.sh`.
+      **Done:** no document that matched before this change stopped matching,
+      apart from the two in D18. The open problem "Conditionals inside a comment"
+      is solved and no longer in `docs/asciidoctor-pdf-differences.md`.
+
 ## Workflow follow-up
 
 - Hand the upstream issue drafted in 3.6 to the user; posting it is their

@@ -725,6 +725,22 @@ after a blank line. Asciidoctor sets an attribute in a block or an item only onc
 it has settled every conditional in it. So `reading::comments` prepares what the
 parser is given for that step, and what it adds is taken out of the result.
 
+One rule of Asciidoctor decides about comments there. It leaves the conditionals
+in a comment alone only where it reads the document itself, line by line. It
+reads the lines of a block or of an item first, with every conditional settled,
+and looks for comments in them afterwards. So:
+
+- in a block or an item the parser is shown no comment in this step, and
+  settles every conditional there;
+- whatever is open in an item ends with it: a comment, a paragraph, and what is
+  declared. The next item begins afresh, and so do its attributes;
+- a comment under the text of an item is no block, and what comes after it can
+  still be that text.
+
+A review found that the first version carried a comment and its state past the
+end of an item. Text in a conditional that is not met was printed, and an
+attribute under a second item was set too early.
+
 Where blocks end depends on what the conditionals leave out, and that depends in
 turn on the attributes set between them. So the step is repeated with what is
 known to be left until nothing changes. Each time at least one more conditional
@@ -739,14 +755,20 @@ has a limit of its own, which is reached first by a document nested that deep:
 it lays out no page for 32 blocks inside one another, or for 16 checklists. That
 was so before this change.
 
-**What it costs.** About 2,900 lines with their comments, which is a large part
+**What it costs.** About 3,100 lines with their comments, which is a large part
 of this crate: a second reading of where the blocks of a list end, beside the
 parser's. It is checked against Asciidoctor by tests of each case and was
 compared with it on random documents, twice. Of 162,000 with lists, 69,582 had
 the same structure before and 159,508 have it now. Of 170,000 that also have
 quotations, verses, comments, `subs`, conditionals, a byte order mark, blocks
 left open and runs of `:` and `;`, in part without any list, 91,660 had it
-before and 168,966 have it now. Two that did have lost it, each a case where two
+before and 168,966 have it now. After the fifth review it was compared on 96,000 more, made
+of lists, comments and conditionals: 57,768 had the same structure before this
+change and 95,991 have it now. Text that Asciidoctor PDF leaves out was printed
+in 19,008 and is in 5, and text was lost in 4,425 and is in 4. These are six
+documents. Five have the approved difference about a comment after an empty term.
+In the sixth such a comment is below a `+` in an item around the term, where
+Asciidoctor prints the text of the comment; that is not decided. Two that did have lost it, each a case where two
 mistakes had cancelled out: `______` as text in a verse, of which the parser
 prints two characters and Asciidoctor none (it does so in any paragraph), and an
 escaped `ifdef` of which Asciidoctor prints the backslash. It can go once

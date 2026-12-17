@@ -190,6 +190,243 @@ fn a_conditional_after_a_comment_is_settled() {
 }
 
 #[test]
+fn a_conditional_is_settled_in_a_comment_that_ends_with_its_item() {
+    // Asciidoctor settles all there is in an item before it finds comments in
+    // it. What ends the comment is past the item, and begins another.
+    let note = "////\nTODO ask\n\nifdef::nope[]\nsecret\nendif::[]\n////\n\nend\n";
+    let given = "////\nTODO ask\n\nifndef::nope[]\nsaid\nendif::[]\n////\n\nend\n";
+    let short = "////\nTODO ask\n\nifdef::nope[secret]\n////\n\nend\n";
+    let alone = "////\nTODO ask\n\nendif::[]\n////\n\nend\n";
+    for (before, list) in [
+        ("* a\n+\n b\n", "*(a `b`)"),
+        (". a\n+\n b\n", "1.(a `b`)"),
+        ("x:: a\n+\n b\n", "::(x: a `b`)"),
+        ("* a\n\n b\n", "*(a `b`)"),
+        ("* z\n* a\n+\n b\n", "*(z, a `b`)"),
+    ] {
+        for (comment, after) in [(note, ""), (given, " said"), (short, ""), (alone, "")] {
+            let source = format!("{before}{comment}");
+            assert_eq!(outline(&source), format!("{list}{after}"), "{source:?}");
+        }
+    }
+    // Outside an item it is not looked at.
+    assert_eq!(outline(&format!(" b\n\n{note}")), "`b` end");
+}
+
+#[test]
+fn a_conditional_is_settled_in_the_item_after_a_comment() {
+    let hidden = "ifdef::nope[]\nsecret\nendif::[]\n";
+    let shown = "ifndef::nope[]\nsaid\nendif::[]\n";
+    for (first, next, last, expected) in [
+        (". a\n", ". b\n", ". c\n", "1.(a, b{}, c) end"),
+        ("* a\n", "* b\n", "* c\n", "*(a, b{}, c) end"),
+        ("* a\n** b\n", "* c\n", "* d\n", "*(a *(b), c{}, d) end"),
+    ] {
+        for (conditional, says) in [
+            (hidden, ""),
+            (shown, " said"),
+            ("ifdef::nope[secret]\n", ""),
+        ] {
+            let source = format!("{first}[comment]\ncheck\n{next}{conditional}{last}\nend\n");
+            assert_eq!(outline(&source), expected.replace("{}", says), "{source:?}");
+        }
+    }
+}
+
+#[test]
+fn a_conditional_is_settled_in_a_comment_inside_a_block_or_an_item() {
+    assert_outlines(&[
+        (
+            "* a\n+\n////\nifdef::nope[]\n////\nsecret\nendif::[]\n////\n* b\n",
+            "*(a, b)",
+        ),
+        (
+            "====\na\n\n////\nifdef::nope[]\n////\n\nsecret\nendif::[]\n////\n\nb\n====\n",
+            "{a b}",
+        ),
+        ("* a\n[comment]\n--\nifdef::nope[secret]\n--\n", "*(a) {}"),
+    ]);
+}
+
+#[test]
+fn an_attribute_under_a_later_item_is_set_after_the_conditionals_there() {
+    let asks = "ifdef::x[]\nwrong\nendif::[]\nifndef::x[]\nright\nendif::[]\n\nend\n";
+    for (before, list) in [
+        ("* a\n+\n----\nc\n----\n:x: y\n\n", "*(a `c`)"),
+        ("* z\n* a\n+\n----\nc\n----\n:x: y\n\n", "*(z, a `c`)"),
+        (
+            ". z\n. y\n. a\n+\n----\nc\n----\n:x: y\n\n",
+            "1.(z, y, a `c`)",
+        ),
+        (
+            "t:: z\nu:: a\n+\n----\nc\n----\n:x: y\n\n",
+            "::(t: z, u: a `c`)",
+        ),
+        ("* z\n* a\n+\n--\n:x: 1\n\nc\n--\n\n", "*(z, a {c})"),
+    ] {
+        let source = format!("{before}{asks}");
+        assert_eq!(outline(&source), format!("{list} right end"), "{source:?}");
+    }
+    // With a value that the header gives it, which the entry does not change.
+    let source = "= T\n:os: win\n\n* z\n* a\n+\n----\nx\n----\n:os: linux\n\n\
+                  ifeval::[\"{os}\" == \"win\"]\nWindows text.\nendif::[]\n\nend\n";
+    let parsed = parse(source);
+    assert_eq!(
+        outline::outline_of(parsed.document.body()),
+        "*(z, a `x`) Windows text. end"
+    );
+}
+
+#[test]
+fn an_attribute_in_an_item_is_set_before_what_comes_after_the_item() {
+    assert_outlines(&[
+        (
+            "a:: b\n+\n:x: y\nc::\nifndef::x[]\nwrong\nendif::[]\nd\n",
+            "::(a: b, c: d)",
+        ),
+        (
+            "a:: b\n+\n[comment]\n+\n:x: y\nc::\nifndef::x[]\nwrong\nendif::[]\nd\n",
+            "::(a: b, c: d)",
+        ),
+        (
+            "* a\nb\n[NOTE]\n:x: y\n\nifndef::x[before]\nifdef::x[right]\n",
+            "*(a b) before right",
+        ),
+        (
+            "* a\n:y: z\n[comment]\n:x: y\n====\nifdef::x[right]\n====\n",
+            "*(a :y: z) {right}",
+        ),
+        (
+            "[NOTE]\na:: b\n:x: y\n\n// c\nifdef::x[right]\n",
+            "::(a: b) right",
+        ),
+        // These are the text of the item.
+        (
+            "* a\n// c\n[square]\n:x: y\n* b\nifdef::x[wrong]\n",
+            "*(a :x: y, b)",
+        ),
+        (
+            "a::\n.b\n:x: y\n[[id]]\nifdef::x[]\nwrong\nendif::[]\nc\n",
+            "::(a: .b :x: y) c",
+        ),
+        (
+            "* a\nb:: c\n:x: y\n\n[verse]\nifndef::x[]\nwrong\n",
+            "*(a ::(b: c))",
+        ),
+        // The comment goes on behind where it is set.
+        (
+            "a:: b\n:x: y\n[comment]\nc\nifdef::nope[]\n\n* d\n",
+            "::(a: b) *(d)",
+        ),
+        (
+            "a:: b\n:x: y\n[comment]\nifndef::nope[c]\nifdef::nope[]\n\n* d\n",
+            "::(a: b) *(d)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_line_that_only_looks_like_an_attribute_sets_none() {
+    assert_outlines(&[
+        (
+            "----\n\nifndef::nope[:x: y]\nifdef::x[wrong]\nz\n----\n",
+            "`:x: y/z`",
+        ),
+        (
+            "a::\n\nifndef::nope[:x: y]\nifdef::x[wrong]\n",
+            "::(a: :x: y)",
+        ),
+        (
+            "[quote]\na::\n\n:x: y\nifdef::x[]\n* wrong\nendif::[]\n",
+            "::(a: :x: y)",
+        ),
+    ]);
+}
+
+#[test]
+fn text_after_a_comment_under_an_item_is_still_the_text_of_the_item() {
+    assert_outlines(&[
+        ("* a\n[comment]\nb\n+\nc\n", "*(a c)"),
+        ("* a\n[comment]\nb\n+\nc\nd:: e\n", "*(a c d:: e)"),
+        (
+            "* a\n[comment]\nb\n+\n[comment]\n--\nx\n--\n+\nc\n. d\n",
+            "*(a c . d)",
+        ),
+        ("* a\n[comment]\nb\n\n+\n////\nx\n////\nc\n", "*(a c)"),
+        ("* a\nb::\n\n+\n////\n\nc\n", "*(a ::(b: ) c)"),
+        ("* a\n[[id]]\n+\n////\nx\n////\n+\nb\n", "*(a b)"),
+    ]);
+}
+
+#[test]
+fn what_comes_after_a_comment_stays_in_the_item_it_is_in() {
+    let comment = "////\nx\n////\n";
+    for (source, expected) in [
+        ("a:: b\n* c\n+\n{}+\n{}d\n", "::(a: b *(c d))"),
+        ("* a\n. b\n+\n{}// x\nc:: d\n", "*(a 1.(b ::(c: d)))"),
+        ("* a\n** b\n{}", "*(a *(b))"),
+        (". a\n* b\n+\n{}[comment]\n+\n* c\n", "1.(a *(b, c))"),
+        (". a\n* b\n+\n{}.x\n* c\n", "1.(a *(b, c))"),
+        ("* a\n[source]\n+\n{}:x: y\nb:: c\n", "*(a ::(b: c))"),
+        ("** a\n[comment]\n+\n{}[square]\n- b\n", "*(a square(b))"),
+        (". a\n[comment]\n+\n{}+\n[comment]\n* b\n", "1.(a *(b))"),
+        (
+            "a::: b\n+\n c\n{}* d\n{}+\n{}a::: e\n",
+            "::(a: b `c` *(d), a: e)",
+        ),
+        (". a\n+\n[comment]\nb\n====\nc\n====\n", "1.(a) {c}"),
+    ] {
+        let source = source.replace("{}", comment);
+        assert_eq!(outline(&source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn a_term_is_text_in_a_verse_with_substitutions() {
+    assert_outlines(&[
+        (
+            "a:: b\n[verse,subs=attributes]\n.c\nd:: e\n",
+            "::(a: b) \"c\" «d:: e»",
+        ),
+        (
+            "a:: b\n[verse,subs=attributes]\nd\n  e:: f\n",
+            "::(a: b) «d\ne:: f»",
+        ),
+    ]);
+}
+
+#[test]
+fn a_second_continuation_at_the_end_of_a_term_is_not_set() {
+    assert_outlines(&[
+        ("* a\nb::\n+\n+\n\nc\n", "*(a ::(b: )) c"),
+        ("a::\n+\n+\n\nb\n", "::(a: ) b"),
+    ]);
+}
+
+#[test]
+fn what_is_declared_where_no_block_comes_changes_nothing_after_it() {
+    assert_outlines(&[
+        (
+            "* a\nb::\n[comment]\n:x: y\n* c\n\nd\n",
+            "*(a ::(b: ), c) d",
+        ),
+        (
+            "** a\nb::\n[comment]\n:x: y\n* c\n\nd\n",
+            "*(a ::(b: ) *(c)) d",
+        ),
+        ("a::\n\n\n[source]\n[verse]\n:!p:\n", "::(a: )"),
+        (". a\nb::\n[verse]\n\n:x: y\n* c\n", "1.(a ::(b: )) *(c)"),
+        (
+            ". a\nb::: c\n\n+\n[[id]]\n////\nd\n////\n====\ne\n====\n",
+            "1.(a ::(b: c)) {e}",
+        ),
+        // A title right under a term is text, with a comment above it as well.
+        ("a::\n// b\n+\n.c\n\nd\n", "::(a: .c d)"),
+        ("a::\n// b\n+\n.c\n* d\n", "::(a: .c *(d))"),
+    ]);
+}
+
+#[test]
 fn a_conditional_is_settled_where_code_looks_like_a_comment() {
     assert_outlines(&[
         (

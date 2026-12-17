@@ -34,15 +34,26 @@ impl<'src> Reader<'_, 'src> {
         let Placed { lines, place, .. } = *block;
         if place.open.contains(&marker) {
             // It is all that is left, or the list around it would go on.
+            self.attach(block, before);
             self.group(block, lines.len());
             return (lines.len(), Before::Other);
         }
         let is_under_text = matches!(before, Before::Nothing)
+            && !head.has_entry
             && (place.is_text
                 || !place.is_adjacent && place.open.len() == 1
                 || !place.list.is_some_and(Marker::is_of_a_term));
+        // A comment can take the place of an item's text.
+        let is_below_comment = place.is_text && !block.is_text;
         match before {
-            Before::List(_) if block.is_in_open_list() => self.attach(block, before),
+            Before::List(_) if block.is_in_open_list() => {
+                self.attach(block, before);
+                if head.is_interrupted {
+                    let end = end_of_list(lines, block.first, marker);
+                    self.group(block, end);
+                    return (end, Before::Other);
+                }
+            }
             Before::List(list) if list.goes_on_with(marker) => {}
             Before::List(list) if list.ends_at_page_break_in(marker) => {
                 // The reference ends every list here. The author wrote it in
@@ -77,7 +88,7 @@ impl<'src> Reader<'_, 'src> {
                 self.group(block, end);
                 return (end, Before::Other);
             }
-            _ if (head.declares || head.has_entry) && !is_under_text
+            _ if (head.declares || head.has_entry) && (!is_under_text || is_below_comment)
                 || block.is_in_open_list() && self.changes.is_attached(block.number()) =>
             {
                 self.attach(block, before);
@@ -155,7 +166,12 @@ impl<'src> Reader<'_, 'src> {
             let place = Place {
                 list: Some(marker),
                 open: open.clone(),
-                is_text: is_adjacent && !(marker.is_of_a_term() && has_text),
+                // A comment above it is no blank line to Asciidoctor.
+                is_text: if marker.is_of_a_term() {
+                    !has_text && item.lines.first().is_some_and(|line| !line.is_blank())
+                } else {
+                    is_adjacent
+                },
                 is_adjacent,
                 groups: place.groups,
                 items: place.items + 1,
@@ -166,14 +182,7 @@ impl<'src> Reader<'_, 'src> {
             if let Before::List(list) = &last {
                 is_bare = list.is_bare;
             }
-            if let Some(number) = item.idle {
-                let is_followed = item.is_frozen && self.changes.has_text_after(number);
-                if place.groups > 0 || is_followed {
-                    self.changes.blank(number);
-                } else if !is_bare || !self.changes.is_followed(number) {
-                    self.changes.drop_idle(number);
-                }
-            }
+            self.idle_continuation(&item, is_bare, place.groups > 0);
             at = after_blank_lines(lines, at + 1 + item.read);
             self.above_next_item(lines, at, marker, open.len() > 1);
         }
@@ -203,6 +212,23 @@ impl<'src> Reader<'_, 'src> {
             self.changes.drop_blank_lines_above(*number);
         }
         self.leave_out_declarations(&item.undeclared);
+    }
+
+    /// Takes away a `+` at the end of an item where the parser would make
+    /// something of it. `is_bare` says whether nothing is after a term there.
+    fn idle_continuation(&mut self, item: &item::Item<'src>, is_bare: bool, is_in_group: bool) {
+        let Some(number) = item.idle else {
+            return;
+        };
+        let is_followed = item.is_frozen && self.changes.has_text_after(number);
+        if is_in_group || is_followed {
+            self.changes.blank(number);
+        } else if !is_bare
+            || !self.changes.is_followed(number)
+            || self.changes.is_second_continuation(number)
+        {
+            self.changes.drop_idle(number);
+        }
     }
 
     /// Takes away what would end the list before the item at `at`.

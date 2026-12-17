@@ -10,7 +10,7 @@ use super::extent::{end_of_delimited, has_text, header_length};
 use super::item;
 use super::line::{self, Holds, Line, Marker, delimiter};
 use super::lines_of;
-use super::style::{holds_items_as_text, holds_with, is_code_style};
+use super::style::{holds_with, is_code_style};
 
 /// A source in which the parser finds the comments and the attributes that
 /// Asciidoctor does, and what was done to it for that. Lines are counted from
@@ -39,11 +39,12 @@ struct Place<'src> {
     /// document.
     open: Vec<Open<'src>>,
     within: Within<'src>,
+    /// What was declared above the comment that this is in, and still is after
+    /// it.
+    declared: Option<Within<'src>>,
     /// Whether what is declared here is about the text of an item, above which
     /// nothing sets an attribute.
     is_item_text: bool,
-    /// Whether the line that was last taken is the first after an item.
-    left_item: bool,
     /// Whether Asciidoctor sees with it that the item is over.
     ended_item: bool,
 }
@@ -56,6 +57,8 @@ struct Open<'src> {
     ends_at: usize,
     /// Where the item ends that is being read in it, if one is.
     item: Option<usize>,
+    /// Whether that is a term with its text.
+    is_of_a_term: bool,
     /// Whether what comes after the item is being read already.
     is_past_item: bool,
 }
@@ -107,20 +110,13 @@ impl Commented {
                 commented.write(line);
                 continue;
             }
-            if place.left_item && read.is_some() {
-                if place.within == Within::Declared(Some("comment")) {
-                    commented.add(number, "");
-                }
-                place.leave_item();
-            }
             let before = place.within;
             // What is left of a conditional was settled before the attribute.
             let is_settled = is_directive && read.is_some() && place.ended_item;
-            if !place.is_held_back() && !is_settled {
-                for entry in std::mem::take(&mut held_back) {
-                    commented.add(number, "");
-                    commented.add(number, entry);
-                }
+            if !place.is_held_back() && !is_settled && !held_back.is_empty() {
+                commented.set(number, std::mem::take(&mut held_back));
+                // The parser forgets it at the blank line.
+                commented.go_on_with_comment(number, before);
             }
             let mut instead = None;
             if let Some(read) = read.filter(|_| number > header) {
@@ -128,12 +124,16 @@ impl Commented {
                     commented.add(number, end);
                 }
                 let is_held_back = place.is_held_back() && place.is_entry(read);
+                let is_inside = place.is_inside();
                 place.follow(read);
                 if is_held_back {
                     held_back.push(read);
                     instead = Some("-");
-                } else if !is_directive {
-                    instead = before.hidden_as(read, place.within);
+                } else if is_inside && looks_like_a_comment(read) {
+                    instead = Some("-");
+                } else {
+                    instead = (before.hidden_as(read, place.within))
+                        .filter(|text| !is_directive || *text == "-");
                 }
                 if instead.is_some() {
                     commented.hidden.insert(number, read.to_owned());
@@ -146,12 +146,19 @@ impl Commented {
                 }
                 _ => commented.write(instead.unwrap_or(line)),
             }
-            if before == Within::Declared(Some("comment"))
-                && place.within == before
+            if place.is_inside() {
+                continue;
+            }
+            let declared = Within::Declared(Some("comment"));
+            let is_still_declared = before == declared
                 && (is_directive || line::is_attribute_entry(line))
-            {
+                || matches!(before, Within::Block(_, true));
+            if is_still_declared && place.within == declared {
                 // The parser forgets what is declared above one of these.
-                commented.add(number + 1, "[comment]");
+                commented.go_on_with_comment(number + 1, declared);
+            } else if is_directive && before == declared && place.within == Within::Comment {
+                // And does not know that the paragraph has begun.
+                commented.go_on_with_comment(number + 1, place.within);
             }
         }
         commented
@@ -166,6 +173,26 @@ impl Commented {
     fn add(&mut self, number: usize, line: &str) {
         self.added.push(number + self.added.len());
         self.write(line);
+    }
+
+    /// Sets the attributes above a line of the source.
+    fn set(&mut self, number: usize, entries: Vec<&str>) {
+        for entry in entries {
+            self.add(number, "");
+            self.add(number, entry);
+        }
+    }
+
+    /// Declares a comment once more above a line of the source, if one is
+    /// declared there or its paragraph goes on.
+    fn go_on_with_comment(&mut self, number: usize, within: Within<'_>) {
+        let is_in_paragraph = within == Within::Comment;
+        if is_in_paragraph || within == Within::Declared(Some("comment")) {
+            self.add(number, "[comment]");
+        }
+        if is_in_paragraph {
+            self.add(number, "-");
+        }
     }
 
     /// The line of the source that a line of the text is. There is none for a
@@ -228,13 +255,14 @@ impl<'src> Place<'src> {
                 end: None,
                 ends_at: lines.len(),
                 item: None,
+                is_of_a_term: false,
                 is_past_item: false,
             }],
             lines,
             at: 0,
             within: Within::Other,
+            declared: None,
             is_item_text: false,
-            left_item: false,
             ended_item: false,
         }
     }
@@ -246,15 +274,22 @@ impl<'src> Place<'src> {
             return None;
         }
         let text = line.text;
-        self.left_item = false;
         self.ended_item = false;
+        let is_past = |open: &Open<'_>| {
+            !open.is_past_item && open.item.is_some_and(|end| end <= self.at) && !text.is_empty()
+        };
+        if let Some(around) = self.open.iter().position(is_past) {
+            // Whatever is open in an item ends with it.
+            self.open.truncate(around + 1);
+            self.within = Within::Other;
+            self.is_item_text = false;
+        }
         for open in &mut self.open {
             let is_past = open.item.is_some_and(|end| end <= self.at) && !text.is_empty();
-            self.left_item |= is_past && !open.is_past_item;
             open.is_past_item |= is_past;
-            // Asciidoctor looks behind what is declared there for what it is
-            // about before it ends the item.
-            if is_past && !line::is_attribute_line(text) {
+            // Below a term, Asciidoctor looks behind what is declared there for
+            // what it is about before it ends the item.
+            if is_past && !(open.is_of_a_term && line::is_attribute_line(text)) {
                 open.item = None;
                 open.is_past_item = false;
                 self.ended_item = true;
@@ -264,18 +299,17 @@ impl<'src> Place<'src> {
         Some(text)
     }
 
-    /// Forgets what was declared at the end of an item.
-    const fn leave_item(&mut self) {
-        self.is_item_text = false;
-        if matches!(self.within, Within::Declared(_) | Within::EmptyItem) {
-            self.within = Within::Other;
-        }
-    }
-
     /// Whether Asciidoctor settles the conditionals further down before it sets
     /// an attribute here, which it does in a block and in an item.
     fn is_held_back(&self) -> bool {
         self.open.len() > 1 || self.open.iter().any(|open| open.item.is_some())
+    }
+
+    /// Whether this is in a block or an item, where Asciidoctor settles every
+    /// conditional before it looks for comments.
+    fn is_inside(&self) -> bool {
+        self.open.len() > 1
+            || (self.open.iter()).any(|open| open.item.is_some() && !open.is_past_item)
     }
 
     /// Whether the line sets an attribute if it is one that could.
@@ -295,14 +329,15 @@ impl<'src> Place<'src> {
     /// What the parser has to have above this line: what ends a comment that is
     /// over, or a blank line for it to look for an attribute.
     fn missing_above(&self, line: &str) -> Option<&'src str> {
-        let is_outer_end = || self.open.iter().any(|open| open.end == Some(line));
+        if self.is_inside() {
+            return None;
+        }
         match self.within {
             Within::Declared(Some("comment")) => {
                 let is_entry = !self.is_item_text && line::is_attribute_entry(line);
-                (begins_no_comment(line) || is_entry || is_outer_end()).then_some("")
+                (begins_no_comment(line) || is_entry).then_some("")
             }
             Within::Comment => (line == "+" || line::interrupts(line)).then_some(""),
-            Within::Block(end, true) => is_outer_end().then_some(end),
             Within::Other | Within::Declared(_) if !self.is_held_back() => {
                 line::is_attribute_entry(line).then_some("")
             }
@@ -322,19 +357,36 @@ impl<'src> Place<'src> {
         let is_item_text = self.is_item_text;
         self.is_item_text &= !is_over || self.within == Within::EmptyItem && line != "+";
         self.within = match self.within {
-            Within::Block(end, _) if line == end => Within::Other,
+            Within::Block(end, _) if line == end => self.declared.take().unwrap_or_default(),
             Within::EmptyItem if line.is_empty() => return,
-            Within::EmptyItem if line::is_attribute_entry(line) => Within::Text,
+            Within::EmptyItem if line::is_attribute_entry(line) || line::is_block_title(line) => {
+                Within::Text
+            }
             Within::Item if line::is_attribute_entry(line) => return,
             Within::Code | Within::Comment | Within::Text if line.is_empty() => Within::Other,
             Within::Block(..) => return,
             Within::EmptyItem if line::is_line_comment(line) => return,
+            Within::Declared(_)
+                if line == "+" && self.is_in_item() && !self.is_below_a_continuation() =>
+            {
+                return;
+            }
             Within::Declared(style) if line == "+" => self.begin(line, style),
             _ if line == "+" && !self.is_in_item() => Within::Text,
             Within::Code | Within::Comment | Within::Text if is_over => Within::Other,
+            // It attaches what comes next. A second one is text.
+            Within::Item | Within::EmptyItem | Within::Other
+                if line == "+" && !self.is_below_a_continuation() =>
+            {
+                Within::Other
+            }
             Within::Code => return,
             Within::Text if self.begins_item(line) => self.begin(line, None),
-            Within::Comment | Within::Text if !line::interrupts(line) => return,
+            Within::Comment | Within::Text if !line::interrupts(line) => {
+                // What comes after this is the next block in the item.
+                self.is_item_text &= line::is_line_comment(line);
+                return;
+            }
             Within::Declared(style) if line::is_attribute_line(line) => {
                 Within::Declared(line::style_of(line).or(style))
             }
@@ -347,10 +399,22 @@ impl<'src> Place<'src> {
             Within::Declared(_) if line::is_above_block(line) && !line.starts_with("////") => {
                 return;
             }
-            Within::Declared(style) => self.begin(line, style),
+            Within::Declared(style) => {
+                let declared = self.within;
+                let begun = self.begin(line, style);
+                let is_comment = matches!(begun, Within::Block(..)) && line.starts_with("//");
+                self.declared = is_comment.then_some(declared);
+                begun
+            }
             _ if line::is_attribute_line(line) => Within::Declared(line::style_of(line)),
             _ => self.begin(line, None),
         };
+    }
+
+    /// Whether a `+` is right above the line that was taken.
+    fn is_below_a_continuation(&self) -> bool {
+        let above = self.at.checked_sub(2).and_then(|at| self.lines.get(at));
+        above.is_some_and(|above| above.text == "+")
     }
 
     /// Whether an item begins here in what looks like a paragraph: one of the
@@ -368,15 +432,16 @@ impl<'src> Place<'src> {
                 let is_comment = line.starts_with("//") || is_comment && line == "--";
                 return Within::Block(end, is_comment);
             }
-            let around = self
-                .open
-                .last()
-                .map_or(self.lines.len(), |open| open.ends_at);
+            let around = self.open.last().map_or(self.lines.len(), |open| {
+                open.item
+                    .map_or(open.ends_at, |item| item.min(open.ends_at))
+            });
             let inside = self.lines.get(..around).unwrap_or_default();
             self.open.push(Open {
                 end: Some(end),
                 ends_at: end_of_delimited(inside, self.at - 1, end),
                 item: None,
+                is_of_a_term: false,
                 is_past_item: false,
             });
             return Within::Other;
@@ -392,12 +457,7 @@ impl<'src> Place<'src> {
             {
                 Within::Other
             }
-            _ => match Marker::of(line) {
-                Some(marker) if !style.is_some_and(holds_items_as_text) => {
-                    self.begin_item(line, marker)
-                }
-                _ => Within::Text,
-            },
+            _ => Marker::of(line).map_or(Within::Text, |marker| self.begin_item(line, marker)),
         }
     }
 
@@ -409,6 +469,7 @@ impl<'src> Place<'src> {
             && open.item.is_none()
         {
             let rest = self.lines.get(self.at..open.ends_at).unwrap_or_default();
+            open.is_of_a_term = marker.is_of_a_term();
             open.item = Some(self.at + item::read(rest, marker, has_text).read);
         }
         self.is_item_text = !(marker.is_of_a_term() && has_text);
