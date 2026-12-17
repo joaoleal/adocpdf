@@ -509,3 +509,61 @@ fn a_title_line_keeps_its_formatting() {
         )
     );
 }
+
+/// The attribution and citation title of a document's first block.
+fn credits(source: &str) -> (Option<String>, Option<String>) {
+    let outcome = parse(source);
+    let Some(Block::Quotation(quotation)) = outcome.document.body().first() else {
+        panic!("expected a quotation from {source:?}");
+    };
+    (
+        quotation.attribution().map(InlineText::plain_text),
+        quotation.citation().map(InlineText::plain_text),
+    )
+}
+
+#[test]
+fn a_reference_in_an_attribution_and_a_citation_is_the_character_it_names() {
+    for source in [
+        "\"Body.\"\n-- Ann &#167; Bob, A &amp; B",
+        "[quote, 'Ann &#167; Bob', 'A &amp; B']\n____\nBody.\n____",
+        "[quote, Ann &#167; Bob, A &amp; B]\n____\nBody.\n____",
+        "[verse, Ann &#167; Bob, A &amp; B]\n____\nBody.\n____",
+    ] {
+        assert_eq!(
+            credits(source),
+            (Some("Ann \u{a7} Bob".to_owned()), Some("A & B".to_owned())),
+            "for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_reference_in_a_title_set_by_an_attribute_is_the_character_it_names() {
+    let outcome = parse(":doctitle: Ann &#167; Bob\n\nText.\n");
+
+    assert_eq!(
+        outcome.document.title().map(InlineText::plain_text),
+        Some("Ann \u{a7} Bob".to_owned())
+    );
+}
+
+#[test]
+fn an_escaped_reference_is_literal_in_a_paragraph_but_not_in_an_attribution() {
+    // An accepted limit, not a goal: the parser hands an attribution over as a
+    // string in which an escaped reference and a real one are the same
+    // characters. If this starts failing because the parser says which is
+    // which, the attribution should read as the paragraph does.
+    for written in [r"\&#167;", "+&#167;+", "+++&#167;+++"] {
+        assert_eq!(
+            paragraphs(parse(&format!("Ann {written} Bob\n")).document.body()),
+            ["Ann &#167; Bob"],
+            "for {written:?}"
+        );
+        assert_eq!(
+            credits(&format!("\"Body.\"\n-- Ann {written} Bob")).0,
+            Some("Ann \u{a7} Bob".to_owned()),
+            "for {written:?}"
+        );
+    }
+}

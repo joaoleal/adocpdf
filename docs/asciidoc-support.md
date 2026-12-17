@@ -76,11 +76,16 @@ column says when that is.
 | Underline, strikethrough | `[.underline]#x#` | yes | honoured | 1 | `[.underline]#ruled# and [.line-through]#struck#.` |
 | Counters | `{counter:n}` | yes | scheduled | 5 | — |
 
-**Inline passthrough** is `partial`: content is set verbatim, which is what the
-author asked for, but a literal HTML entity spelling inside a
-no-substitution passthrough (`+++&lt;+++`) decodes to the character. The
-parser hands over no offsets for passthrough regions, so the decoder cannot
-tell that entity from one the parser produced. Tier 3 revisits it.
+**Inline passthrough** is `partial`: content is set verbatim, references
+included (`+++&lt;+++` prints `&lt;`), but a passthrough that names its own
+substitutions, as in `pass:q[*x*]`, does not have them applied. Its text is set
+as written and it is reported. Tier 3 revisits it.
+
+**A reference in an attribution cannot be escaped.** In a quote's attribution
+or citation title, and in a title set with `:doctitle:`, `\&#167;` prints `§`,
+and so does a reference inside a passthrough. The parser hands those over as
+finished strings, in which an escaped reference and a real one look the same.
+In body text an escape works.
 
 **A soft wrap is not a break.** A newline inside a paragraph is where the
 author's editor wrapped the source, and the renderer fills the paragraph to the

@@ -5,7 +5,7 @@ given, then change the code.
 
 ## 1. Character references in text that arrives as a string
 
-- [ ] 1.1 In `crates/adocpdf-asciidoc/src/inline.rs`, make `map_plain_text`
+- [x] 1.1 In `crates/adocpdf-asciidoc/src/inline.rs`, make `map_plain_text`
       resolve character references in one pass over `split('&')`, sharing a new
       `referenced_character(name) -> Option<char>` with
       `resolve_character_reference`, and make `numeric_character_reference`
@@ -21,14 +21,19 @@ given, then change the code.
         `&#;`, `&;`, `&#167` unterminated, a lone `&`, the empty string;
       - `&amp;#167;`, `&#38;lt;`, `&&#167;;`, `a & b; c`;
       - `&#60;b&#62; &#42;x&#42;` giving exactly one text node and no report.
-- [ ] 1.2 Add the two properties of design D5 to the `properties` module, with
+      Outcome: split into four tests (what resolves, what does not, once only, text
+      only). Three failed before the change on an unresolved reference; the one
+      over near-references passed before and after, as it should.
+- [x] 1.2 Add the two properties of design D5 to the `properties` module, with
       a comment giving the reason for each exclusion in the generator. Verified
       by both passing with 1.1, and by the comparison with body text failing
       when the call to the resolver is removed for the check. Then run
       `PROPTEST_CASES=50000 cargo test -p adocpdf-asciidoc --lib properties::`
       with all five passing. Fix any counterexample and commit its seed; do not
       narrow the generator to avoid one without recording why.
-- [ ] 1.3 Add tests through `AsciidocParser` in
+      Outcome: both failed without the resolver (minimal inputs `&amp;` and `&`) and
+      pass with it. All five pass at 50,000 cases; no new seed.
+- [x] 1.3 Add tests through `AsciidocParser` in
       `crates/adocpdf-asciidoc/tests/parser.rs`: a reference in the attribution
       and in the citation title in all three spellings (a `--` line, a quoted
       value, an unquoted value); one in `:doctitle:`; one in a verse's
@@ -40,7 +45,10 @@ given, then change the code.
       expected file, `attributions`, with one quote per case. Verified by the
       tests passing, and by the new expected file being read line by line
       before it is accepted.
-- [ ] 1.4 Update `docs/asciidoc-support.md`: say under "Inline" that a
+      Outcome: before the change the page test read
+      `&#34;) #pagebreak() &#92; &#60;b&#62;` as typed. The new expected file was
+      read line by line.
+- [x] 1.4 Update `docs/asciidoc-support.md`: say under "Inline" that a
       reference in an attribution or citation title is resolved even when
       escaped or in a passthrough, and why; and replace the paragraph claiming
       that `+++&lt;+++` decodes in body text, which has not been true since the
@@ -48,6 +56,8 @@ given, then change the code.
       keeps it `partial`. Verified by `typos`, by
       `cargo test -p adocpdf-cli --test support_inventory`, and by the 1.3
       tests covering each claim made.
+      Outcome: the passthrough row stays `partial`, now for the reason that is true:
+      a passthrough naming its substitutions does not have them applied.
 
 ## 2. Inline anchors
 

@@ -1,0 +1,27 @@
+"A numeric and a hexadecimal reference."
+-- Ann &#167; Bob, Book &#xA7; One
+
+"The five named references."
+-- &amp; &lt; &gt; &quot; &apos;
+
+"Another name stays as written."
+-- Ann &hellip; Bob
+
+"A reference is resolved once."
+-- Ann &amp;#167; Bob
+
+"An escape is not seen here."
+-- Ann \&#167; Bob
+
+"A bare ampersand."
+-- Tom & Jerry
+
+[quote, Ann &#167; Bob, Book &#167; One]
+____
+An unquoted value.
+____
+
+[quote, 'Ann &#167; Bob', 'Book &#167; One']
+____
+A quoted value.
+____

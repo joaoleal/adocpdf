@@ -99,9 +99,10 @@ The string cannot distinguish `&#167;` the author meant as a reference from
 both, and an escaped reference in an attribution prints `§` where today it
 prints `&#167;`. Asciidoctor PDF prints `&#167;`.
 
-This is a known regression, accepted because a reference in an attribution is
-ordinary and an escaped one is only useful when writing about references. The
-spec states it, a test pins it, and the inventory tells authors.
+**Decided by the user on 2026-12-17: accept this.** It is a known regression,
+taken because a reference in an attribution is ordinary and an escaped one is
+only useful when writing about references. The spec states it, a test pins it,
+and the inventory tells authors.
 
 Content in a full passthrough (`+++&#167;+++`) is resolved as well. There
 Asciidoctor PDF also prints `§`, though our body text prints it verbatim.
@@ -170,9 +171,11 @@ reported there.* That keeps the defect. A report from the renderer is not
 possible either: the parser calls it for body text too and gives no location,
 so every body anchor would be reported twice.
 
-This does conflict with the rule that nothing is lost silently, so the spec
-says so openly. Attributions already drop roles, link targets and footnote
-bodies without a report; the remedy for all of them is the tree.
+**Decided by the user on 2026-12-17: an anchor in an attribution may disappear
+without a report.** It conflicts with the rule that nothing is lost silently,
+so the spec and the inventory say so openly. Attributions already drop roles,
+link targets and footnote bodies without a report; the remedy for all of them
+is the tree.
 
 ### D5: Two properties, checked through the real parser
 

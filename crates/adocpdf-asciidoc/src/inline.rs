@@ -15,9 +15,15 @@
 //! A quote's attribution and citation title are the two inline reads with no
 //! tree upstream: the parser returns them only as rendered strings.
 //! [`PlainTextRenderer`] is registered so that those strings are plain text
-//! rather than HTML. It writes no markup, entities or markers, so there is
-//! nothing in its output for anything to read back as structure. When
-//! upstream exposes a tree for both, the renderer goes.
+//! rather than HTML. It writes no markup and no markers, so there is nothing
+//! in its output for anything to read back as structure.
+//!
+//! One thing in those strings is not yet text: a character reference, which
+//! the parser writes as the author typed it without asking the renderer.
+//! [`map_plain_text`] resolves them. It cannot tell one the author escaped
+//! from one they meant, since both arrive as the same characters, so an
+//! escaped reference in an attribution is resolved too. When upstream exposes
+//! a tree for both reads, that limit and the renderer go together.
 
 use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
 use asciidoc_parser::HasSpan;
@@ -73,15 +79,43 @@ pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> Decoded
     builder.finish()
 }
 
-/// Maps text that is already plain, such as a quote's attribution.
+/// Maps text the parser hands over as a string, such as a quote's
+/// attribution.
 ///
-/// The text is content and nothing else: it is filled like a paragraph, and
-/// no character in it is read as structure.
+/// The text is content and nothing else: its character references are
+/// resolved, as body text's are, it is filled like a paragraph, and no
+/// character in it is read as structure.
 #[must_use]
 pub fn map_plain_text(text: &str) -> DecodedInline {
     let mut builder = Builder::new(SoftBreaks::Fill);
-    builder.text(text);
+    builder.text(&resolve_references(text));
     builder.finish()
+}
+
+/// Replaces each character reference in `text` with the character it names.
+///
+/// Every piece after the first began with an ampersand. Nothing already
+/// written is looked at again, so a reference is resolved once: `&amp;#167;`
+/// is the text `&#167;`.
+fn resolve_references(text: &str) -> String {
+    let mut pieces = text.split('&');
+    let mut out = pieces.next().unwrap_or_default().to_owned();
+
+    for piece in pieces {
+        let resolved = piece
+            .split_once(';')
+            .and_then(|(name, rest)| Some((referenced_character(name)?, rest)));
+
+        if let Some((character, rest)) = resolved {
+            out.push(character);
+            out.push_str(rest);
+        } else {
+            out.push('&');
+            out.push_str(piece);
+        }
+    }
+
+    out
 }
 
 /// What an open frame started.
@@ -561,23 +595,8 @@ fn resolve_entity(entity: &str, dest: &mut String) {
 }
 
 /// Writes the character a reference names, or the reference as written.
-///
-/// Numeric references are resolved arithmetically, and the five references XML
-/// itself defines are resolved from a table. A named reference outside that set
-/// is left exactly as the author wrote it: resolving the rest would mean
-/// embedding the whole HTML entity table for a construct the specification does
-/// not require, and silently dropping it would lose text.
 fn resolve_character_reference(name: &str, dest: &mut String) {
-    let resolved = match name {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        _ => numeric_character_reference(name),
-    };
-
-    if let Some(character) = resolved {
+    if let Some(character) = referenced_character(name) {
         dest.push(character);
     } else {
         dest.push('&');
@@ -586,16 +605,41 @@ fn resolve_character_reference(name: &str, dest: &mut String) {
     }
 }
 
+/// The character a reference names, given what stands between its `&` and `;`.
+///
+/// Numeric references are resolved arithmetically, and the five references XML
+/// itself defines are resolved from a table. A named reference outside that set
+/// is left exactly as the author wrote it: resolving the rest would mean
+/// embedding the whole HTML entity table for a construct the specification does
+/// not require, and silently dropping it would lose text.
+fn referenced_character(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => numeric_character_reference(name),
+    }
+}
+
 /// Resolves `#8212` or `#x2014` to the character it names.
+///
+/// Accepts what AsciiDoc accepts, two to five digits after `#` or `#x`, and
+/// nothing looser. The parser applies that rule to body text before it gets
+/// here; text that arrives as a string has been through no such filter.
 fn numeric_character_reference(name: &str) -> Option<char> {
-    let digits = name.strip_prefix('#')?;
+    let number = name.strip_prefix('#')?;
+    let (digits, radix) = number
+        .strip_prefix('x')
+        .map_or((number, 10), |digits| (digits, 16));
 
-    let code_point = match digits.strip_prefix(['x', 'X']) {
-        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-        None => digits.parse::<u32>().ok()?,
-    };
+    // Checked before parsing because `from_str_radix` also accepts a sign.
+    if !(2..=5).contains(&digits.len()) || !digits.chars().all(|digit| digit.is_digit(radix)) {
+        return None;
+    }
 
-    char::from_u32(code_point)
+    char::from_u32(u32::from_str_radix(digits, radix).ok()?)
 }
 
 /// Removes the space a collapsed newline leaves beside an explicit break.
@@ -1864,10 +1908,84 @@ mod tests {
         );
     }
 
+    /// What a reader sees of text that reached the adapter as a string.
+    fn read(text: &str) -> String {
+        map_plain_text(text).text.plain_text()
+    }
+
+    #[test]
+    fn a_reference_in_plain_text_is_the_character_it_names() {
+        for (text, seen) in [
+            ("a &#167; b", "a \u{a7} b"),
+            ("a &#xA7; b", "a \u{a7} b"),
+            ("a &#xa7; b", "a \u{a7} b"),
+            ("&amp; &lt; &gt; &quot; &apos;", "& < > \" '"),
+            // Both ends of each length the parser accepts.
+            ("&#33;", "!"),
+            ("&#99999;", "\u{1869f}"),
+            ("&#x21;", "!"),
+            ("&#x1F600;", "\u{1f600}"),
+            // A line ending is filled, as it is when the source wraps.
+            ("a&#10;b", "a b"),
+        ] {
+            assert_eq!(read(text), seen, "for {text:?}");
+        }
+    }
+
+    #[test]
+    fn what_only_resembles_a_reference_is_left_as_written() {
+        for text in [
+            "&hellip;",
+            "&AMP;",
+            "&#9;",
+            "&#100000;",
+            "&#1114112;",
+            "&#x9;",
+            "&#x01F600;",
+            "&#XA7;",
+            "&#A7;",
+            "&#+167;",
+            "&#x+A7;",
+            // Well formed, and names no character: a surrogate.
+            "&#xD800;",
+            "&#;",
+            "&#x;",
+            "&;",
+            "&#167",
+            "&",
+            "a & b; c",
+            "Tom & Jerry",
+            "",
+        ] {
+            assert_eq!(read(text), text);
+        }
+    }
+
+    #[test]
+    fn a_reference_in_plain_text_is_resolved_once() {
+        for (text, seen) in [
+            ("&amp;#167;", "&#167;"),
+            ("&#38;#167;", "&#167;"),
+            ("&#38;lt;", "&lt;"),
+            ("&amp;amp;", "&amp;"),
+            ("&&#167;;", "&\u{a7};"),
+        ] {
+            assert_eq!(read(text), seen, "for {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_resolved_character_is_text_and_nothing_else() {
+        let decoded = map_plain_text("&#60;b&#62; &#42;x&#42; &#xFDD0;");
+
+        assert_eq!(decoded.text.nodes(), [InlineNode::text("<b> *x* \u{fdd0}")]);
+        assert!(decoded.unsupported.is_empty());
+    }
+
     mod properties {
         use proptest::prelude::*;
 
-        use super::mapped_all;
+        use super::{credits, map_plain_text, mapped_all};
         use adocpdf_core::document::{InlineNode, InlineStyle};
 
         /// The range this crate once used to mark inline structure.
@@ -1905,6 +2023,27 @@ mod tests {
 
             proptest::collection::vec(character, 1..40)
                 .prop_map(|characters| characters.into_iter().collect())
+        }
+
+        /// Character references, things that only look like one, and the
+        /// characters both are made of.
+        ///
+        /// Two shapes are left out because each makes the *paragraph* this is
+        /// compared with something else, and says nothing about references:
+        /// `;;` starts a description list, and two `&lt;` in a row open a
+        /// cross-reference.
+        fn reference_text() -> impl Strategy<Value = String> {
+            let piece = prop_oneof![
+                4 => "&(#[0-9]{1,7}|#x[0-9a-fA-F]{1,6}|amp|quot|apos|gt|[a-z]{1,6});",
+                2 => "[&;x0-9a-f ]",
+                1 => Just("&#".to_owned()),
+                1 => Just("&amp;".to_owned()),
+            ];
+            proptest::collection::vec(piece, 1..8)
+                .prop_map(|pieces| pieces.concat())
+                .prop_filter("the paragraph would not be one", |text| {
+                    !text.contains(";;") && !text.contains("&lt;")
+                })
         }
 
         /// The text as one paragraph's worth of content.
@@ -2040,6 +2179,30 @@ mod tests {
                     kept == typed || !skips.is_empty(),
                     "{} of {} lost without a report, for {:?}", typed - kept, typed, text
                 );
+            }
+
+            /// A reference reads the same in a quote's attribution, which
+            /// reaches this module as a string, as in a paragraph, which
+            /// reaches it as a tree; and it makes no structure there.
+            #[test]
+            fn a_reference_reads_the_same_in_an_attribution(text in reference_text()) {
+                let (body, _) = mapped_all(&sentence(&text));
+                let (attribution, _) =
+                    credits(&format!("\"Body.\"\n-- {}", sentence(&text)));
+                let read = map_plain_text(&attribution.unwrap_or_default());
+
+                prop_assert_eq!(read.text.nodes().len(), 1, "for {:?}", text);
+                prop_assert_eq!(read.text.plain_text(), plain(&body), "for {:?}", text);
+            }
+
+            /// References are resolved once and nothing else is touched:
+            /// escaping every ampersand in a text and reading it gives the
+            /// text back. Whitespace at the end is not content.
+            #[test]
+            fn an_escaped_ampersand_is_only_an_ampersand(text in source_text()) {
+                let read = map_plain_text(&text.replace('&', "&amp;"));
+
+                prop_assert_eq!(read.text.plain_text(), text.trim_end());
             }
 
             /// No construct leaks markup into the model. A `<` in the model's

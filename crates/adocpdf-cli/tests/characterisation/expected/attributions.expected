@@ -1,0 +1,39 @@
+--- markup ---
+#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
+#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
+#show raw: set text(font: "DejaVu Sans Mono")
+#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("A numeric and a hexadecimal reference.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("The five named references.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "& < > \" '"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("Another name stays as written.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann &hellip; Bob"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("A reference is resolved once.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann &#167; Bob"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("An escape is not seen here.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("A bare ampersand.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Tom & Jerry"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("An unquoted value.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
+])
+#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#par("A quoted value.")
+#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
+])
+
+--- skipped ---
