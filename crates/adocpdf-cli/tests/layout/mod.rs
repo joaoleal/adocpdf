@@ -175,6 +175,23 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
         .collect()
 }
 
+/// The finished PDF, as the renderer exports it.
+///
+/// # Panics
+///
+/// Panics if the document does not render.
+pub fn pdf(source: &str) -> Vec<u8> {
+    let today = Date::new(2026, 8, 22).expect("a real date");
+    let outcome = AsciidocParser
+        .parse(source, "layout.adoc", today)
+        .expect("the fixture parses");
+    let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
+
+    TypstRenderer::new()
+        .render(&plan, "layout.adoc", today)
+        .expect("the fixture renders")
+}
+
 /// The finished PDF's own outline: each entry's depth, from 1, and its text.
 ///
 /// Read back out of the exported bytes, because the outline is not on any page:
@@ -184,16 +201,7 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
 ///
 /// Panics if the document does not render, or if the PDF cannot be read back.
 pub fn bookmarks(source: &str) -> Vec<(usize, String)> {
-    let today = Date::new(2026, 8, 22).expect("a real date");
-    let outcome = AsciidocParser
-        .parse(source, "layout.adoc", today)
-        .expect("the fixture parses");
-    let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
-    let bytes = TypstRenderer::new()
-        .render(&plan, "layout.adoc", today)
-        .expect("the fixture renders");
-
-    pdf_extract::Document::load_mem(&bytes)
+    pdf_extract::Document::load_mem(&pdf(source))
         .expect("the PDF can be read back")
         .get_toc()
         .expect("the PDF has an outline")

@@ -24,9 +24,10 @@ pub mod theme;
 pub mod typography;
 
 pub use document::{
-    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Doctype, Document,
-    HeadingLevel, InlineNode, InlineStyle, InlineText, InvalidHeadingLevel, List, ListItem,
-    ListKind, Paragraph, Part, Quotation, QuotationKind, Section, Verbatim, VerbatimKind,
+    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, ContentsDepth, Doctype,
+    Document, HeadingLevel, InlineNode, InlineStyle, InlineText, InvalidContentsDepth,
+    InvalidHeadingLevel, List, ListItem, ListKind, Paragraph, Part, Quotation, QuotationKind,
+    Section, TableOfContents, Verbatim, VerbatimKind,
 };
 pub use geometry::{InvalidPageGeometry, Margins, PageGeometry};
 pub use header::{Author, Revision};

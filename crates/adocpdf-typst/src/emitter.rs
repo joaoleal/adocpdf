@@ -25,7 +25,7 @@ use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{Alignment, ListForm, ListPresentation, ParagraphPresentation};
 use adocpdf_core::theme::{Theme, ThemeTransition};
 use adocpdf_core::typography::Typography;
-use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, PlanItem};
+use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, Listing, PlanItem};
 
 use crate::markup::string_literal;
 
@@ -38,6 +38,9 @@ const PART_SCALE: f64 = TITLE_SCALE;
 
 /// How far down its page a book's title is set.
 const TITLE_PAGE_DROP: &str = "30%";
+
+/// How far each level of the table of contents is set in from the one above.
+const CONTENTS_INDENT: &str = "1.5em";
 
 /// How much larger than body text the subtitle is set.
 const SUBTITLE_SCALE: f64 = 1.3;
@@ -103,40 +106,28 @@ impl Emitter {
             PlanItem::Subtitle(text) => self.subtitle(text),
             PlanItem::Authors(authors) => self.authors(authors),
             PlanItem::Revision(revision) => self.revision(revision),
-            PlanItem::Part { text, .. } => {
+            PlanItem::Part { text, listing } => {
                 // At the top of the outline, whatever the chapters in it are.
-                let _ = writeln!(
-                    self.out,
-                    "#heading(level: 1, text(size: {}, {}))",
-                    points(self.body_size_points * PART_SCALE),
-                    self.inline(text)
-                );
+                self.heading(text, 1, self.body_size_points * PART_SCALE, listing);
             }
+            PlanItem::Contents { title, depth } => self.contents(title.as_ref(), *depth),
             PlanItem::Heading {
-                text, level, depth, ..
+                text,
+                listing,
+                level,
+                depth,
             } => {
-                // The size is named rather than left to the engine, which sets
-                // every level below the second at body size — so a document
-                // with three depths of section arrived on the page with three
-                // headings a reader could not tell apart, and the structure
-                // was only recoverable from the source.
-                let _ = writeln!(
-                    self.out,
-                    "#heading(level: {depth}, text(size: {}, {}))",
-                    points(self.heading_size_points(level.get())),
-                    self.inline(text)
-                );
+                self.heading(text, *depth, self.heading_size_points(level.get()), listing);
             }
-            PlanItem::DiscreteHeading { text, level } => {
+            PlanItem::DiscreteHeading { text, level, depth } => {
                 // Set as a heading and nothing else. `outlined` and
                 // `bookmarked` are turned off because a discrete heading takes
                 // no part in the document's structure, and an outline entry is
                 // exactly the structure it is asking to stay out of.
                 let _ = writeln!(
                     self.out,
-                    "#heading(level: {}, outlined: false, bookmarked: false, \
+                    "#heading(level: {depth}, outlined: false, bookmarked: false, \
                      text(size: {}, {}))",
-                    level.get(),
                     points(self.heading_size_points(level.get())),
                     self.inline(text)
                 );
@@ -159,6 +150,57 @@ impl Emitter {
             PlanItem::Group { kind, children } => self.group(kind, children),
             PlanItem::ThemeChange { theme, transition } => self.theme_change(theme, *transition),
         }
+    }
+
+    /// Emits a heading that takes part in the document's structure.
+    ///
+    /// The size is named rather than left to the engine, which sets every
+    /// level below the second at body size — so a document with three depths
+    /// of section arrived on the page with three headings a reader could not
+    /// tell apart, and the structure was only recoverable from the source.
+    fn heading(&mut self, text: &InlineText, depth: u8, size: f64, listing: &Listing) {
+        let listed = match listing {
+            Listing::Unasked => String::new(),
+            // Out of the table of contents, still in the PDF's own outline.
+            Listing::TooDeep => "outlined: false, bookmarked: true, ".to_owned(),
+            // The supplement is what the engine would put before a reference
+            // to the heading. None is ever made, so it is free to carry the
+            // entry to the table of contents, which reads it back.
+            Listing::Entry(entry) => format!("supplement: {}, ", self.inline(entry)),
+        };
+        let _ = writeln!(
+            self.out,
+            "#heading(level: {depth}, {listed}text(size: {}, {}))",
+            points(size),
+            self.inline(text)
+        );
+    }
+
+    /// Emits the table of contents: its title, then an entry for each heading
+    /// that has one, indented by its place in the outline.
+    ///
+    /// Only headings to be listed are outlined, so the engine is given no
+    /// depth of its own to apply.
+    fn contents(&mut self, title: Option<&InlineText>, depth: u8) {
+        if let Some(title) = title {
+            let _ = writeln!(
+                self.out,
+                "#heading(level: {depth}, outlined: false, bookmarked: true, \
+                 text(size: {}, {}))",
+                points(self.heading_size_points(HeadingLevel::MIN)),
+                self.inline(title)
+            );
+        }
+        // Set by hand because the engine's own entry repeats the heading, at
+        // the heading's size and with its signifier. The rule is kept to this
+        // one outline by the block around it.
+        let _ = writeln!(
+            self.out,
+            "#{{\n  show outline.entry: it => link(it.element.location(), \
+             it.indented(none, {{\n    it.element.supplement\n    \
+             [ #box(width: 1fr, it.fill) ]\n    it.page()\n  }}))\n  \
+             outline(title: none, indent: {CONTENTS_INDENT})\n}}"
+        );
     }
 
     fn title(&mut self, text: &InlineText) {

@@ -490,6 +490,91 @@ impl Part {
     }
 }
 
+/// How many levels of heading a table of contents lists, from 0 to 5.
+///
+/// Zero lists the parts of a book and nothing beneath them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentsDepth(u8);
+
+impl ContentsDepth {
+    /// The deepest a table of contents can go.
+    pub const MAX: u8 = 5;
+
+    /// Every level there is.
+    pub const DEEPEST: Self = Self(Self::MAX);
+
+    /// Creates a depth.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidContentsDepth`] for anything deeper than
+    /// [`Self::MAX`].
+    pub const fn new(depth: u8) -> Result<Self, InvalidContentsDepth> {
+        if depth > Self::MAX {
+            Err(InvalidContentsDepth(depth))
+        } else {
+            Ok(Self(depth))
+        }
+    }
+
+    /// Whether a section at `level` is listed.
+    #[must_use]
+    pub fn includes(self, level: HeadingLevel) -> bool {
+        level.get() <= self.0
+    }
+}
+
+/// A table of contents was asked to go deeper than there are levels to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidContentsDepth(u8);
+
+impl fmt::Display for InvalidContentsDepth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a table of contents can list {} levels at most, not {}",
+            ContentsDepth::MAX,
+            self.0
+        )
+    }
+}
+
+impl Error for InvalidContentsDepth {}
+
+/// Where the document's sections are listed, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableOfContents {
+    title: Option<InlineText>,
+    depth: ContentsDepth,
+}
+
+impl TableOfContents {
+    /// Creates a table of contents with no title.
+    #[must_use]
+    pub const fn new(depth: ContentsDepth) -> Self {
+        Self { title: None, depth }
+    }
+
+    /// Gives it a title. An empty one is no title at all.
+    #[must_use]
+    pub fn with_title(mut self, title: InlineText) -> Self {
+        self.title = (!title.is_empty()).then_some(title);
+        self
+    }
+
+    /// What it is headed, if anything.
+    #[must_use]
+    pub const fn title(&self) -> Option<&InlineText> {
+        self.title.as_ref()
+    }
+
+    /// How many levels of heading it lists.
+    #[must_use]
+    pub const fn depth(&self) -> ContentsDepth {
+        self.depth
+    }
+}
+
 /// What kind of verbatim block this is.
 ///
 /// The three differ in what the author meant, not in how they are set: all
@@ -832,6 +917,8 @@ pub enum BreakKind {
 pub enum Block {
     /// A part of a book and every chapter in it.
     Part(Part),
+    /// A list of the document's sections and the pages they begin on.
+    Contents(TableOfContents),
     /// A section and everything nested beneath it.
     Section(Section),
     /// A heading that takes no part in the section hierarchy.
@@ -1183,6 +1270,34 @@ mod tests {
         assert_eq!(part.signifier(), None);
         let part = part.with_number(PartNumber::new(1).unwrap());
         assert_eq!(part.signifier(), Some(&text("Part")));
+    }
+
+    #[test]
+    fn a_table_of_contents_cannot_list_more_levels_than_there_are() {
+        assert!(ContentsDepth::new(0).is_ok());
+        assert!(ContentsDepth::new(5).is_ok());
+
+        let refused = ContentsDepth::new(6).unwrap_err();
+        assert!(refused.to_string().contains("5 levels at most, not 6"));
+    }
+
+    #[test]
+    fn a_depth_includes_the_levels_down_to_it() {
+        let two = ContentsDepth::new(2).unwrap();
+        assert!(two.includes(level(1)));
+        assert!(two.includes(level(2)));
+        assert!(!two.includes(level(3)));
+        assert!(!ContentsDepth::new(0).unwrap().includes(level(1)));
+    }
+
+    #[test]
+    fn a_table_of_contents_with_an_empty_title_has_none() {
+        let contents = TableOfContents::new(ContentsDepth::new(2).unwrap());
+        assert_eq!(contents.title(), None);
+
+        let titled = contents.with_title(text("Contents"));
+        assert_eq!(titled.title(), Some(&text("Contents")));
+        assert_eq!(titled.with_title(text("")).title(), None);
     }
 
     #[test]

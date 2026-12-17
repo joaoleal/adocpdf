@@ -22,6 +22,9 @@ adocpdf book.adoc book.pdf
 - **Books**: `:doctype: book` gives the document a title page, parts above its
   chapters, and a new page for each of them. Numbered chapters and parts read
   `Chapter 1. Title` and `Part I: Title`, in words the document can change.
+- **A table of contents**: `:toc:` lists the sections with their page numbers,
+  at the top, after the preamble or where `toc::[]` is, as deep as `toclevels`
+  says.
 - **Inline formatting**: bold, italic, monospace, superscript, subscript and
   highlight, nested to any depth, plus curved quotes, em dashes, ellipses,
   arrows and the other character replacements. Attribute references resolve;

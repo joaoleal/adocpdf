@@ -166,7 +166,9 @@ proptest! {
 // signifiers and titles. Each is a separate path into the markup, so each is
 // asked the same question.
 
-use adocpdf_core::document::{Doctype, HeadingLevel, Part, Section};
+use adocpdf_core::document::{
+    ContentsDepth, Doctype, HeadingLevel, Part, Section, TableOfContents,
+};
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::numbering::{PartNumber, SectionNumber};
 
@@ -244,4 +246,23 @@ fn neither_a_chapter_nor_a_part_signifier_can_become_an_instruction() {
         .with_block(Block::Part(part));
 
     assert_eq!(times_shown(&document), 2);
+}
+
+#[test]
+fn neither_the_contents_title_nor_an_entry_can_become_an_instruction() {
+    let hostile = || InlineText::new(HOSTILE);
+    let contents = TableOfContents::new(ContentsDepth::new(2).unwrap()).with_title(hostile());
+    let chapter = section(hostile())
+        .with_number(SectionNumber::new(vec![1]).unwrap())
+        .with_signifier(hostile());
+    let document = Document::new()
+        .with_doctype(Doctype::Book)
+        .with_block(Block::Contents(contents))
+        .with_block(Block::Section(chapter));
+
+    assert_eq!(
+        times_shown(&document),
+        4,
+        "the contents title, the entry, and the signifier and title of the heading"
+    );
 }

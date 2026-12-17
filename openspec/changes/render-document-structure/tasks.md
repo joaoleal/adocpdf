@@ -191,14 +191,18 @@ later groups start from a skipped report that already names what they fix.
 
 ## 5. Table of contents
 
-- [ ] 5.1 Add `Block::Contents` with a title and a validated depth to
+- [x] 5.1 Add `Block::Contents` with a title and a validated depth to
       `adocpdf-core` (design D7). Verified by unit tests that a depth outside
       the range `toclevels` allows cannot be constructed.
-- [ ] 5.2 Place it in the mapper per `toc_mode()`, and keep reporting a
+      **Done:** `ContentsDepth`, 0 to 5, zero being a book's parts alone.
+- [x] 5.2 Place it in the mapper per `toc_mode()`, and keep reporting a
       `toc::[]` outside macro placement. Verified by mapper tests for `auto`,
       `left`, `preamble` with a preamble, `preamble` without one (no contents,
       and the request reported), `macro`, a stray macro and `:toc!:`.
-- [ ] 5.3 Plan and emit it with the engine's `outline`, its title through
+      **Done:** `crates/adocpdf-asciidoc/tests/table_of_contents.rs`. Also
+      reported: a second macro, what a macro says about its own table, and a
+      request in a document with no sections.
+- [x] 5.3 Plan and emit it with the engine's `outline`, its title through
       `markup::string_literal`, its depth offset when parts exist, on its own
       page under `book`, each entry showing the heading's table-of-contents
       form. Start with a spike settling how an entry is made to read
@@ -210,8 +214,14 @@ later groups start from a skipped report that already names what they fix.
       numbered part's `I: Title`; by a byte-identical repeated render of a
       document with a table of contents; and by injection cases with a
       hostile `toc-title` and a hostile `chapter-signifier`.
-- [ ] 5.4 Mark "Table of contents" `honoured` with a sample and update
+      **Done:** the spike worked, so there is no fallback and no divergence:
+      the entry travels as the heading's `supplement` (design D7). It also
+      found that a discrete heading moved the sections after it up the PDF
+      outline; fixed and tested.
+- [x] 5.4 Mark "Table of contents" `honoured` with a sample and update
       `README.md`. Verified by green `support_inventory.rs`.
+      **Done:** `support_inventory.rs` green; the legend says tiers 1 and 2
+      are done.
 
 ## 6. Integration
 

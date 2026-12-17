@@ -21,9 +21,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use adocpdf_adapters::calendar::unix_timestamp;
 use adocpdf_core::document::{
-    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Doctype, Document,
-    HeadingLevel, InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Part, Quotation,
-    QuotationKind, Section, Verbatim, VerbatimKind,
+    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, ContentsDepth, Doctype,
+    Document, HeadingLevel, InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Part,
+    Quotation, QuotationKind, Section, TableOfContents, Verbatim, VerbatimKind,
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::numbering::PartNumber;
@@ -37,9 +37,9 @@ use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
     ListItemMarker, ListType as SourceListType, QuoteType as SourceQuoteType, SectionBlock,
-    SectionNumber as SourceNumber, SectionType, SimpleBlockStyle,
+    SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
 };
-use asciidoc_parser::document::{Attribute, InterpretedValue};
+use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
 use asciidoc_parser::parser::ModificationContext;
 use asciidoc_parser::warnings::WarningType;
@@ -110,35 +110,8 @@ impl DocumentParser for AsciidocParser {
 
         let parsed = contain(origin, || parser.parse(source))?;
 
-        let doctype = match attribute(&parsed, "doctype").as_deref() {
-            Some("book") => Doctype::Book,
-            _ => Doctype::Article,
-        };
-        let mut mapper = Mapper {
-            skipped: Vec::new(),
-            doctype,
-            numbering: Numbering::new(numbering_rules(&parsed)),
-            signifiers: Signifiers::of(&parsed, doctype),
-        };
-        mapper.report_doctype(&parsed);
-
-        if let Some(id) = parsed.header().id() {
-            mapper.skip_at(format!("id {id:?}"), SourceLocation::START);
-        }
-        for role in parsed.header().roles() {
-            mapper.skip_at(format!("role {role:?}"), SourceLocation::START);
-        }
-
-        for entry in parsed.header().attributes() {
-            mapper.watch_numbering(entry);
-        }
-
-        let mut document = mapper.header(&parsed).with_doctype(doctype);
-        for block in parsed.child_blocks() {
-            for mapped in mapper.blocks(block) {
-                document = document.with_block(mapped);
-            }
-        }
+        let mut mapper = Mapper::new(&parsed);
+        let document = mapper.document(&parsed);
 
         // An unresolved attribute reference is not a block the mapper walks
         // past — the parser reports it as a warning, with the name and the
@@ -209,6 +182,32 @@ struct Mapper {
     doctype: Doctype,
     numbering: Numbering,
     signifiers: Signifiers,
+    contents: Contents,
+}
+
+/// The document's table of contents, until it is placed.
+///
+/// Asciidoctor PDF sets one at most, so it is taken from here by the first
+/// place that asks for it.
+#[derive(Debug)]
+struct Contents {
+    mode: TocMode,
+    pending: Option<TableOfContents>,
+    /// Whether it has been placed, or a macro reported for having none to
+    /// place, so that the request for it needs no answer of its own.
+    settled: bool,
+}
+
+impl Contents {
+    /// Takes the table of contents if `mode` says it belongs here.
+    fn place(&mut self, mode: TocMode) -> Option<Block> {
+        if self.mode != mode {
+            return None;
+        }
+        let contents = self.pending.take()?;
+        self.settled = true;
+        Some(Block::Contents(contents))
+    }
 }
 
 /// The words a numbered chapter or part sets before its number.
@@ -244,6 +243,53 @@ impl Signifiers {
 }
 
 impl Mapper {
+    /// Reads what the document says about itself as a whole.
+    fn new(parsed: &SourceDocument<'_>) -> Self {
+        let doctype = match attribute(parsed, "doctype").as_deref() {
+            Some("book") => Doctype::Book,
+            _ => Doctype::Article,
+        };
+        let mut mapper = Self {
+            skipped: Vec::new(),
+            doctype,
+            numbering: Numbering::new(numbering_rules(parsed)),
+            signifiers: Signifiers::of(parsed, doctype),
+            contents: Contents {
+                mode: placement(parsed.toc_mode()),
+                pending: None,
+                settled: !parsed.toc_mode().is_enabled(),
+            },
+        };
+        mapper.contents.pending = mapper.requested_contents(parsed);
+        mapper
+    }
+
+    /// Maps the whole document.
+    fn document(&mut self, parsed: &SourceDocument<'_>) -> Document {
+        self.report_doctype(parsed);
+        if let Some(id) = parsed.header().id() {
+            self.skip_at(format!("id {id:?}"), SourceLocation::START);
+        }
+        for role in parsed.header().roles() {
+            self.skip_at(format!("role {role:?}"), SourceLocation::START);
+        }
+        for entry in parsed.header().attributes() {
+            self.watch_numbering(entry);
+        }
+
+        let document = self.header(parsed).with_doctype(self.doctype);
+        let contents = self.contents.place(TocMode::Auto);
+        let body = self.children(parsed.child_blocks());
+
+        if !self.contents.settled {
+            self.skip_at(CONTENTS.to_owned(), entry_location(parsed, "toc"));
+        }
+        contents
+            .into_iter()
+            .chain(body)
+            .fold(document, Document::with_block)
+    }
+
     /// Maps the title and everything the header says beneath it.
     ///
     /// Without a title there is no header to set: an `:author:` entry alone is
@@ -328,6 +374,71 @@ impl Mapper {
                 }
             }
         }
+    }
+
+    /// The table of contents the document asks for, wherever it is to go.
+    ///
+    /// A document with no sections has nothing to list. Asciidoctor PDF then
+    /// leaves the table out, title and all, and so does this.
+    fn requested_contents(&mut self, parsed: &SourceDocument<'_>) -> Option<TableOfContents> {
+        if !parsed.toc_mode().is_enabled() {
+            return None;
+        }
+        let sections = parsed.child_blocks().filter_map(|block| match block {
+            SourceBlock::Section(section) if section.section_type() != SectionType::Discrete => {
+                Some(section)
+            }
+            _ => None,
+        });
+        let shallowest = sections.map(SectionBlock::level).min()?;
+
+        // The parser reads a depth of zero as one, and below that as two, not
+        // having parts to list alone.
+        let none_asked = attribute(parsed, "toclevels")
+            .and_then(|levels| levels.trim().parse::<i32>().ok())
+            .is_some_and(|levels| levels < 1);
+        let depth = match (none_asked, self.doctype) {
+            (true, Doctype::Book) if shallowest == 0 => 0,
+            (true, _) => 1,
+            (false, _) => parsed.toc_levels(),
+        };
+
+        let contents = TableOfContents::new(clamp_depth(depth));
+        // The parser gives an unset title its default, where Asciidoctor takes
+        // the author to mean that there should be none.
+        let untitled = parsed.has_attribute("toc-title") && !parsed.is_attribute_set("toc-title");
+        Some(if untitled {
+            contents
+        } else {
+            contents.with_title(self.plain(parsed.toc_title()))
+        })
+    }
+
+    /// Places the table of contents where its macro is, or reports a macro
+    /// that has none to place.
+    ///
+    /// What the macro says about the table it stands for is reported, because
+    /// Asciidoctor PDF takes the document's settings and not the macro's.
+    fn contents_macro(&mut self, toc: &TocBlock<'_>) -> Vec<Block> {
+        let Some(contents) = self.contents.place(TocMode::Macro) else {
+            self.contents.settled = true;
+            self.skip(CONTENTS.to_owned(), toc.span());
+            return Vec::new();
+        };
+
+        if let Some(title) = toc.title() {
+            self.skip(format!("title {title:?}"), toc.span());
+        }
+        for attribute in toc.macro_attrlist().attributes() {
+            let written = attribute.name().map_or_else(
+                || attribute.value().to_owned(),
+                |name| format!("{name}={}", attribute.value()),
+            );
+            if !written.is_empty() {
+                self.skip(format!("attribute {written:?}"), toc.span());
+            }
+        }
+        vec![contents]
     }
 
     /// Tells the numbering when an attribute entry changes `sectnums`.
@@ -421,10 +532,14 @@ impl Mapper {
             SourceBlock::List(list) => self.list(list, block),
 
             // A transparent container: its children belong to whatever holds it.
-            SourceBlock::Preamble(preamble) => preamble
-                .child_blocks()
-                .flat_map(|child| self.blocks(child))
-                .collect(),
+            // The table of contents may be asked for at its end.
+            SourceBlock::Preamble(preamble) => {
+                let mut blocks = self.children(preamble.child_blocks());
+                blocks.extend(self.contents.place(TocMode::Preamble));
+                blocks
+            }
+
+            SourceBlock::Toc(toc) => self.contents_macro(toc),
 
             // Already applied by the parser, so nothing is lost by not
             // rendering it. Numbering alone has to know when one goes by.
@@ -962,6 +1077,15 @@ fn is_level_one(block: &SourceBlock<'_>) -> bool {
         if section.level() == 1 && section.section_type() != SectionType::Discrete)
 }
 
+/// Where a table of contents goes on a page, which has no column beside it: a
+/// side column is at the top, as it is for Asciidoctor PDF.
+const fn placement(mode: TocMode) -> TocMode {
+    match mode {
+        TocMode::Left | TocMode::Right | TocMode::Top | TocMode::Bottom => TocMode::Auto,
+        other => other,
+    }
+}
+
 /// Where the header last sets an attribute.
 fn entry_location(parsed: &SourceDocument<'_>, name: &str) -> SourceLocation {
     parsed
@@ -970,6 +1094,9 @@ fn entry_location(parsed: &SourceDocument<'_>, name: &str) -> SourceLocation {
         .rfind(|entry| entry.name().data() == name)
         .map_or(SourceLocation::START, |entry| location_of(entry.span()))
 }
+
+/// What the skipped report calls a table of contents that is not set.
+const CONTENTS: &str = "table of contents";
 
 /// What divides a title from its subtitle in this document.
 fn title_separator(parsed: &SourceDocument<'_>) -> String {
@@ -1108,7 +1235,7 @@ fn describe(block: &SourceBlock<'_>) -> String {
         SourceBlock::Admonition(_) => "admonition",
         SourceBlock::Quote(_) => "quote block",
         SourceBlock::Table(_) => "table",
-        SourceBlock::Toc(_) => "table of contents",
+        SourceBlock::Toc(_) => CONTENTS,
         SourceBlock::Preamble(_) => "preamble",
         SourceBlock::DocumentAttribute(_) => "document attribute",
         _ => "block",
@@ -1142,6 +1269,18 @@ fn clamp_level(level: usize) -> HeadingLevel {
 
     HeadingLevel::new(u8::try_from(clamped).unwrap_or(HeadingLevel::MIN))
         .expect("a clamped level is within the accepted range")
+}
+
+/// Converts a depth to one a table of contents can have.
+///
+/// The parser has already kept it within the range, so this only says so in
+/// the model's terms.
+fn clamp_depth(depth: usize) -> ContentsDepth {
+    let clamped = u8::try_from(depth)
+        .unwrap_or(ContentsDepth::MAX)
+        .min(ContentsDepth::MAX);
+
+    ContentsDepth::new(clamped).unwrap_or(ContentsDepth::DEEPEST)
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ code delivers is worse than no document, so the promise is tested.
 |---|---|
 | **Parser** | Whether `asciidoc-parser` 0.29.19 supports it. It supports nearly everything: its conformance suite mirrors the official language documentation with 1133 verified claims across all sixteen chapters. A gap below is almost always a *rendering* gap. |
 | **Status** | `honoured` — rendered. `partial` — rendered incompletely, with what is missing named. `scheduled` — reported as skipped, and planned. `never` — reported as skipped, and not planned, with a reason. |
-| **Tier** | Which change honours it. Tier 1 is done. |
+| **Tier** | Which change honours it. Tiers 1 and 2 are done. |
 | **Sample** | Minimal source proving the claim, with `\n` for a line break. Required for `honoured` and `partial`; `—` otherwise. |
 
 ### Roles
@@ -184,7 +184,7 @@ verse block, put a line ending on the page.
 | Special sections | `[appendix]` `[glossary]` | yes | partial (tier 5) | 2 | `= Title\n\n[appendix]\n== Extra\n\nBody.\n\n[glossary]\n== Terms\n\n[glossary]\napple:: a fruit` |
 | Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n\nBody.` |
 | Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n\nBody.` |
-| Table of contents | `:toc:` | yes | scheduled | 2 | — |
+| Table of contents | `:toc:` | yes | honoured | 2 | `= Title\n:toc:\n:toclevels: 1\n:toc-title: Contents\n\n== One\n\nBody.\n\n== Two\n\nBody.` |
 | Doctype | `:doctype:` | yes | partial (tier 5) | 2 | `= Title\n:doctype: book\n\nBody.` |
 
 **The header** is set beneath the title: the subtitle, then the authors with
@@ -211,6 +211,22 @@ on a new page. A numbered chapter reads `Chapter 1. Title`, and with
 count on from one part to the next. The parser does not number parts, so they
 are numbered here. A level-2 section written straight under a numbered part,
 with no chapter between, is numbered `1.`, where Asciidoctor prints `I.1.`.
+
+**The table of contents** goes where the document asks: after the header, after
+the preamble (`:toc: preamble`), or where the first `toc::[]` is (`:toc:
+macro`). In a book it has pages of its own. A side column (`left`, `right`) is
+at the top, since a page has none. `toclevels` and `toc-title` are honoured,
+and `:toc-title!:` leaves the title out. An entry is the heading with its
+number and formatting and without `Chapter` or `Part`.
+
+It is reported, and none is set, where Asciidoctor PDF sets none: in a document
+with no sections, at a preamble that does not exist, and at a `toc::[]` that
+the document did not ask for or that comes after the first. A title or an
+attribute given to the macro itself is reported too, because Asciidoctor PDF
+reads only the document's. One difference: pages are counted from the first
+page of the file, where Asciidoctor PDF starts a book's count after the front
+matter. Nothing prints page numbers on the pages yet, so the number a viewer
+shows is the one to agree with.
 
 **Doctype** is `partial`. `article` and `book` are honoured. `manpage` is
 reported and laid out as an article: the Name section that Asciidoctor PDF

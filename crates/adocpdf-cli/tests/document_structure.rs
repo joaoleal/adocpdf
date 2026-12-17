@@ -128,3 +128,142 @@ fn a_page_break_written_before_a_chapter_is_the_one_it_begins_with() {
 
     assert_eq!(lines_by_page(source).len(), 3);
 }
+
+const WITH_CONTENTS: &str = "= Title\n:doctype: book\n:sectnums:\n:partnums:\n:toc:\n\n\
+                             = Start\n\n== One\n\nWords.\n\n=== Inner\n\nWords.\n\n\
+                             ==== Innermost\n\nWords.\n\n[discrete]\n== Aside\n\nWords.\n\n\
+                             [appendix]\n== Extra\n\nWords.\n";
+
+/// The entries of the contents on `page`, each as its text and its page
+/// number, without the leader between them.
+fn entries(page: &layout::Page) -> Vec<(String, String)> {
+    page.line_texts()
+        .iter()
+        .filter_map(|line| {
+            let (text, rest) = line.split_once("..")?;
+            let number = rest.trim_start_matches(['.', ' ']);
+            Some((text.trim().to_owned(), number.trim().to_owned()))
+        })
+        .collect()
+}
+
+fn entry(text: &str, page: &str) -> (String, String) {
+    (text.to_owned(), page.to_owned())
+}
+
+#[test]
+fn the_contents_lists_each_heading_with_its_page_and_no_signifier() {
+    let pages = layout::render(WITH_CONTENTS);
+
+    assert_eq!(pages[0].line_texts(), ["Title"]);
+    assert_eq!(pages[1].line_texts()[0], "Table of Contents");
+    assert_eq!(
+        entries(&pages[1]),
+        [
+            entry("I: Start", "3"),
+            entry("1. One", "4"),
+            entry("1.1. Inner", "4"),
+            entry("Appendix A: Extra", "5"),
+        ]
+    );
+    assert_eq!(pages[1].line_texts().len(), 5, "and nothing else");
+    assert!(
+        pages[3].line_texts().contains(&"Chapter 1. One".to_owned()),
+        "the heading keeps its signifier"
+    );
+}
+
+#[test]
+fn each_level_of_the_contents_is_set_further_in_and_at_the_size_of_text() {
+    let pages = layout::render(WITH_CONTENTS);
+    let run = |text: &str| layout::run_containing(&pages[1], text).clone();
+    let body = layout::run_containing(&pages[3], "Words").size;
+
+    assert!(run("Start").x < run("One").x);
+    assert!(run("One").x < run("Inner").x);
+    for text in ["Start", "One", "Inner"] {
+        assert!((run(text).size - body).abs() < f64::EPSILON, "{text}");
+    }
+}
+
+#[test]
+fn the_pdf_outline_keeps_what_the_contents_leaves_out() {
+    assert_eq!(
+        layout::bookmarks(WITH_CONTENTS),
+        [
+            (1, "Table of Contents".to_owned()),
+            (1, "Part I: Start".to_owned()),
+            (2, "Chapter 1. One".to_owned()),
+            (3, "1.1. Inner".to_owned()),
+            (4, "1.1.1. Innermost".to_owned()),
+            (2, "Appendix A: Extra".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn the_document_chooses_how_deep_the_contents_goes_and_its_title() {
+    let source = "= Title\n:toc:\n:toclevels: 1\n:toc-title: Contents\n\n\
+                  == One\n\nWords.\n\n=== Inner\n\nWords.\n\n== Two\n\nWords.\n";
+    let page = &layout::render(source)[0];
+
+    assert_eq!(page.line_texts()[..2], ["Title", "Contents"]);
+    assert_eq!(entries(page), [entry("One", "1"), entry("Two", "1")]);
+}
+
+#[test]
+fn a_contents_placed_by_macro_is_where_the_macro_is() {
+    let source = "= Title\n:toc: macro\n\n== One\n\nWords.\n\ntoc::[]\n\n== Two\n\nMore.\n";
+    let lines = layout::render(source)[0].line_texts();
+    let place = |text: &str| lines.iter().position(|line| line == text).unwrap();
+
+    assert!(place("Words.") < place("Table of Contents"));
+    assert!(place("Table of Contents") < place("More."));
+}
+
+#[test]
+fn a_contents_inside_a_block_of_a_book_is_set_there() {
+    let source = "= Title\n:doctype: book\n:toc: macro\n\n== One\n\n\
+                  ****\nBefore.\n\ntoc::[]\n\nAfter.\n****\n";
+    let pages = layout::render(source);
+
+    assert_eq!(pages.len(), 2);
+    assert_eq!(entries(&pages[1]), [entry("One", "2")]);
+}
+
+#[test]
+fn formatting_in_a_heading_is_kept_in_its_entry() {
+    let source = "= Title\n:toc:\n\n== A *Bold* Step\n\nWords.\n";
+    let page = &layout::render(source)[0];
+    let weights: Vec<u16> = page
+        .runs
+        .iter()
+        .filter(|run| run.text.contains("Bold"))
+        .map(|run| run.weight)
+        .collect();
+
+    assert_eq!(weights.len(), 2, "the entry and the heading");
+    assert!(weights[0] > layout::run_containing(page, "Words").weight);
+    assert_eq!(entries(page), [entry("A Bold Step", "1")]);
+}
+
+#[test]
+fn a_document_with_a_contents_renders_to_the_same_bytes_every_time() {
+    assert_eq!(layout::pdf(WITH_CONTENTS), layout::pdf(WITH_CONTENTS));
+}
+
+#[test]
+fn a_discrete_heading_leaves_the_outline_around_it_alone() {
+    let source = "= Title\n\n== One\n\n=== Inner\n\n[discrete]\n== Aside\n\nWords.\n\n\
+                  ==== Innermost\n\n=== Next\n";
+
+    assert_eq!(
+        layout::bookmarks(source),
+        [
+            (1, "One".to_owned()),
+            (2, "Inner".to_owned()),
+            (3, "Innermost".to_owned()),
+            (2, "Next".to_owned()),
+        ]
+    );
+}

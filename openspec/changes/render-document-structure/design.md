@@ -330,7 +330,12 @@ the mapper:
 | `Macro` | where `Block::Toc` appears |
 | `Disabled` | nowhere |
 
-A `Block::Toc` under any mode but `Macro` is reported as today. The side-column
+A `Block::Toc` under any mode but `Macro` is reported as today. So is every one
+after the first, and the request itself in a document with no sections:
+Asciidoctor PDF sets one table of contents at most, and none when there is
+nothing to list. What a macro says about its own table (`toc::[levels=1]`, a
+block title above it) is reported, because Asciidoctor PDF reads only the
+document's settings. The side-column
 modes become `Auto` because a page has no side column; Asciidoctor PDF does
 the same (Context). Where `Preamble` is asked for and the document has no
 preamble, **no** table of contents is set, as in Asciidoctor PDF, and the
@@ -339,21 +344,35 @@ request is named in the skipped report so the absence is not silent.
 Each entry shows a heading's **table-of-contents form**: its number or caption
 and its title, without a chapter or part signifier (D10).
 
-The emitter sets it with `outline(title: <string_literal>, depth: <n>)`, with
-`n` offset by one when the document has parts (D4). The engine computes page
-numbers; headings already opt out with `outlined: false` where they must.
-Whether a string literal is accepted where `title` expects content is
-**unverified**; `text(<string_literal>)` is the fallback. Under `book`, the
-contents sit on their own page(s) after the title page (D5).
+The depth is a level from 0 to 5, zero listing a book's parts alone, as
+`:toclevels: 0` does in Asciidoctor PDF. The parser reads zero as one, so the
+adapter reads the attribute itself for that case.
 
-How an entry is made to read differently from its heading (`1. Title` against
-`Chapter 1. Title`) is **unverified**. The candidate is to carry the
-table-of-contents form on the heading — its `supplement` or a metadata value,
-both built with `markup::string_literal` — and have an emitted `outline.entry`
-show rule set that form in place of the heading's body. A spike settles it
-before the emitter work (tasks.md, 5.3). If the engine cannot do it, the
-fallback sets the signifier in the entry too, and the inventory records that
-as a divergence rather than leaving it silent.
+The planner decides what each heading's entry is, or that it is too deep to
+have one, and the emitter marks the latter `outlined: false, bookmarked: true`.
+The engine's `outline` is given no depth: it counts outline depths, and those
+are one more than the level only inside a part (D4), so no one number would be
+right for a document with chapters both in parts and beside them. The engine
+computes page numbers. Under `book`, the contents sit on their own page(s)
+after the title page (D5), unless the macro is inside another block, where the
+engine allows no page to begin.
+
+The contents' title is a heading of its own, in the PDF outline and not in the
+contents, as in Asciidoctor PDF, and set at the size of a first-level section.
+
+**An entry reads differently from its heading** (`1. Title` against
+`Chapter 1. Title`) by carrying the entry on the heading as its `supplement`,
+built like any other text, which an `outline.entry` show rule scoped to this
+one outline sets in place of the heading's body. The spike that settled this
+also showed the rule is needed regardless: the engine's own entry repeats the
+heading's content, its size included. The supplement is what a reference would
+print, and this renderer makes none; tier 3 has to keep that in mind.
+
+**Discrete headings needed a depth too.** The engine takes a heading that is
+left out of the outline to contain the deeper ones after it, and moves them up
+a level. A `[discrete]` heading at level 1 inside a part, or a subsection,
+therefore pulled the sections after it out of their parent. The planner now
+gives it a depth of at least one below the heading it is under.
 
 ### D8 — Doctype
 

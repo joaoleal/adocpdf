@@ -7,8 +7,8 @@
 //! inheritance, or precedence.
 
 use adocpdf_core::document::{
-    AdmonitionKind, Block, BreakKind, ContainerKind, Doctype, Document, HeadingLevel, InlineNode,
-    InlineText, List, ListKind, Part, QuotationKind, Section, Verbatim,
+    AdmonitionKind, Block, BreakKind, ContainerKind, ContentsDepth, Doctype, Document,
+    HeadingLevel, InlineNode, InlineText, List, ListKind, Part, QuotationKind, Section, Verbatim,
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{ListPresentation, ParagraphPresentation};
@@ -34,15 +34,22 @@ pub enum PlanItem {
     Part {
         /// The heading text, its signifier and number included.
         text: InlineText,
-        /// The same without the signifier, as a table of contents lists it.
-        contents: InlineText,
+        /// How the table of contents treats it.
+        listing: Listing,
+    },
+    /// The table of contents.
+    Contents {
+        /// What it is headed, if anything.
+        title: Option<InlineText>,
+        /// Where its title sits in the document's outline, counted from one.
+        depth: u8,
     },
     /// A section heading.
     Heading {
         /// The heading text, with its caption, or its signifier and number.
         text: InlineText,
-        /// The same without the signifier, as a table of contents lists it.
-        contents: InlineText,
+        /// How the table of contents treats it.
+        listing: Listing,
         /// How deeply it is nested, which is how it is set.
         level: HeadingLevel,
         /// Where it sits in the document's outline, counted from one.
@@ -63,6 +70,12 @@ pub enum PlanItem {
         text: InlineText,
         /// How deeply it appears to be nested.
         level: HeadingLevel,
+        /// Where it would sit in the document's outline if it were in it.
+        ///
+        /// At least one below the heading it is under. An engine told it was
+        /// any higher would take the sections after it to be inside it, and
+        /// leave them without a parent in the outline it is left out of.
+        depth: u8,
     },
     /// A paragraph of body text.
     Paragraph {
@@ -99,6 +112,18 @@ pub enum PlanItem {
         /// What kind of change it is, and so whether a page break follows.
         transition: ThemeTransition,
     },
+}
+
+/// What a table of contents makes of a heading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listing {
+    /// The document has no table of contents.
+    Unasked,
+    /// The table of contents does not go this deep.
+    TooDeep,
+    /// The table of contents has this as its entry: the heading without its
+    /// signifier.
+    Entry(InlineText),
 }
 
 /// What a [`PlanItem::Group`] is.
@@ -194,7 +219,10 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
         pending: None,
         break_pending: false,
         book: document.doctype() == Doctype::Book,
-        in_part: false,
+        contents: contents_depth(document.body()),
+        outline_offset: 0,
+        outline_depth: 0,
+        in_group: false,
         items: Vec::new(),
     };
 
@@ -224,7 +252,15 @@ struct Planner {
     /// change that starts a page of its own stand in for it.
     break_pending: bool,
     book: bool,
-    in_part: bool,
+    /// How deep the document's table of contents goes, if it has one.
+    contents: Option<ContentsDepth>,
+    /// How much deeper than its level a heading sits in the outline: one
+    /// inside a part, which is above it there and has no level of its own.
+    outline_offset: u8,
+    /// The outline depth of the heading this content is under, zero for none.
+    outline_depth: u8,
+    /// Whether a group is being planned, inside which no page can begin.
+    in_group: bool,
     items: Vec<PlanItem>,
 }
 
@@ -234,8 +270,8 @@ impl Planner {
     }
 
     /// Asks for what comes next to begin a new page, as far as a book does.
-    fn start_page(&mut self) {
-        self.break_pending = self.book;
+    const fn start_page(&mut self) {
+        self.break_pending = self.book && !self.in_group;
     }
 
     fn push(&mut self, item: PlanItem) {
@@ -313,9 +349,18 @@ impl Planner {
                 self.push(PlanItem::DiscreteHeading {
                     text: text.clone(),
                     level: *level,
+                    depth: level.get().max(self.outline_depth + 1),
                 });
             }
             Block::Part(part) => self.walk_part(part, themes)?,
+            Block::Contents(contents) => {
+                self.start_page();
+                self.push(PlanItem::Contents {
+                    title: contents.title().cloned(),
+                    depth: self.outline_depth + 1,
+                });
+                self.start_page();
+            }
             Block::Section(section) => self.walk_section(section, themes)?,
             Block::Verbatim(verbatim) => self.push(PlanItem::Verbatim(verbatim.clone())),
             Block::Break(kind) => self.push(PlanItem::Break(*kind)),
@@ -393,8 +438,19 @@ impl Planner {
     fn group(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<Vec<PlanItem>, DomainError> {
         self.commit();
         let outer = std::mem::take(&mut self.items);
+        let nested = std::mem::replace(&mut self.in_group, true);
         self.walk(blocks, themes)?;
+        self.in_group = nested;
         Ok(std::mem::replace(&mut self.items, outer))
+    }
+
+    /// What the table of contents, if there is one, makes of a heading.
+    fn listing(&self, listed: impl FnOnce(ContentsDepth) -> bool, entry: InlineText) -> Listing {
+        match self.contents {
+            None => Listing::Unasked,
+            Some(depth) if listed(depth) => Listing::Entry(entry),
+            Some(_) => Listing::TooDeep,
+        }
     }
 
     /// Puts a declared theme into effect, and returns the one to go back to.
@@ -428,12 +484,14 @@ impl Planner {
         self.start_page();
         self.push(PlanItem::Part {
             text: spaced([part.signifier(), number.as_ref(), Some(part.heading())]),
-            contents: spaced([number.as_ref(), Some(part.heading())]),
+            listing: self.listing(|_| true, spaced([number.as_ref(), Some(part.heading())])),
         });
 
-        self.in_part = true;
+        self.outline_offset = 1;
+        self.outline_depth = 1;
         self.walk(part.body(), themes)?;
-        self.in_part = false;
+        self.outline_depth = 0;
+        self.outline_offset = 0;
 
         self.set_theme(outer);
         Ok(())
@@ -449,6 +507,8 @@ impl Planner {
                 .map(|number| InlineText::new(number.to_string()))
         });
         let level = section.level();
+        let enclosing = self.outline_depth;
+        let depth = level.get() + self.outline_offset;
         if level.get() == HeadingLevel::MIN {
             self.start_page();
         }
@@ -458,16 +518,39 @@ impl Planner {
                 number.as_ref(),
                 Some(section.heading()),
             ]),
-            contents: spaced([number.as_ref(), Some(section.heading())]),
+            listing: self.listing(
+                |contents| contents.includes(level),
+                spaced([number.as_ref(), Some(section.heading())]),
+            ),
             level,
-            depth: level.get() + u8::from(self.in_part),
+            depth,
         });
 
+        self.outline_depth = depth;
         self.walk(section.body(), themes)?;
+        self.outline_depth = enclosing;
 
         self.set_theme(outer);
         Ok(())
     }
+}
+
+/// How deep the table of contents in `blocks` goes, wherever it is.
+fn contents_depth(blocks: &[Block]) -> Option<ContentsDepth> {
+    blocks.iter().find_map(|block| match block {
+        Block::Contents(contents) => Some(contents.depth()),
+        Block::Part(part) => contents_depth(part.body()),
+        Block::Section(section) => contents_depth(section.body()),
+        Block::Admonition(admonition) => contents_depth(admonition.body()),
+        Block::Quotation(quotation) => contents_depth(quotation.body()),
+        Block::Container(container) => contents_depth(container.body()),
+        Block::List(list) => list
+            .items()
+            .iter()
+            .find_map(|item| contents_depth(item.body())),
+        Block::Titled { block, .. } => contents_depth(std::slice::from_ref(block)),
+        Block::Paragraph(_) | Block::Verbatim(_) | Block::Heading { .. } | Block::Break(_) => None,
+    })
 }
 
 /// Whichever runs of text there are, one after another with a space between.
@@ -485,6 +568,7 @@ fn spaced<'a>(runs: impl IntoIterator<Item = Option<&'a InlineText>>) -> InlineT
 #[cfg(test)]
 mod tests {
     use adocpdf_core::document::Paragraph;
+    use adocpdf_core::document::TableOfContents;
     use adocpdf_core::geometry::{Margins, PageGeometry};
     use adocpdf_core::length::Length;
     use adocpdf_core::numbering::{PartNumber, SectionNumber};
@@ -1012,8 +1096,28 @@ mod tests {
         );
     }
 
+    fn contents(depth: u8) -> Block {
+        Block::Contents(TableOfContents::new(ContentsDepth::new(depth).unwrap()))
+    }
+
+    /// Each part and section heading with what the table of contents makes of
+    /// it.
+    fn listings(document: &Document) -> Vec<(String, Listing)> {
+        plan_document(document, &themes())
+            .unwrap()
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                PlanItem::Part { text, listing } | PlanItem::Heading { text, listing, .. } => {
+                    Some((text.plain_text(), listing.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_signifier_is_in_the_heading_and_not_in_its_contents_form() {
+    fn a_signifier_is_in_the_heading_and_not_in_its_entry() {
         let chapter = section("Intro")
             .with_number(SectionNumber::new(vec![1]).unwrap())
             .with_signifier(text("Chapter"));
@@ -1021,25 +1125,159 @@ mod tests {
             .with_number(PartNumber::new(2).unwrap())
             .with_signifier(text("Part"))
             .with_block(Block::Section(chapter));
+        let document = book().with_block(contents(1)).with_block(Block::Part(part));
 
-        let plan = plan_document(&book().with_block(Block::Part(part)), &themes()).unwrap();
-        let forms: Vec<(String, String)> = plan
-            .items()
-            .iter()
-            .filter_map(|item| match item {
-                PlanItem::Part { text, contents } | PlanItem::Heading { text, contents, .. } => {
-                    Some((text.plain_text(), contents.plain_text()))
-                }
-                _ => None,
+        let entry = |title: &str| Listing::Entry(text(title));
+        let found: Vec<(String, String)> = listings(&document)
+            .into_iter()
+            .map(|(heading, listing)| match listing {
+                Listing::Entry(entry) => (heading, entry.plain_text()),
+                other => panic!("expected an entry, got {other:?}"),
             })
             .collect();
 
         assert_eq!(
-            forms,
+            found,
             [
                 ("Part II: Start".to_owned(), "II: Start".to_owned()),
                 ("Chapter 1. Intro".to_owned(), "1. Intro".to_owned()),
             ]
+        );
+        assert_eq!(
+            listings(
+                &Document::new()
+                    .with_block(contents(1))
+                    .with_block(Block::Section(section("A")))
+            ),
+            [("A".to_owned(), entry("A"))]
+        );
+    }
+
+    #[test]
+    fn only_the_levels_the_contents_goes_down_to_are_listed() {
+        let inner = Section::new(text("Inner"), HeadingLevel::new(2).unwrap());
+        let chapter = section("One").with_block(Block::Section(inner));
+        let part = Part::new(text("Start")).with_block(Block::Section(chapter));
+        let listed = |depth| {
+            listings(
+                &book()
+                    .with_block(contents(depth))
+                    .with_block(Block::Part(part.clone())),
+            )
+            .into_iter()
+            .filter(|(_, listing)| *listing != Listing::TooDeep)
+            .map(|(heading, _)| heading)
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(listed(0), ["Start"]);
+        assert_eq!(listed(1), ["Start", "One"]);
+        assert_eq!(listed(2), ["Start", "One", "Inner"]);
+    }
+
+    #[test]
+    fn headings_before_the_contents_are_listed_too_however_deep_it_is() {
+        use adocpdf_core::document::{Container, ContainerKind};
+
+        let aside = Container::new(ContainerKind::Open, vec![contents(1)]);
+        for block in [contents(1), Block::Container(aside)] {
+            let document = Document::new()
+                .with_block(Block::Section(section("One")))
+                .with_block(Block::Section(section("Two").with_block(block)));
+
+            assert_eq!(
+                listings(&document)[0],
+                ("One".to_owned(), Listing::Entry(text("One")))
+            );
+        }
+    }
+
+    #[test]
+    fn a_document_with_no_contents_lists_nothing() {
+        assert_eq!(
+            listings(&Document::new().with_block(Block::Section(section("One")))),
+            [("One".to_owned(), Listing::Unasked)]
+        );
+    }
+
+    #[test]
+    fn a_book_gives_its_contents_pages_of_their_own() {
+        let pages = |document: Document| {
+            outline_of(
+                &document
+                    .with_block(contents(1))
+                    .with_block(paragraph("Opening."))
+                    .with_block(Block::Section(section("One"))),
+            )
+        };
+
+        let listed = "Contents { title: None, depth: 1 }";
+        assert_eq!(
+            pages(book().with_title(text("T"))),
+            [
+                "title page",
+                "break",
+                listed,
+                "break",
+                "(Opening.)",
+                "break",
+                "One"
+            ]
+        );
+        assert_eq!(
+            pages(Document::new().with_title(text("T"))),
+            ["title", listed, "(Opening.)", "One"],
+            "and an article does not"
+        );
+    }
+
+    #[test]
+    fn no_page_begins_inside_a_group() {
+        use adocpdf_core::document::{Container, ContainerKind};
+
+        let aside = Container::new(ContainerKind::Sidebar, vec![paragraph("A."), contents(1)]);
+        let document = book()
+            .with_block(Block::Container(aside))
+            .with_block(paragraph("B."));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(plan.items().len(), 2, "got {:?}", plan.items());
+        let PlanItem::Group { children, .. } = &plan.items()[0] else {
+            panic!("expected the sidebar, got {:?}", plan.items()[0]);
+        };
+        assert_eq!(children.len(), 2, "got {children:?}");
+    }
+
+    #[test]
+    fn a_contents_inside_a_section_has_its_title_beneath_it_in_the_outline() {
+        let chapter = section("One").with_block(contents(1));
+        let depth_in = |document: &Document| {
+            plan_document(document, &themes())
+                .unwrap()
+                .items()
+                .iter()
+                .find_map(|item| match item {
+                    PlanItem::Contents { depth, .. } => Some(*depth),
+                    _ => None,
+                })
+                .unwrap()
+        };
+
+        assert_eq!(
+            depth_in(&book().with_block(Block::Section(chapter.clone()))),
+            2
+        );
+        let part = Part::new(text("P")).with_block(Block::Section(chapter));
+        assert_eq!(depth_in(&book().with_block(Block::Part(part))), 3);
+        assert_eq!(
+            depth_in(
+                &Document::new()
+                    .with_block(Block::Section(section("One")))
+                    .with_block(contents(1))
+            ),
+            1,
+            "and it is at the top again after one"
         );
     }
 
@@ -1064,7 +1302,7 @@ mod tests {
                 },
                 PlanItem::Heading {
                     text: text("Body"),
-                    contents: text("Body"),
+                    listing: Listing::Unasked,
                     depth: 1,
                     level: HeadingLevel::new(1).unwrap(),
                 },

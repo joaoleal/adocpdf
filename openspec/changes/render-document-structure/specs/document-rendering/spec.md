@@ -337,8 +337,12 @@ A discrete heading SHALL NOT appear in it. Text in it SHALL be content only.
 The system SHALL place an automatic table of contents after the document header,
 one placed at the preamble after the preamble, and one placed by macro where the
 macro appears. A placement that names a side column SHALL be treated as
-automatic.
+automatic. In a book the table of contents SHALL have pages of its own.
 
+#### Scenario: In a book it has its own page
+
+- **WHEN** a book asks for a table of contents
+- **THEN** it is set after the title page, on a page holding nothing else
 
 #### Scenario: Placed by macro
 
@@ -349,8 +353,22 @@ automatic.
 ### Requirement: A table of contents that cannot be placed is reported
 
 A table-of-contents macro in a document that has not asked for macro placement,
-and a request for preamble placement in a document without a preamble, SHALL
-each be named in the skipped report and SHALL NOT produce a table of contents.
+every such macro after the first, a request for preamble placement in a
+document without a preamble, a request for macro placement in a document
+without the macro, and a request in a document with no sections SHALL each be
+named in the skipped report and SHALL NOT produce a table of contents.
+
+#### Scenario: Nothing to list
+
+- **WHEN** a document with no sections asks for a table of contents
+- **THEN** none is set, its title included
+- **AND** the table of contents is named in the skipped report once
+
+#### Scenario: A second macro is reported
+
+- **WHEN** a document with macro placement has two table-of-contents macros
+- **THEN** the table of contents is set at the first
+- **AND** the second is named in the skipped report, with its location
 
 #### Scenario: Preamble placement without a preamble
 

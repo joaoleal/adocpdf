@@ -46,7 +46,7 @@ fn text_of(block: &Block) -> String {
         Block::Part(part) => part.body().iter().map(text_of).collect(),
         Block::Section(section) => section.body().iter().map(text_of).collect(),
         Block::Heading { text, .. } => text.plain_text(),
-        Block::Break(_) => String::new(),
+        Block::Break(_) | Block::Contents(_) => String::new(),
     }
 }
 
