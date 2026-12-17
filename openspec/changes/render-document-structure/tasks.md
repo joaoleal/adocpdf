@@ -351,8 +351,10 @@ later groups start from a skipped report that already names what they fix.
       **Done:** the same pages, numbers and sides, with the settings given to
       Asciidoctor PDF through a theme. The differences are its typography, and
       an appendix caption it divides at a `:` separator.
-- [ ] 10.3 Run `scripts/ci/gate.sh`, and the enforced mutation check if an
+- [x] 10.3 Run `scripts/ci/gate.sh`, and the enforced mutation check if an
       enforced file changed.
+      **Done:** all eighteen jobs green on the branch rebased onto `main`; 97%
+      of lines covered. No enforced file changed, so no mutation run was due.
 
 ## Workflow follow-up
 

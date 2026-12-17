@@ -25,4 +25,5 @@
       **Done:** every paragraph is on the same page, but for an admonition
       whose first line is the break: Asciidoctor PDF leaves its label alone on
       a page, and here the label goes with the text.
-- [ ] 2.2 Run `scripts/ci/gate.sh`.
+- [x] 2.2 Run `scripts/ci/gate.sh`.
+      **Done:** green, together with the rest of the branch.
