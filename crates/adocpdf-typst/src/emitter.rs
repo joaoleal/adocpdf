@@ -502,7 +502,9 @@ impl Emitter {
                     ),
                     // An open block groups without a presentation of its own,
                     // so it emits a container with nothing set on it.
-                    ContainerKind::Open => writeln!(self.out, "#block(width: 100%, ["),
+                    ContainerKind::Open | ContainerKind::Abstract => {
+                        writeln!(self.out, "#block(width: 100%, [")
+                    }
                 };
                 self.children(children);
                 let _ = writeln!(self.out, "])");

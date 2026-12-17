@@ -164,6 +164,21 @@ fn an_open_block_holding_only_a_page_break_is_that_break() {
 }
 
 #[test]
+fn an_abstract_with_a_title_stays_where_it_is() {
+    let source = |body: &str| format!("Before.\n\n.Title\n[abstract]\n--\n{body}\n--\n\nAfter.\n");
+
+    assert_eq!(
+        pages(&source("<<<\n\nInside.")),
+        ["Before. Title", "Inside. After."]
+    );
+    assert_eq!(pages(&source("<<<")), ["Before. Title", "After."]);
+    assert_eq!(
+        pages(&source("====\n<<<\n====\n\nInside.")),
+        ["Before. Title", "", "Inside. After."]
+    );
+}
+
+#[test]
 fn an_admonition_with_a_title_stays_where_it_is() {
     for (body, rest) in [("<<<", "After."), ("<<<\n\nInside.", "Inside. After.")] {
         let source = format!("Before.\n\n.Title\n[NOTE]\n====\n{body}\n====\n\nAfter.\n");

@@ -40,7 +40,7 @@
 - [x] 3.2 Draw a divided block down to the foot of the page (design D3).
       Verified by a layout test of how far the box reaches.
       **Done:** in nested blocks too.
-- [x] 3.3 Keep a list item's marker and a titled admonition where they are, and
-      put a quote's attribution after the break that ends it. Verified by
-      layout tests of each kind of list, the admonition and the quote.
+- [x] 3.3 Keep a list item's marker, a titled admonition and a titled abstract
+      where they are, and put a quote's attribution after the break that ends
+      it. Verified by layout tests of each of them.
       **Done.**

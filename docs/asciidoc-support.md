@@ -165,8 +165,8 @@ begins on a new page, where only its title and an empty box are, and its
 content is on the page after. A block holding nothing but a break has a nearly
 empty page to itself in the same way. Put the break before the block to avoid
 both. Three things stay where they are, with the content on the next page: a
-list item's marker, an admonition with a title, and everything around an open
-block without a title, which draws nothing. The attribution of a quote that
+list item's marker, an admonition or an abstract with a title, and everything
+around an open block without a title, which draws nothing. The attribution of a quote that
 ends with a break goes after the break.
 
 ## Lists

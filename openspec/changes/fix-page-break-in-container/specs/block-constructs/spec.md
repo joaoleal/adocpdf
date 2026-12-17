@@ -57,6 +57,12 @@ both before the block and inside it.
 - **THEN** its title and its label are on the page they would be on without it
 - **AND** its text is on the next page
 
+#### Scenario: A titled abstract stays where it is
+
+- **WHEN** an abstract block with a title begins with a page break
+- **THEN** its title is on the page it would be on without it
+- **AND** its text is on the next page
+
 #### Scenario: A list item keeps its marker
 
 - **WHEN** a list item begins with a page break

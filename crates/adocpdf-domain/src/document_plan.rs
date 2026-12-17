@@ -632,8 +632,8 @@ impl Planner {
         let titled = (self.owed.lead.iter()).any(|item| matches!(item, PlanItem::BlockTitle(_)));
 
         match &kind {
-            // It draws nothing, so a break inside it is as good as beside it.
-            GroupKind::Container(ContainerKind::Open) if !titled => {
+            // They draw nothing, so a break inside is as good as beside them.
+            GroupKind::Container(ContainerKind::Open | ContainerKind::Abstract) if !titled => {
                 self.owed.page |= moved;
                 if only_a_break {
                     return Ok(());
@@ -643,9 +643,13 @@ impl Planner {
                 if opened_by_break {
                     children.insert(0, PlanItem::Break(BreakKind::Page));
                 }
-                // Asciidoctor PDF sets an admonition's title inside its box,
-                // where it is content enough to keep the box where it is.
-                self.owed.page |= moved && !(titled && matches!(kind, GroupKind::Admonition(_)));
+                // Asciidoctor PDF sets the title of these as part of what they
+                // say, which is enough to keep them where they are.
+                let holds_its_title = matches!(
+                    kind,
+                    GroupKind::Admonition(_) | GroupKind::Container(ContainerKind::Abstract)
+                );
+                self.owed.page |= moved && !(titled && holds_its_title);
             }
         }
         // Who a quotation is from follows what it says, break and all.
@@ -2051,14 +2055,21 @@ mod tests {
     }
 
     #[test]
-    fn a_title_keeps_an_admonition_where_it_is() {
+    fn a_title_keeps_an_admonition_and_an_abstract_where_they_are() {
+        use adocpdf_core::document::Container;
+        let summary = |body| Block::Container(Container::new(ContainerKind::Abstract, body));
+
         for (body, expected) in [
             (vec![PAGE], "At[]|B"),
             (vec![PAGE, paragraph("C")], "At[|C]B"),
         ] {
-            let blocks = vec![paragraph("A"), titled(note(body)), paragraph("B")];
-            assert_eq!(shape_of(Document::new(), blocks), expected);
+            for block in [note(body.clone()), summary(body)] {
+                let blocks = vec![paragraph("A"), titled(block), paragraph("B")];
+                assert_eq!(shape_of(Document::new(), blocks), expected);
+            }
         }
+        let blocks = vec![paragraph("A"), summary(vec![PAGE]), paragraph("B")];
+        assert_eq!(shape_of(Document::new(), blocks), "A|B");
     }
 
     #[test]

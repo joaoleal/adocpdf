@@ -810,6 +810,8 @@ pub enum ContainerKind {
     Sidebar,
     /// An open block, which groups without a presentation of its own.
     Open,
+    /// A summary of the document or of a chapter.
+    Abstract,
 }
 
 /// A group of blocks.

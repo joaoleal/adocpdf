@@ -22,8 +22,9 @@ paragraphs and at the end of the document, and in every kind of list item:
   the whole of the block, and what follows is on the next.
 - An open block draws nothing. Without a title, a break at its edge is as if
   the block were not there; with one, the title is alone on a page.
-- An admonition with a title does not move: its title and label stay where they
-  are, and its text is on the next page.
+- An admonition or an `[abstract]` block with a title does not move: the title,
+  and the admonition's label, stay where they are, and the text is on the next
+  page.
 - The marker or the term of a list item stays where it is, and the text of the
   item is on the next page.
 - The attribution of a quote that ends with a break is after the break.
@@ -61,11 +62,12 @@ and the break it ends with is owed to what follows.
 
 Three groups differ, each as in Asciidoctor PDF (Context):
 
-- An open block without a title draws nothing, so it is transparent: a break at
-  its start or its end is planned outside it, and one holding only a break is
-  that break.
-- An admonition with a title is not moved by the break it begins with. The
-  break inside it is still made.
+- An open block without a title, an abstract included, draws nothing, so it is
+  transparent: a break at its start or its end is planned outside it, and one
+  holding only a break is that break.
+- An admonition or an abstract with a title is not moved by the break it begins
+  with. The break inside it is still made. The model tells an abstract from an
+  open block for this alone.
 - A quotation that says who it is from makes the break it ends with itself,
   before the attribution.
 

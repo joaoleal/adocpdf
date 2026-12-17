@@ -645,6 +645,11 @@ impl Mapper {
                 let kind = match compound.context_kind() {
                     CompoundDelimitedContext::Example => ContainerKind::Example,
                     CompoundDelimitedContext::Sidebar => ContainerKind::Sidebar,
+                    CompoundDelimitedContext::Open
+                        if block.declared_style() == Some("abstract") =>
+                    {
+                        ContainerKind::Abstract
+                    }
                     CompoundDelimitedContext::Open => ContainerKind::Open,
                 };
                 let body = self.children(compound.child_blocks());

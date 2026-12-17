@@ -202,6 +202,7 @@ fn each_container_kind_is_recognised() {
         ("====\nInside.\n====\n", ContainerKind::Example),
         ("****\nInside.\n****\n", ContainerKind::Sidebar),
         ("--\nInside.\n--\n", ContainerKind::Open),
+        ("[abstract]\n--\nInside.\n--\n", ContainerKind::Abstract),
     ] {
         let Block::Container(container) = first(source) else {
             panic!("expected a container for {source:?}");
