@@ -26,7 +26,7 @@ The renderer runs through `npx` at a version pinned in the `Makefile`, so nothin
 | `ci.c4` | The workflows and the gate, with their view |
 | `preview.c4` | What an edit costs and what could make it cheaper, with its view |
 | `likec4.config.json` | The project's title, right-angled edges everywhere, and solid as the default line |
-| `.likec4/layers.likec4.snap` | Pinned positions for the `layers` view |
+| `.likec4/` | Saved layouts: pinned positions and connectors for `layers`, `asciidoc` and `typst` |
 | `Makefile` | Rendering the above |
 
 ## The views
@@ -47,23 +47,28 @@ Then three that are not levels:
 
 Each layer has one colour, the same in every view. Ports, adapters and the use case take their layer's colour, and an adapter also has its own shape. Supporting modules are dark grey, things outside the repository light grey, and a stub pale. The question mark in the corner of a view opens its key.
 
-## The layers view
+## Saved layouts
 
-The bands are the rings of Clean Architecture that `architecture.toml` assigns. Its outermost ring, `frameworks`, is drawn as two bands, because nothing may depend on a delivery crate and the three crates under it are depended on.
+Automatic layout cannot always avoid a crossing, so three views have their positions and connectors saved in `.likec4/<view>.likec4.snap`: `layers`, `asciidoc` and `typst`. Titles, descriptions and colours still come from the sources. The other views are laid out automatically.
 
-The order is stated twice. `views.c4` puts each band's crates on one row, and the dependencies then order the rows. `.likec4/layers.likec4.snap` pins the result and gives every band the same width, which automatic layout cannot do.
+When an element or a relationship in one of the three changes:
 
-Titles, descriptions and colours still come from the sources. When a crate or a dependency between crates changes, the pinned positions are out of date and `architecture-validate` fails with a layout drift. Then run `architecture-serve`, open the view, move things in the editor and save. Deleting the file is safe too. The bands stay in order and lose only their equal width.
+1. Run `architecture-serve` and open the view. A warning sign appears in the toolbar.
+2. Click it, then click **Sync with latest**. The saved connectors stay as they were. A new one is added with a simple route of its own, which may well break the rules.
+3. Click **Edit** and drag things until the rules hold. Every move is saved at once, and reroutes the connectors of what you moved.
+4. In `layers`, both steps shrink the bands to fit their crates. In the file, give the five `@gr` elements back the `x` and `width` that `git diff` shows they had.
+
+**Reset manual** deletes the file and returns to automatic layout, which brings crossings back.
 
 ## Reading the crate graph
 
-Edges between crates in `layers` come in three kinds, and the differences are the interesting part:
+`layers` draws every edge between crates. The colour of a line says which crate it leaves; the view's description lists them. The style of a line says what kind of dependency it is, and the differences are the interesting part:
 
 - **Solid (`depends`)** — declared in a manifest's `[dependencies]`. There are sixteen.
-- **Dashed amber (`test`)** — declared only in `[dev-dependencies]`. There is one: `adocpdf-cli` on `adocpdf-core`, because the layout tests assert on the document model that nothing under `src/` names.
-- **Dotted (`permitted`)** — allowed by `architecture.toml` and taken up by no manifest. There are five, four of them `adocpdf-wasm`'s, which declares nothing at all.
+- **Dashed, "tests only" (`test`)** — declared only in `[dev-dependencies]`. There is one: `adocpdf-cli` on `adocpdf-core`, because the layout tests assert on the document model that nothing under `src/` names.
+- **Dotted, "not used yet" (`permitted`)** — `architecture.toml` allows it, but the crate does not use it yet. There are five, four of them `adocpdf-wasm`'s, which declares nothing at all.
 
-`architecture.toml` sets a ceiling rather than describing what exists: the guard in `xtask/tests/architecture.rs` fails a build whose manifest declares something the file does not permit, and never the reverse. So the dotted edges are headroom — room the rule leaves for a crate to grow into.
+`architecture.toml` sets a ceiling rather than describing what exists: the guard in `xtask/tests/architecture.rs` fails a build whose manifest declares something the file does not permit, and never the reverse. So a dotted edge is room the rule leaves for a crate to grow into.
 
 The dashed edge is worth its own kind because the guard cannot see the distinction. Dependencies and dev-dependencies are read into one list, so an edge taken for a test is permitted for production too, and nothing would report it if a future commit used it there. Drawing it apart is the only place that difference is visible.
 

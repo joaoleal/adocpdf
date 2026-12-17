@@ -14,6 +14,17 @@ specification {
   color rules #BE3A4F
   color entity #A16207
 
+  // Lines in the `layers` view, by the crate they leave. Mid-tones, so that
+  // they read on a light page and on a dark one.
+  color fromCli #0284C7
+  color fromWasm #94A3B8
+  color fromAsciidoc #9333EA
+  color fromHost #EA580C
+  color fromTypst #DB2777
+  color fromAdapters #16A34A
+  color fromShared #0D9488
+  color fromDomain #DC2626
+
   // Dark enough for small white text, which LikeC4's own greys are not.
   color quiet #475569
 
@@ -141,7 +152,7 @@ specification {
   }
 
   // A dependency `architecture.toml` permits and no manifest declares. That
-  // file sets a ceiling; this is the headroom under it.
+  // file sets a ceiling, and this is the room left under it.
   relationship permitted {
     color muted
     line dotted

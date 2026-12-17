@@ -1,6 +1,6 @@
 // The repository, as it is.
 //
-// Crate dependencies are read from the manifests under `crates/`; the headroom
+// Crate dependencies are read from the manifests under `crates/`; the room
 // `architecture.toml` leaves above them is drawn separately, as `permitted`.
 // Everything else here — ports, adapters, the order a render happens in — comes
 // from the source. When the model and the code disagree, the code is right.
@@ -27,7 +27,7 @@ model {
 
   typst = external 'typst, typst-layout, typst-pdf' {
     technology 'Rust crates'
-    summary 'Typesets a document and produces PDF bytes.'
+    summary 'Typesets and writes PDF.'
     description '''
       Typesets a document and produces PDF bytes. Confined to adocpdf-typst in
       production; the layout tests in adocpdf-cli may name typst and
@@ -98,7 +98,7 @@ model {
       }
 
       plan = module 'document_plan' {
-        summary 'Decides which theme applies where, and flattens the document into a LayoutPlan.'
+        summary 'Decides which theme applies where.'
         description '''
           Resolves themes across a document and flattens it into a LayoutPlan.
           A section theme applies to everything nested inside it, unless a
@@ -125,7 +125,7 @@ model {
         description 'Reads and writes files inside the sandbox. Every method takes a SandboxedPath.'
       }
       parserPort = port 'DocumentParser' {
-        summary 'Turns AsciiDoc into the document model, and reports what it skipped.'
+        summary 'Turns AsciiDoc into the document model.'
         description 'Turns AsciiDoc source into the document model, reporting what it skipped.'
       }
       themeRepositoryPort = port 'ThemeRepository' {
@@ -276,7 +276,7 @@ model {
       }
 
       builtInThemes = adapter 'BuiltInThemes' {
-        summary 'Supplies the built-in themes, refusing a font family that is not embedded.'
+        summary 'The built-in themes, and only embedded fonts.'
         description '''
           Supplies the themes compiled into the binary. Behind the engine wall
           because loading a theme rejects a font family the embedded font book
@@ -292,7 +292,7 @@ model {
 
       markup = module 'markup' {
         #injection-boundary
-        summary 'The single point where source text becomes engine markup, through string_literal.'
+        summary 'Where source text becomes engine markup.'
         description '''
           The single point where source text becomes engine markup. Everything
           derived from an AsciiDoc source reaches the output through
@@ -301,7 +301,7 @@ model {
       }
 
       world = module 'world' {
-        summary 'What the engine may read: one document, served from memory.'
+        summary 'The one document the engine may read.'
         description 'The inversion of control Typst supplies for itself. Belongs here and must never leak inward.'
       }
 
@@ -361,7 +361,7 @@ model {
     //
     // `depends` is what a manifest declares in `[dependencies]`: the graph that
     // exists. `test` is declared only for tests. `permitted` is what
-    // `architecture.toml` allows and no manifest has taken up — the headroom
+    // `architecture.toml` allows and no manifest has taken up — the room
     // the rule leaves. Dependencies flow strictly inward in every case.
 
     domain -[depends]-> core
@@ -393,11 +393,11 @@ model {
     // Permitted, undeclared. `adocpdf-shared` needs nothing from core yet, and
     // `adocpdf-wasm` declares nothing at all — which is what a deliberate stub
     // looks like in a manifest.
-    shared -[permitted]-> core 'allowed, unused'
-    wasm -[permitted]-> core 'allowed, unused'
-    wasm -[permitted]-> domain 'allowed, unused'
-    wasm -[permitted]-> shared 'allowed, unused'
-    wasm -[permitted]-> typstLayer 'allowed, unused'
+    shared -[permitted]-> core 'not used yet'
+    wasm -[permitted]-> core 'not used yet'
+    wasm -[permitted]-> domain 'not used yet'
+    wasm -[permitted]-> shared 'not used yet'
+    wasm -[permitted]-> typstLayer 'not used yet'
   }
 
   // ------------------------------------------------ ports and their impls --

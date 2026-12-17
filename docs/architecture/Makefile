@@ -32,7 +32,7 @@ MODEL := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 OUT := $(MODEL)/build
 PAGE := $(OUT)/index.html
 SITE := $(OUT)/site
-SOURCES := $(wildcard $(MODEL)/*.c4)
+SOURCES := $(wildcard $(MODEL)/*.c4 $(MODEL)/likec4.config.json $(MODEL)/.likec4/*.snap)
 
 .DEFAULT_GOAL := help
 

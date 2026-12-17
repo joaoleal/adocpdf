@@ -95,7 +95,7 @@ model {
   }
 
   gateWorkflow = workflow 'ci.yml' {
-    summary 'The quality gate. Runs again on main after a merge.'
+    summary 'Runs again on main after a merge.'
     description '''
       Installs the pinned toolchain and the tools, then runs
       scripts/ci/gate.sh, the same script a contributor runs locally.
@@ -140,10 +140,10 @@ model {
       technology '1 job'
       summary 'commit convention'
     }
-    dependencyHygiene = checks 'Dependency hygiene' {
+    dependencyHygiene = checks 'Dependencies' {
       style { icon bootstrap:box-seam }
       technology '3 jobs'
-      summary 'advisories, licences, unused dependencies'
+      summary 'advisories, licences, unused ones'
     }
     coverage = checks 'Coverage' {
       style { icon bootstrap:speedometer2 }
@@ -216,6 +216,11 @@ views {
     style * {
       size small
       textSize medium
+    }
+    // The gate's cards list their jobs, and need the room.
+    style gateScript.* {
+      padding small
+      textSize small
     }
 
     autoLayout TopBottom 70 20

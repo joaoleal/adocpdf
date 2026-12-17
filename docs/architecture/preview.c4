@@ -67,11 +67,11 @@ model {
     technology 'In the code, idle'
     summary 'Called in process, so one process could serve many renders.'
   }
-  inputsInMemory = ready 'Inputs come from memory' {
+  inputsInMemory = ready 'Inputs in memory' {
     technology 'In the code, idle'
-    summary 'The engine is handed the text, fonts and date. It reads no file and no clock.'
+    summary 'The engine is handed its text, fonts and date.'
   }
-  layoutReuse = ready 'Unchanged layout is reused' {
+  layoutReuse = ready 'Layout is reused' {
     technology 'In the code, idle'
     summary 'Typst remembers it for as long as the process lives.'
     description '''
@@ -145,6 +145,6 @@ views {
       textSize large
     }
 
-    autoLayout TopBottom 90 110
+    autoLayout TopBottom 110 150
   }
 }

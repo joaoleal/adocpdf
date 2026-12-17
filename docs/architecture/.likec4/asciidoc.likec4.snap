@@ -1,0 +1,791 @@
+{
+  _type: 'element',
+  tags: null,
+  links: null,
+  viewOf: 'adocpdf.asciidocLayer',
+  _stage: 'layouted',
+  sourcePath: 'views.c4',
+  description: {
+    md: 'The parser adapter and the two modules it depends on. Upstream hands\ninline content over as a tree, and inline walks it node by node, so\nstructure never travels as characters in a string and nothing a document\ntypes can forge it.',
+  },
+  title: 'Level 3 — Components of adocpdf-asciidoc',
+  id: 'asciidoc',
+  routing: 'ortho',
+  autoLayout: {
+    direction: 'LR',
+    nodeSep: 40,
+    rankSep: 200,
+  },
+  notation: {
+    nodes: [
+      {
+        title: 'Adapter: implements a port',
+        shape: 'component',
+        color: 'engines',
+        kinds: [
+          'adapter',
+        ],
+      },
+      {
+        title: 'Crate',
+        shape: 'rectangle',
+        color: 'engines',
+        kinds: [
+          'layer',
+        ],
+      },
+      {
+        title: 'Crate',
+        shape: 'rectangle',
+        color: 'rules',
+        kinds: [
+          'layer',
+        ],
+      },
+      {
+        title: 'Crate',
+        shape: 'rectangle',
+        color: 'translation',
+        kinds: [
+          'layer',
+        ],
+      },
+      {
+        title: 'Module',
+        shape: 'rectangle',
+        color: 'quiet',
+        kinds: [
+          'module',
+        ],
+      },
+      {
+        title: 'Outside this repository',
+        shape: 'rectangle',
+        color: 'gray',
+        kinds: [
+          'external',
+        ],
+      },
+      {
+        title: 'Port: a trait the domain owns',
+        shape: 'rectangle',
+        color: 'rules',
+        kinds: [
+          'port',
+        ],
+      },
+    ],
+  },
+  hash: 'mcl0xHF4IgxvHWm159wYagxqpvZ4zaiZW6QBzyKXNOs',
+  bounds: {
+    x: 0,
+    y: -8,
+    width: 1508,
+    height: 916,
+  },
+  nodes: [
+    {
+      id: 'adocpdf.asciidocLayer',
+      parent: null,
+      level: 0,
+      children: [
+        'adocpdf.asciidocLayer.asciidocAdapter',
+        'adocpdf.asciidocLayer.inline',
+        'adocpdf.asciidocLayer.substitutions',
+      ],
+      inEdges: [],
+      outEdges: [
+        'l5jzz0',
+        'zhopiz',
+        '1ust9g6',
+        '1ja317k',
+        'u4x31k',
+      ],
+      title: 'adocpdf-asciidoc',
+      modelRef: 'adocpdf.asciidocLayer',
+      shape: 'rectangle',
+      color: 'engines',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Wraps the AsciiDoc parser.',
+      },
+      tags: [
+        'frameworks',
+      ],
+      notation: 'Crate',
+      technology: 'Rust crate',
+      kind: 'layer',
+      depth: 1,
+      x: 8,
+      y: 0,
+      width: 992,
+      height: 600,
+      labelBBox: {
+        x: 6,
+        y: 0,
+        width: 116,
+        height: 15,
+      },
+    },
+    {
+      id: 'adocpdf.asciidocLayer.asciidocAdapter',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [],
+      outEdges: [
+        'h422ct',
+        'ev354w',
+        'l5jzz0',
+        '1ja317k',
+        'u4x31k',
+      ],
+      title: 'AsciidocParser',
+      modelRef: 'adocpdf.asciidocLayer.asciidocAdapter',
+      shape: 'component',
+      color: 'engines',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Maps parsed blocks into the document model, and reports what it could not honour.',
+      },
+      tags: [],
+      notation: 'Adapter: implements a port',
+      kind: 'adapter',
+      x: 50,
+      y: 210,
+      width: 330,
+      height: 180,
+      labelBBox: {
+        x: 35,
+        y: 47,
+        width: 261,
+        height: 83,
+      },
+    },
+    {
+      id: 'adocpdf.asciidocLayer.inline',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [
+        'h422ct',
+      ],
+      outEdges: [
+        'zhopiz',
+      ],
+      title: 'inline',
+      modelRef: 'adocpdf.asciidocLayer.inline',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Walks the parser\'s inline tree and builds the model\'s own. Structure never crosses as characters in a string.',
+      },
+      tags: [],
+      notation: 'Module',
+      kind: 'module',
+      x: 640,
+      y: 370,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 21,
+        y: 47,
+        width: 279,
+        height: 83,
+      },
+    },
+    {
+      id: 'adocpdf.asciidocLayer.substitutions',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [
+        'ev354w',
+      ],
+      outEdges: [
+        '1ust9g6',
+      ],
+      title: 'substitutions',
+      modelRef: 'adocpdf.asciidocLayer.substitutions',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Reads a block\'s subs attribute: does its replacements step see attribute values?',
+      },
+      tags: [],
+      notation: 'Module',
+      kind: 'module',
+      x: 640,
+      y: 50,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 25,
+        y: 56,
+        width: 269,
+        height: 65,
+      },
+    },
+    {
+      id: 'adocpdf.domain',
+      parent: null,
+      level: 0,
+      children: [
+        'adocpdf.domain.parserPort',
+      ],
+      inEdges: [
+        '1ja317k',
+      ],
+      outEdges: [],
+      title: 'adocpdf-domain',
+      modelRef: 'adocpdf.domain',
+      shape: 'rectangle',
+      color: 'rules',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Ports, use cases and the rules of rendering. Names no technology.',
+      },
+      tags: [
+        'use-cases',
+      ],
+      notation: 'Crate',
+      technology: 'Rust crate',
+      kind: 'layer',
+      depth: 1,
+      navigateTo: 'domain',
+      x: 608,
+      y: 640,
+      width: 384,
+      height: 260,
+      labelBBox: {
+        x: 6,
+        y: 0,
+        width: 107,
+        height: 15,
+      },
+    },
+    {
+      id: 'adocpdf.adapters',
+      parent: null,
+      level: 0,
+      children: [
+        'adocpdf.adapters.calendar',
+      ],
+      inEdges: [
+        'u4x31k',
+      ],
+      outEdges: [],
+      title: 'adocpdf-adapters',
+      modelRef: 'adocpdf.adapters',
+      shape: 'rectangle',
+      color: 'translation',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Translates between boundary, domain and host shapes. Names no engine.',
+      },
+      tags: [
+        'interface-adapters',
+      ],
+      notation: 'Crate',
+      technology: 'Rust crate',
+      kind: 'layer',
+      depth: 1,
+      x: 28,
+      y: 640,
+      width: 384,
+      height: 260,
+      labelBBox: {
+        x: 6,
+        y: 0,
+        width: 123,
+        height: 15,
+      },
+    },
+    {
+      id: 'asciidoc',
+      parent: null,
+      level: 0,
+      children: [],
+      inEdges: [
+        'l5jzz0',
+        'zhopiz',
+        '1ust9g6',
+      ],
+      outEdges: [],
+      title: 'asciidoc-parser',
+      modelRef: 'asciidoc',
+      shape: 'rectangle',
+      color: 'gray',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Parses AsciiDoc source. Confined to adocpdf-asciidoc.',
+      },
+      tags: [],
+      notation: 'Outside this repository',
+      technology: 'Rust crate, pinned in Cargo.toml',
+      kind: 'external',
+      x: 1180,
+      y: 210,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 36,
+        y: 46,
+        width: 247,
+        height: 85,
+      },
+    },
+    {
+      id: 'adocpdf.domain.parserPort',
+      parent: 'adocpdf.domain',
+      level: 1,
+      children: [],
+      inEdges: [
+        '1ja317k',
+      ],
+      outEdges: [],
+      title: 'DocumentParser',
+      modelRef: 'adocpdf.domain.parserPort',
+      shape: 'rectangle',
+      color: 'rules',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Turns AsciiDoc into the document model.',
+      },
+      tags: [],
+      notation: 'Port: a trait the domain owns',
+      kind: 'port',
+      x: 640,
+      y: 690,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 21,
+        y: 65,
+        width: 277,
+        height: 47,
+      },
+    },
+    {
+      id: 'adocpdf.adapters.calendar',
+      parent: 'adocpdf.adapters',
+      level: 1,
+      children: [],
+      inEdges: [
+        'u4x31k',
+      ],
+      outEdges: [],
+      title: 'calendar',
+      modelRef: 'adocpdf.adapters.calendar',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Converts between civil dates and Unix time.',
+      },
+      tags: [
+        'determinism',
+      ],
+      notation: 'Module',
+      kind: 'module',
+      x: 60,
+      y: 690,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 31,
+        y: 56,
+        width: 258,
+        height: 65,
+      },
+    },
+  ],
+  edges: [
+    {
+      id: 'h422ct',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.asciidocLayer.inline',
+      label: 'maps inline content with',
+      points: [
+        [
+          380,
+          350,
+        ],
+        [
+          380,
+          350,
+        ],
+        [
+          420,
+          350,
+        ],
+        [
+          420,
+          350,
+        ],
+        [
+          420,
+          350,
+        ],
+        [
+          420,
+          460,
+        ],
+        [
+          420,
+          460,
+        ],
+        [
+          420,
+          460,
+        ],
+        [
+          630,
+          460,
+        ],
+        [
+          630,
+          460,
+        ],
+      ],
+      labelBBox: {
+        x: 440,
+        y: 430,
+        width: 167,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        'coeauw',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: 'ev354w',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.asciidocLayer.substitutions',
+      label: 'asks about a block\'s subs',
+      points: [
+        [
+          380,
+          250,
+        ],
+        [
+          380,
+          250,
+        ],
+        [
+          420,
+          250,
+        ],
+        [
+          420,
+          250,
+        ],
+        [
+          420,
+          250,
+        ],
+        [
+          420,
+          140,
+        ],
+        [
+          420,
+          140,
+        ],
+        [
+          420,
+          140,
+        ],
+        [
+          630,
+          140,
+        ],
+        [
+          630,
+          140,
+        ],
+      ],
+      labelBBox: {
+        x: 440,
+        y: 110,
+        width: 172,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        '16cz6d6',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: 'l5jzz0',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'asciidoc',
+      label: 'parses with',
+      points: [
+        [
+          380,
+          300,
+        ],
+        [
+          380,
+          300,
+        ],
+        [
+          1170,
+          300,
+        ],
+        [
+          1170,
+          300,
+        ],
+      ],
+      labelBBox: {
+        x: 755,
+        y: 270,
+        width: 85,
+        height: 25,
+      },
+      parent: null,
+      relations: [
+        'i6s020',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: 'zhopiz',
+      source: 'adocpdf.asciidocLayer.inline',
+      target: 'asciidoc',
+      label: 'walks the inline tree of',
+      points: [
+        [
+          960,
+          460,
+        ],
+        [
+          960,
+          460,
+        ],
+        [
+          1340,
+          460,
+        ],
+        [
+          1340,
+          460,
+        ],
+        [
+          1340,
+          460,
+        ],
+        [
+          1340,
+          400,
+        ],
+        [
+          1340,
+          400,
+        ],
+      ],
+      labelBBox: {
+        x: 1030,
+        y: 430,
+        width: 154,
+        height: 25,
+      },
+      parent: null,
+      relations: [
+        '1vbsylo',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: '1ust9g6',
+      source: 'adocpdf.asciidocLayer.substitutions',
+      target: 'asciidoc',
+      label: 'reads attribute lists of',
+      points: [
+        [
+          960,
+          140,
+        ],
+        [
+          960,
+          140,
+        ],
+        [
+          1340,
+          140,
+        ],
+        [
+          1340,
+          140,
+        ],
+        [
+          1340,
+          140,
+        ],
+        [
+          1340,
+          200,
+        ],
+        [
+          1340,
+          200,
+        ],
+      ],
+      labelBBox: {
+        x: 1030,
+        y: 110,
+        width: 150,
+        height: 25,
+      },
+      parent: null,
+      relations: [
+        '1wm53r4',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: '1ja317k',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.domain.parserPort',
+      label: 'implements',
+      points: [
+        [
+          330,
+          390,
+        ],
+        [
+          330,
+          390,
+        ],
+        [
+          330,
+          620,
+        ],
+        [
+          330,
+          620,
+        ],
+        [
+          330,
+          620,
+        ],
+        [
+          800,
+          620,
+        ],
+        [
+          800,
+          620,
+        ],
+        [
+          800,
+          620,
+        ],
+        [
+          800,
+          680,
+        ],
+        [
+          800,
+          680,
+        ],
+      ],
+      labelBBox: {
+        x: 336,
+        y: 500,
+        width: 87,
+        height: 25,
+      },
+      parent: null,
+      relations: [
+        '1yn4v82',
+      ],
+      color: 'green',
+      line: 'dashed',
+      head: 'normal',
+      kind: 'implements',
+    },
+    {
+      id: 'u4x31k',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.adapters.calendar',
+      label: 'converts the date with',
+      points: [
+        [
+          236,
+          390,
+        ],
+        [
+          236,
+          390,
+        ],
+        [
+          236,
+          680,
+        ],
+        [
+          236,
+          680,
+        ],
+      ],
+      labelBBox: {
+        x: 78,
+        y: 500,
+        width: 152,
+        height: 25,
+      },
+      parent: null,
+      relations: [
+        'nlyspr',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+  ],
+  _layout: 'manual',
+}

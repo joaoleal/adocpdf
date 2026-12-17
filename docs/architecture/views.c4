@@ -58,12 +58,23 @@ views {
   view layers of adocpdf {
     title 'Level 2 — The nine crates, in layers'
     description '''
-      Outermost at the top, entities at the bottom. Every dependency points down
-      or sideways, never up. Solid is declared in a manifest (sixteen), dashed
-      amber is declared for tests alone (one), dotted is allowed by
-      architecture.toml and used by nothing (five). The two frameworks
-      bands are one ring of Clean Architecture's four, split because nothing
-      may depend on a delivery crate.
+      Every crate and every dependency between them, in layers: outermost at the
+      top, entities at the bottom. A line points at the crate that is depended
+      on, down or sideways and never up.
+
+      **Line style** says what kind of dependency it is:
+
+      - solid: the crate uses it (sixteen)
+      - dashed: only the crate's tests use it (one)
+      - dotted: the rules allow it, but the crate does not use it yet (five)
+
+      **Line colour** says which crate it leaves: cli blue, wasm grey, asciidoc
+      purple, host orange, typst pink, adapters green, shared teal, domain red.
+      This many lines cannot all avoid each other, so a few cross, always at a
+      right angle and always in different colours.
+
+      The two frameworks bands are one ring of Clean Architecture's four, split
+      because nothing may depend on a delivery crate.
     '''
 
     group 'Frameworks · delivery' {
@@ -100,13 +111,24 @@ views {
       include adocpdf.core
     }
 
+    // One colour per source crate, so that a line can be followed past the few
+    // it has to cross. The relationship kind still decides the line style.
+    include adocpdf.cli -> adocpdf.* with { color fromCli }
+    include adocpdf.wasm -> adocpdf.* with { color fromWasm }
+    include adocpdf.asciidocLayer -> adocpdf.* with { color fromAsciidoc }
+    include adocpdf.host -> adocpdf.* with { color fromHost }
+    include adocpdf.typstLayer -> adocpdf.* with { color fromTypst }
+    include adocpdf.adapters -> adocpdf.* with { color fromAdapters }
+    include adocpdf.shared -> adocpdf.* with { color fromShared }
+    include adocpdf.domain -> adocpdf.* with { color fromDomain }
+
     // Dependencies only. What one component does with another is level 3.
     exclude * -> * where kind is not depends and kind is not test and kind is not permitted
 
     // One band is one row. Without these, auto-layout drops a crate below its
-    // neighbour as soon as one of the two depends on the other. Positions are
-    // then pinned in `.likec4/layers.likec4.snap`, which also gives the bands
-    // one width. See README.md for what to do when a dependency changes.
+    // neighbour as soon as one of the two depends on the other. Positions and
+    // connectors are then pinned in `.likec4/`; README.md says how to update
+    // them.
     rank same { adocpdf.cli, adocpdf.wasm }
     rank same { adocpdf.typstLayer, adocpdf.asciidocLayer, adocpdf.host }
     rank same { adocpdf.adapters, adocpdf.shared }
@@ -220,13 +242,20 @@ views {
       call happens outside the sandbox" a claim about one small crate.
     '''
 
-    include *
-    include filesystem
+    // The order decides the placement, and this one leaves no edge crossing.
+    include adocpdf.host, adocpdf.domain, adocpdf.adapters
+    include adocpdf.host.systemClock
     include adocpdf.host.* -> adocpdf.domain.*
+    include adocpdf.host.filesystemResolver
     include adocpdf.host.* -> adocpdf.adapters.*
+    include adocpdf.host.filesystemStore
+    include filesystem
     exclude adocpdf.cli
+    include adocpdf.adapters -> adocpdf.domain with {
+      title 'depends on'
+    }
 
-    autoLayout LeftRight 220 60
+    autoLayout TopBottom 140 80
   }
 
   dynamic view render {
