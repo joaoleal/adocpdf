@@ -76,12 +76,12 @@
       },
     ],
   },
-  hash: '4o4kXw_VPeodORaWEBbItvHpwM7a3Vx_XNSOYNDzWRk',
+  hash: 'La4h4bvHPvjMfVkkzT43fRrk0rZIVj84jEnIKCQhhUc',
   bounds: {
     x: 0,
-    y: -8,
+    y: -248,
     width: 1508,
-    height: 1426,
+    height: 1666,
   },
   nodes: [
     {
@@ -90,6 +90,7 @@
       level: 0,
       children: [
         'adocpdf.asciidocLayer.asciidocAdapter',
+        'adocpdf.asciidocLayer.reading',
         'adocpdf.asciidocLayer.substitutions',
         'adocpdf.asciidocLayer.attributes',
         'adocpdf.asciidocLayer.numbering',
@@ -123,9 +124,9 @@
       kind: 'layer',
       depth: 1,
       x: 8,
-      y: 0,
+      y: -240,
       width: 992,
-      height: 1110,
+      height: 1350,
       labelBBox: {
         x: 6,
         y: 0,
@@ -140,6 +141,7 @@
       children: [],
       inEdges: [],
       outEdges: [
+        '5qcm6u',
         'h422ct',
         'ev354w',
         '1479hhn',
@@ -506,8 +508,91 @@
         height: 65,
       },
     },
+    {
+      id: 'adocpdf.asciidocLayer.reading',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [
+        '5qcm6u',
+      ],
+      outEdges: [],
+      title: 'reading',
+      modelRef: 'adocpdf.asciidocLayer.reading',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Corrects the lines of lists before the parser sees them.',
+      },
+      tags: [],
+      notation: 'Module',
+      kind: 'module',
+      x: 640,
+      y: -190,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 17,
+        y: 56,
+        width: 286,
+        height: 65,
+      },
+    },
   ],
   edges: [
+    {
+      id: '5qcm6u',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.asciidocLayer.reading',
+      label: 'corrects the source with',
+      points: [
+        [
+          210,
+          450,
+        ],
+        [
+          210,
+          450,
+        ],
+        [
+          210,
+          -100,
+        ],
+        [
+          210,
+          -100,
+        ],
+        [
+          210,
+          -100,
+        ],
+        [
+          630,
+          -100,
+        ],
+        [
+          630,
+          -100,
+        ],
+      ],
+      labelBBox: {
+        x: 440,
+        y: -130,
+        width: 164,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        'ldu6d0',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
     {
       id: 'h422ct',
       source: 'adocpdf.asciidocLayer.asciidocAdapter',
@@ -563,7 +648,7 @@
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        '1dd39vz',
+        'w2d3ts',
       ],
       color: 'gray',
       line: 'solid',
@@ -624,7 +709,7 @@
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        '14sp71p',
+        '1qxp86k',
       ],
       color: 'gray',
       line: 'solid',
@@ -661,7 +746,7 @@
       },
       parent: null,
       relations: [
-        '1k1jt76',
+        '1v3dlbn',
       ],
       color: 'gray',
       line: 'solid',
@@ -710,7 +795,7 @@
       },
       parent: null,
       relations: [
-        '1av1np0',
+        '1ookf30',
       ],
       color: 'gray',
       line: 'solid',
@@ -759,7 +844,7 @@
       },
       parent: null,
       relations: [
-        'z0f8up',
+        'skhcmo',
       ],
       color: 'gray',
       line: 'solid',
@@ -919,7 +1004,7 @@
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        'pg9uuf',
+        '1edcw7h',
       ],
       color: 'gray',
       line: 'solid',
@@ -980,7 +1065,7 @@
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        'uaa341',
+        '193jp4w',
       ],
       color: 'gray',
       line: 'solid',
@@ -1017,7 +1102,7 @@
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        '197271n',
+        '12wwn1k',
       ],
       color: 'gray',
       line: 'solid',
@@ -1066,7 +1151,7 @@
       },
       parent: null,
       relations: [
-        '1a0q6ij',
+        '1vb7v3s',
       ],
       color: 'gray',
       line: 'solid',

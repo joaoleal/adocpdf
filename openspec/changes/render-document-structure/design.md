@@ -434,7 +434,11 @@ to link to:
 - every role on a block or section other than the paragraph roles already
   honoured;
 - every option, except those a test shows the parser already applied (for
-  example, whether `%hardbreaks` is applied upstream is **unverified**).
+  example, whether `%hardbreaks` is applied upstream is **unverified**);
+- every block style nothing acts on: `abstract` on a paragraph or an open block,
+  whose look is left to a later change, `partintro`, a name that is not known;
+- an attribute list, a title or an attribute entry in a list item with no block
+  after it to apply to (design D18).
 
 **Every explicit ID is reported, one entry each.** Nothing visible is lost when
 an ID is dropped, but the project's rule is that nothing is dropped without a
@@ -652,16 +656,86 @@ levels further in. Setting the contents without the engine's own outline
 element would gain a little and lose what a screen reader is told, so it is
 left.
 
-### D18 — A list divides where Asciidoctor divides it
+### D18 — The source is corrected before one parse
 
-A title or an attribute list after a blank line begins a new list. The parser
-mostly does this, but after a block attached to an item with `+` it goes on
-with the same list, and the title, `[start=…]` and the style are lost without a
-report. The lines between the two items are in the source the parser hands
-over, so the mapper looks there: where it finds a title or an attribute list
-after a blank line it begins a list. It reads them by giving those lines, in
-front of a list of one item, to the parser again under the attributes that
-hold at that point, so there is no second grammar for them here.
+The parser and Asciidoctor do not agree on every line of a list. Three examples:
+
+- A title or an attribute list after a blank line begins a new list. After a
+  block attached with `+` the parser goes on with the same list, and the title,
+  `[start=…]` and the style are lost.
+- An indented paragraph in an item goes on to a blank line or a `+` line before
+  items are looked for, and what comes after an attribute list in those lines
+  is parsed as blocks of the item. So `* a`, `+`, ` literal`, `[square]`, `* b`
+  puts a square list inside `a`. The parser ends the paragraph too early.
+- A paragraph declared as code (`[source]`, `[listing]`, `[literal]`) goes on to
+  a blank line, a `+` line or the next item of any list around it, and an
+  attribute list or a title on the way is code. The parser takes items into it.
+
+**What is done.** The `reading` module finds where Asciidoctor ends each item,
+and each block in one, by its rules for reading lines. It then writes the lines
+so that the parser ends them in the same places, and the parser reads the whole
+document once. It can:
+
+- add a line: a `+`, a blank line, the fences of a code, literal or verse
+  block, or the delimiters of an example block that holds an item's lists
+  together and that the mapper takes out again;
+- drop a line: a `+`, a blank line, a comment, or something declared about a
+  block that does not come, which is reported;
+- take the same indentation off every line of a paragraph, as Asciidoctor does;
+- mark a line as text that the parser would take for something else, with
+  `{empty}`, `{plus}` or a backslash.
+
+Nothing else can happen to a line, so no text can be lost here. A map from each
+line to the line of the source keeps every report's location right. A property
+test holds both: every word is set once or reported.
+
+**Why one parse.** The first version of this change found the misplaced lines in
+the parsed document and parsed them again, apart. A review showed what that
+costs. A fresh parser knows no author, no document title, no counter and no
+footnote, so `{author}` printed as written, counters went back to 1, and a
+footnote's number was used twice. A block that came back and was not a list was
+dropped without a report. Every reading set all attributes again, so 4000
+attributes with 4000 items never ended. With one parse none of that can happen.
+
+**Conditionals and includes** decide which lines there are. If the source has
+any, the parser settles them first, and the lines it then has are corrected and
+parsed. Such a document is parsed twice, each time as a whole.
+
+**Limits.** Lists that have to be held together can be 8 deep, because each
+needs delimiters of its own length, and the parser ends at 32 blocks inside one
+another. What is deeper is set at the nearest place it can be, with all its
+text, and reported. The module stops looking for structure at 64 levels.
+
+**What it costs.** About 2,200 lines with their comments, which is a large part
+of this crate: a second reading of where the blocks of a list end, beside the
+parser's. It is checked against Asciidoctor by tests of each case and was
+compared with it on 162,000 random documents: 69,582 had the same structure
+before, 159,508 have it now, and none that did lost it. It can go once the
+parser ends blocks where Asciidoctor does.
+
+**Alternatives rejected.**
+
+- *Parse fragments again, with their state carried over.* Counters, footnotes
+  and the parser's own attributes cannot all be set from outside.
+- *Keep the parser's reading and report where it differs.* It is the smallest,
+  but the user asked for the reference's output.
+- *An upstream issue, and the parser's reading until then.* The same.
+
+### D19 — Five differences from Asciidoctor PDF are kept
+
+The rule is to match Asciidoctor PDF. The user compared these five side by side
+and approved keeping ours on 2026-12-17. No other difference is approved by
+this entry.
+
+| Example | Asciidoctor PDF | Ours | Why ours |
+|---|---|---|---|
+| `[appendix]` `=== Inner` inside `[appendix]` `== Outer` | `Appendix B: Outer`, `Appendix A: Inner` | `Appendix A: Outer`, `Appendix B: Inner` | B before A looks like a bug |
+| `* a`, `** b`, `+`, `<<<`, blank line, `.Title`, `** c`, `* d` | `c` in a list at the top, `d` inside it | `c` inside `a`, `d` beside `a` | the reference reverses the levels the author wrote |
+| `= A *B: C* D` with a title page | `A <strong>B` over `C</strong> D` | "A **B**" over "**C** D" | the reference prints raw tags |
+| `toc::[]` inside `====` in a book | the contents without its box, and a page with only an empty box | the contents in its box, and no such page | the reference loses the box and adds a page |
+| `.Notes` before `<1> first` | the list without its title | the title over the list | the reference loses the title |
+
+Each is in the inventory with its source, and pinned by a test.
 
 ### Dependency direction and the guard
 
@@ -718,6 +792,10 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
   pins it so a later "fix" is a visible decision.
 - [`manname`, `manpurpose` and `manvolnum` are reported but not printed] → The
   Name section is tier 5; until then the report says what is missing.
+- [`reading` has a second set of rules for where the blocks of a list end] → A
+  rule it has wrong can misplace a block, but not lose its text, which a
+  property test checks. Text the parser already reads
+  as Asciidoctor does reaches it unchanged.
 - [`Block` and `PlanItem` gain variants and every match must handle them] → The
   compiler finds every site.
 

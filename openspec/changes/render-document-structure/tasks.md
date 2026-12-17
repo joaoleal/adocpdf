@@ -395,6 +395,64 @@ later groups start from a skipped report that already names what they fix.
       **Done:** the saved layout of `asciidoc` is updated; no other view moves.
       No mutation-enforced file changed.
 
+## 12. The user's decisions of 2026-12-17
+
+- [x] 12.1 Set what follows a literal or code paragraph in a list item where
+      Asciidoctor does (design D18). Verified by `attached_paragraphs.rs`, and
+      by rendering with asciidoctor-pdf: nine attached blocks, seven forms of
+      title and attributes, bulleted and numbered lists.
+      **Done:** for `[source]` the reference does not nest the items and
+      prints `[square]` as code, so this does too. Of 126 combinations 112
+      have the same text; the other 14 all hold an admonition and differ in
+      where its label is.
+- [x] 12.2 Report `[abstract]` on a paragraph or an open block (design D9).
+      Verified by a mapper test.
+      **Done.** Its styling is a later change.
+- [x] 12.3 Record the five approved differences in the inventory and design
+      D19, each pinned by a test.
+      **Done:** `section_numbering.rs`, `list_boundaries.rs`,
+      `document_header.rs` and `page_breaks.rs`.
+- [x] 12.4 Run `scripts/ci/gate.sh`.
+      **Done:** no mutation-enforced file changed.
+
+## 13. Third review: lists read in one parse
+
+- [x] 13.1 Correct the source before one parse instead of parsing parts of it
+      again (design D18). Verified by `item_contents.rs`, with every input of
+      the review checked against asciidoctor-pdf 2.3.24.
+      **Done:** replaces the reading of 12.1. It settles lost text, comments
+      taken for terms, built-in attributes, counters, footnotes, `subs` on
+      code, and the limit of 16 readings.
+- [x] 13.2 Keep a description list together after an indented paragraph, and
+      correct the test and the sentences that said otherwise. Verified by
+      `attached_paragraphs.rs`.
+      **Done:** after a code paragraph the reference does divide the list.
+- [x] 13.3 Match the remaining differences found in lists: verse with lines like
+      attributes or items, blank lines in a nested list, a list after an
+      attached paragraph, and a `+` with nothing to attach. Verified by
+      `item_contents.rs`.
+      **Done.**
+- [x] 13.4 Test that every word is set once or reported, and that counters and
+      footnotes go on. Verified by the properties in `kept_words.rs`.
+      **Done:** run with 50,000 cases and more.
+- [x] 13.5 Compare with the reference on random documents before and after.
+      **Done:** 162,000 documents; 69,582 had the same structure before and
+      159,508 have it now, with none that had it losing it.
+- [x] 13.6 Make the time grow with the document and no faster, also for a title
+      after a page break.
+      **Done:** 4000 attributes with 4000 items take 0.33 s, and 16,000 items
+      1.4 s.
+- [x] 13.7 Report every block style that nothing acts on. Verified by
+      `unhonoured_attributes.rs`.
+      **Done.**
+- [x] 13.8 Keep the title of an article's abstract on one line, and count every
+      section before a part (design D2, D15). Verified by `section_titles.rs`
+      and `doctype.rs`.
+      **Done.**
+- [x] 13.9 Draw the new module in the architecture views, and run
+      `scripts/ci/gate.sh`.
+      **Done:** no mutation-enforced file changed.
+
 ## Workflow follow-up
 
 - Hand the upstream issue drafted in 3.6 to the user; posting it is their
