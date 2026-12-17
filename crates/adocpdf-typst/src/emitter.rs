@@ -803,6 +803,7 @@ mod tests {
     use adocpdf_core::document::{Block, Document, HeadingLevel, InlineText, Paragraph, Section};
     use adocpdf_core::geometry::{Margins, PageGeometry};
     use adocpdf_core::length::Length;
+    use adocpdf_core::numbering::SectionNumber;
     use adocpdf_core::theme::{ThemeId, ThemeSet, built_in_default_theme};
     use adocpdf_core::typography::{FontFamily, Typography};
     use adocpdf_domain::document_plan::plan_document;
@@ -922,6 +923,30 @@ mod tests {
             "got:\n{markup}"
         );
         assert!(markup.contains("\"Overview\""), "got:\n{markup}");
+    }
+
+    #[test]
+    fn a_number_and_a_caption_are_emitted_as_literals_before_the_heading() {
+        let section =
+            |heading| Section::new(InlineText::new(heading), HeadingLevel::new(1).unwrap());
+        let document = Document::new()
+            .with_block(Block::Section(
+                section("One").with_number(SectionNumber::new(vec![1, 2]).unwrap()),
+            ))
+            .with_block(Block::Section(
+                section("Two").with_caption(InlineText::new("Annex \"A\":")),
+            ));
+
+        let markup = emit_document(&document);
+
+        assert!(
+            markup.contains(r#""1.2." + " " + "One"))"#),
+            "got:\n{markup}"
+        );
+        assert!(
+            markup.contains(r#""Annex \"A\":" + " " + "Two"))"#),
+            "got:\n{markup}"
+        );
     }
 
     #[test]

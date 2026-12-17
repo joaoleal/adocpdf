@@ -71,11 +71,13 @@ later groups start from a skipped report that already names what they fix.
 
 ## 3. Numbering, appendices and special sections
 
-- [ ] 3.1 Add `SectionNumber` (non-empty positive components, optional
+- [x] 3.1 Add `SectionNumber` (non-empty positive components, optional
       appendix label, validated on construction) and an optional appendix
       caption to `Section` in `adocpdf-core` (design D2, D3). Verified by unit
       tests that an empty or zero-component number cannot be constructed.
-- [ ] 3.2 Compute section numbers in `adocpdf-asciidoc` by Asciidoctor PDF's
+      **Done:** `numbering.rs` in `adocpdf-core`. The number prints itself
+      (`1.2.`) through `Display`, so the planner can compose headings.
+- [x] 3.2 Compute section numbers in `adocpdf-asciidoc` by Asciidoctor PDF's
       rule (design D2): a pure function over the mapped section tree that
       takes the parser's `section_number()` only as the signal that numbering
       is on at that level, leaves special sections and their descendants
@@ -90,23 +92,32 @@ later groups start from a skipped report that already names what they fix.
       chapter; two appendices; an appendix subsection under `:sectnums:`
       (`A.1.`); `:appendix-caption: Annex`; `:appendix-caption!:` giving
       `A.`. Each test's expected numbers are the ones Asciidoctor PDF prints.
-- [ ] 3.3 Plan and emit numbered and captioned headings, the number formatted
+      **Done:** `numbering.rs` in `adocpdf-asciidoc`, told of each section as
+      it is entered and left. Checked against asciidoctor-pdf 2.3.28 on the
+      test sources and on 1000 random documents; the differences left are the
+      three design D2 names. The manual page's Name section turned out to need
+      the same treatment as Synopsis, and `all` is read by position after all.
+- [x] 3.3 Plan and emit numbered and captioned headings, the number formatted
       with a trailing period and passed through `markup::string_literal`.
       Verified by an emitter test, a render-level test that the heading text and
       the PDF outline entry both begin with the number or caption, and an
       injection case with a hostile `appendix-caption`.
-- [ ] 3.4 Honour `[glossary]` as a description-list style; stop reporting the
+      **Done.**
+- [x] 3.4 Honour `[glossary]` as a description-list style; stop reporting the
       preface, abstract, glossary, colophon, dedication and acknowledgments
       section styles; report `[index]` and `[bibliography]` sections by name
       while keeping their written content. Verified by mapper tests per style
       and an updated `list_presentation.rs` case.
-- [ ] 3.5 Mark "Section numbering" `honoured` and "Special sections"
+      **Done:** an unrecognised section style is reported as well. The
+      glossary-list case is in `section_numbering.rs`.
+- [x] 3.5 Mark "Section numbering" `honoured` and "Special sections"
       `partial (tier 5)` with samples, naming bibliography (tier 3) and index
       (tier 5) in the prose. State that numbering follows Asciidoctor PDF
       rather than the parser, and the one known divergence: `sectnums`
       switched between `all` and a plain value part-way is read from its
       final value (design D2). Verified by green `support_inventory.rs`.
-- [ ] 3.6 Draft an upstream issue for `asciidoc-parser` describing the
+      **Done:** the known divergence the task names no longer exists.
+- [x] 3.6 Draft an upstream issue for `asciidoc-parser` describing the
       numbering divergence: with plain `sectnums`, special sections are
       numbered and the sections after them count on from them, where
       Asciidoctor (`parser.rb`, `initialize_section`; `abstract_block.rb`,
@@ -114,6 +125,9 @@ later groups start from a skipped report that already names what they fix.
       a minimal document, the parser's numbers, Asciidoctor's, and the source
       lines. Hand the draft to the user for review; **never post it**.
       Verified by the user having the draft.
+      **Done:** `~/.cache/adocpdf-tier2-sample/upstream-issue.md`, not
+      posted. The language documentation states the same rule, so the draft
+      cites it first.
 
 ## 4. Doctype, parts and chapters
 

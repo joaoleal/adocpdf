@@ -179,9 +179,9 @@ verse block, put a line ending on the page.
 | Preamble | (implicit) | yes | honoured | 1 | `= Title\n\nPreamble text.\n\n== Section\n\nBody.` |
 | Discrete heading | `[discrete]` | yes | honoured | 1 | `[discrete]\n== An aside\n\nBody.` |
 | Auto and custom IDs | `[#id]` | yes | scheduled | 3 | — |
-| Section numbering | `:sectnums:` | yes | scheduled | 2 | — |
+| Section numbering | `:sectnums:` | yes | honoured | 2 | `= Title\n:sectnums:\n\n== One\n\nBody.\n\n=== Inner\n\nBody.\n\n[glossary]\n== Terms\n\n== Two\n\nBody.` |
 | Parts and chapters | `:doctype: book` | yes | scheduled | 2 | — |
-| Special sections | `[appendix]` `[glossary]` | yes | scheduled | 2 | — |
+| Special sections | `[appendix]` `[glossary]` | yes | partial (tier 5) | 2 | `= Title\n\n[appendix]\n== Extra\n\nBody.\n\n[glossary]\n== Terms\n\n[glossary]\napple:: a fruit` |
 | Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n\nBody.` |
 | Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n\nBody.` |
 | Table of contents | `:toc:` | yes | scheduled | 2 | — |
@@ -193,6 +193,27 @@ their emails as text, then the revision as `Version 1.2, 2026-01-02: remark`.
 authors and the revision only on a title page, and leaves emails out unless a
 theme asks for them; here an article shows them too. Authors and revisions
 exist upstream only as strings, so formatting inside one is not kept.
+
+**Section numbering** follows Asciidoctor PDF rather than the parser. A special
+section, meaning one with a style such as `[preface]` or `[glossary]`, takes no
+number and uses none up unless the document says `:sectnums: all`; a manual
+page's name and synopsis sections are treated the same way. The parser numbers
+special sections like any other, so the numbers are counted here. Two
+differences from Asciidoctor are deliberate, both where it prints something no
+author asked for: a numbered section inside an unnumbered one is `1.` and not
+`.1.`, and a subsection of an appendix nested below the first level starts with
+the appendix's letter (`A.1.`, not `1.A.1.`).
+
+**Special sections** are `partial`. An appendix is lettered and captioned
+(`Appendix A: Extra`, or whatever `appendix-caption` says). A preface, abstract,
+glossary, colophon, dedication or acknowledgments section is a section, and a
+`[glossary]` list is a description list. What is missing is the content that is
+generated from elsewhere: a bibliography needs the references of tier 3, and an
+index the index terms of tier 5. Both sections are reported by name, and
+whatever was written inside one is still set. Any other section style is
+reported. Letters come from the parser, `appendix-number` included, until an
+appendix is written at a level where the parser does not see one (`= Title`
+beside a book's parts, or below level 1); from there on they count from A.
 
 ## References
 

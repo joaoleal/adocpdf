@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::header::{Author, Revision};
+use crate::numbering::SectionNumber;
 use crate::presentation::{ListPresentation, ParagraphPresentation};
 use crate::theme::ThemeId;
 
@@ -292,6 +293,8 @@ impl Paragraph {
 pub struct Section {
     heading: InlineText,
     level: HeadingLevel,
+    number: Option<SectionNumber>,
+    caption: Option<InlineText>,
     theme: Option<ThemeId>,
     body: Vec<Block>,
 }
@@ -303,9 +306,26 @@ impl Section {
         Self {
             heading,
             level,
+            number: None,
+            caption: None,
             theme: None,
             body: Vec::new(),
         }
+    }
+
+    /// Gives the section its number.
+    #[must_use]
+    pub fn with_number(mut self, number: SectionNumber) -> Self {
+        self.number = Some(number);
+        self
+    }
+
+    /// Gives the section a caption to set before its heading, as an appendix
+    /// has: "Appendix A:".
+    #[must_use]
+    pub fn with_caption(mut self, caption: InlineText) -> Self {
+        self.caption = Some(caption);
+        self
     }
 
     /// Declares the theme this section and its subtree render under.
@@ -332,6 +352,18 @@ impl Section {
     #[must_use]
     pub fn level(&self) -> HeadingLevel {
         self.level
+    }
+
+    /// The section's number, if it has one.
+    #[must_use]
+    pub const fn number(&self) -> Option<&SectionNumber> {
+        self.number.as_ref()
+    }
+
+    /// The caption set before the heading, if there is one.
+    #[must_use]
+    pub const fn caption(&self) -> Option<&InlineText> {
+        self.caption.as_ref()
     }
 
     /// The theme this section declares, if any.
@@ -965,6 +997,20 @@ mod tests {
     #[test]
     fn a_section_declares_no_theme_unless_told_to() {
         assert!(Section::new(text("Plain"), level(1)).theme().is_none());
+    }
+
+    #[test]
+    fn a_section_carries_a_number_or_a_caption_only_when_given_one() {
+        let plain = Section::new(text("Plain"), level(1));
+        assert_eq!(plain.number(), None);
+        assert_eq!(plain.caption(), None);
+
+        let number = SectionNumber::new(vec![1]).unwrap();
+        let numbered = plain.clone().with_number(number.clone());
+        assert_eq!(numbered.number(), Some(&number));
+
+        let captioned = plain.with_caption(text("Appendix A:"));
+        assert_eq!(captioned.caption(), Some(&text("Appendix A:")));
     }
 
     #[test]

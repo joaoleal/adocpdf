@@ -18,9 +18,10 @@
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentParser, ThemeRepository};
+use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer, ThemeRepository};
 use adocpdf_typst::emitter::emit;
 use adocpdf_typst::fonts::EmbeddedFonts;
+use adocpdf_typst::renderer::TypstRenderer;
 use adocpdf_typst::themes::BuiltInThemes;
 use adocpdf_typst::world::InMemoryWorld;
 use typst::layout::{Frame, FrameItem, Point};
@@ -171,6 +172,34 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
                 height: page.frame.height().to_pt(),
             }
         })
+        .collect()
+}
+
+/// The finished PDF's own outline: each entry's depth, from 1, and its text.
+///
+/// Read back out of the exported bytes, because the outline is not on any page:
+/// it is what a viewer shows beside them.
+///
+/// # Panics
+///
+/// Panics if the document does not render, or if the PDF cannot be read back.
+pub fn bookmarks(source: &str) -> Vec<(usize, String)> {
+    let today = Date::new(2026, 8, 22).expect("a real date");
+    let outcome = AsciidocParser
+        .parse(source, "layout.adoc", today)
+        .expect("the fixture parses");
+    let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
+    let bytes = TypstRenderer::new()
+        .render(&plan, "layout.adoc", today)
+        .expect("the fixture renders");
+
+    pdf_extract::Document::load_mem(&bytes)
+        .expect("the PDF can be read back")
+        .get_toc()
+        .expect("the PDF has an outline")
+        .toc
+        .into_iter()
+        .map(|entry| (entry.level, entry.title))
         .collect()
 }
 

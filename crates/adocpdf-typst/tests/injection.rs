@@ -166,7 +166,9 @@ proptest! {
 // signifiers and titles. Each is a separate path into the markup, so each is
 // asked the same question.
 
+use adocpdf_core::document::{HeadingLevel, Section};
 use adocpdf_core::header::{Author, Revision};
+use adocpdf_core::numbering::SectionNumber;
 
 /// Renders a document and returns its text with the whitespace taken out,
 /// since where a line broke is not what is being asked.
@@ -207,4 +209,22 @@ fn no_part_of_the_header_can_become_an_instruction() {
         );
 
     assert_eq!(times_shown(&document), 7);
+}
+
+fn section(heading: InlineText) -> Section {
+    Section::new(heading, HeadingLevel::new(1).unwrap())
+}
+
+#[test]
+fn neither_a_caption_nor_an_appendix_letter_can_become_an_instruction() {
+    let document = Document::new()
+        .with_block(Block::Section(
+            section(InlineText::new("One")).with_caption(InlineText::new(HOSTILE)),
+        ))
+        .with_block(Block::Section(
+            section(InlineText::new("Two"))
+                .with_number(SectionNumber::in_appendix(HOSTILE, vec![1]).unwrap()),
+        ));
+
+    assert_eq!(times_shown(&document), 2);
 }

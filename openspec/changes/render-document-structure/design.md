@@ -151,9 +151,10 @@ together, and the two ID rows fail the first.
 
 `adocpdf-core` gains `SectionNumber`: a non-empty sequence of positive
 components, with an optional leading label for an appendix's letter. It
-validates on construction. The planner carries it; the emitter formats it
-(`1.2.`, `A.1.`, always with the trailing period Asciidoctor's `sectnum`
-prints) and passes the result through `markup::string_literal`.
+validates on construction. It prints itself (`1.2.`, `A.1.`, always with the
+trailing period Asciidoctor's `sectnum` prints); the planner composes it with
+the heading's text, and the emitter passes the result through
+`markup::string_literal`.
 
 **The numbers are not copied from the parser.** The parser numbers special
 sections and counts on from them (Context), which Asciidoctor PDF does not. So
@@ -165,7 +166,8 @@ sections in document order, applying the rule quoted in Context:
    this level within `sectnumlevels`", which it gets right, toggling included;
    the adapter does not re-derive it.
 2. A candidate is **numbered** unless it is special — a styled section, a
-   section nested in a special section, or `Synopsis` under `manpage` — and is
+   section nested in a special section, or under `manpage` the `Name` section
+   the document opens with or `Synopsis` — and is
    neither an appendix nor numbered by `sectnums` being `all`. A section nested
    in a special section is numbered only if its parent is.
 3. A numbered section takes the next number among its numbered siblings;
@@ -173,6 +175,23 @@ sections in document order, applying the rule quoted in Context:
    An unnumbered section consumes nothing.
 4. An appendix takes the parser's `appendix_letter()` and `caption()` (D3) and
    counts as numbered for rule 2, so its subsections become `A.1.`.
+5. A special section written at level 0 is at level 1, as in Asciidoctor, and
+   the level-1 sections the parser nested in it are its siblings. This is how
+   a book with parts sets an appendix beside them. The parser does not letter
+   such an appendix, so from the first one on the adapter counts the letters
+   itself, from A.
+
+Asciidoctor PDF sets the `Name` section itself, unnumbered, in place of the
+one it takes out of the document (found by rendering one); leaving the written
+one unnumbered gives the same page.
+
+Three outcomes differ from Asciidoctor on purpose. A numbered section inside an
+unnumbered one prints `1.` rather than `.1.`, because `SectionNumber` has no
+empty component to print a stop after. A subsection of an appendix nested below
+level 1 prints `A.1.` rather than `1.A.1.`, because the letter comes first in
+every number the model can hold. A book's `[sect1]` chapter is counted with
+the other chapters, where Asciidoctor counts it apart and gives two chapters
+one number.
 
 The parser's own components are read only for rule 1. If the parser's
 numbering is fixed upstream, rule 3 can go back to copying them; the tests
@@ -185,11 +204,13 @@ ring that already translates the parser's output into the model, so the rule
 lives beside the mapper, as a pure function over the mapped section tree with
 its own unit tests. The model still receives a finished `SectionNumber`.
 
-**`sectnums: all` is read from the final attribute state.** The parser exposes
-no per-position attribute value (Context), so a document that switches
-`sectnums` between `all` and a plain value part-way is numbered as its last
-value says. Switching `sectnums` on and off is unaffected — rule 1 handles it.
-This is a known divergence, recorded in the inventory's prose.
+**`sectnums: all` is read from the attribute entries, by position.** The first
+version of this design read it from the final attribute state. That cannot
+work: the parser fills a bare `:sectnums:` in as `all`, so `attribute_value`
+gives the same answer for both. The entry itself keeps the difference
+(`Attribute::value()` is `Set` for the bare form), and entries in the body are
+blocks the mapper walks past in order, so the value is also right at every
+point of a document that switches it.
 
 **Alternative rejected: the engine's `numbering`.** Typst could number headings
 itself, but then the engine chooses the number — the argument the list
@@ -214,9 +235,7 @@ the number. An appendix is captioned whether or not `sectnums` is set, and
 never carries a chapter signifier (D10).
 
 With `:appendix-caption!:` Asciidoctor sets the caption `A. ` (Context).
-Whether the parser's `caption()` does the same is **unverified**; if it does
-not, the adapter builds `{letter}. ` itself, and a test pins the result either
-way.
+The parser's `caption()` does the same, and a test pins it.
 
 ### D4 — A part is its own block, and the engine's levels shift under it
 
@@ -458,9 +477,6 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
   (whether numbering is on, the depth, appendix letters) and computes only the
   part that differs. The upstream issue is drafted so the duplication can be
   removed; the tests stay.
-- [`sectnums: all` switched part-way is read from its final value] → A rare
-  document; the divergence is named in the inventory's prose, and a parser
-  that exposed attribute values by position would close it.
 - [A table of contents that reads differently from its headings depends on an
   engine capability not yet verified] → A spike precedes the emitter task; the
   fallback is a recorded divergence, never a silent one.

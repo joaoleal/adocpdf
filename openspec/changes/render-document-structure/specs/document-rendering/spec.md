@@ -81,7 +81,8 @@ numbering off part-way SHALL leave the sections after that point unnumbered.
 
 A special section — one styled as a preface, abstract, glossary, colophon,
 dedication, acknowledgments, bibliography, index or another special style, or
-a manual page's Synopsis — SHALL NOT be numbered and SHALL NOT consume a
+the Name section a manual page opens with, or its Synopsis — SHALL NOT be
+numbered and SHALL NOT consume a
 number unless the document sets section numbering to `all`. A section nested
 in a special section SHALL be numbered only if that special section is.
 
@@ -103,6 +104,12 @@ in a special section SHALL be numbered only if that special section is.
 - **WHEN** a document sets section numbering to `all` and has a section styled
   as a glossary between two sections
 - **THEN** the three headings read "1.", "2." and "3."
+
+#### Scenario: A manual page's name and synopsis are unnumbered
+
+- **WHEN** a numbered manual page has Name, Synopsis and Options sections
+- **THEN** the first two carry no number
+- **AND** the third reads "1."
 
 ### Requirement: Appendices are lettered
 
@@ -140,6 +147,12 @@ content.
 - **WHEN** a document unsets the appendix caption
 - **THEN** its first appendix heading begins "A." with no caption word
 
+#### Scenario: An appendix stands beside a book's parts
+
+- **WHEN** a book has a part and then a level-0 section styled as an appendix
+- **THEN** the appendix is set as a chapter is, not as a part
+- **AND** its heading carries the next appendix letter
+
 ### Requirement: Special sections render as sections
 
 A section styled as a preface, abstract, glossary, colophon, dedication or
@@ -148,7 +161,8 @@ style SHALL NOT be reported.
 
 A section whose content is generated from elsewhere in the document — an index
 or a bibliography — SHALL be reported by name, and whatever content the author
-wrote inside it SHALL still render.
+wrote inside it SHALL still render. A section style this renderer does not
+know SHALL be reported in the same way.
 
 #### Scenario: A glossary section renders without a report
 

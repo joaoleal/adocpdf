@@ -25,6 +25,9 @@ use adocpdf_domain::document_plan::plan_document;
 use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer};
 use adocpdf_typst::renderer::TypstRenderer;
 
+/// The last tier with any work behind it.
+const LAST_TIER_DONE: u8 = 2;
+
 /// One row of the inventory.
 #[derive(Debug)]
 struct Row {
@@ -174,10 +177,18 @@ fn every_partial_row_names_a_later_tier() {
             "{:?} is partial and must still show what it does render",
             row.construct
         );
-        assert_eq!(
-            row.tier, "1",
-            "a partial row is one tier 1 started; got tier {:?} for {:?}",
-            row.tier, row.construct
+
+        let started: u8 = row.tier.parse().expect("the tier that started it");
+        let finished: u8 = row
+            .status
+            .trim_start_matches("partial (tier ")
+            .trim_end_matches(')')
+            .parse()
+            .expect("the tier that finishes it");
+        assert!(
+            started <= LAST_TIER_DONE && started < finished,
+            "{:?} says tier {started} started it and tier {finished} finishes it",
+            row.construct
         );
     }
 }

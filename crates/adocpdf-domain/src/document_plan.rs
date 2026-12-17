@@ -7,8 +7,8 @@
 //! inheritance, or precedence.
 
 use adocpdf_core::document::{
-    AdmonitionKind, Block, BreakKind, ContainerKind, Document, HeadingLevel, InlineText, List,
-    ListKind, QuotationKind, Section, Verbatim,
+    AdmonitionKind, Block, BreakKind, ContainerKind, Document, HeadingLevel, InlineNode,
+    InlineText, List, ListKind, QuotationKind, Section, Verbatim,
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{ListPresentation, ParagraphPresentation};
@@ -349,7 +349,7 @@ impl Planner {
         }
 
         self.push(PlanItem::Heading {
-            text: section.heading().clone(),
+            text: numbered_heading(section),
             level: section.level(),
         });
 
@@ -360,11 +360,35 @@ impl Planner {
     }
 }
 
+/// A section's heading with whatever comes before it: a caption, or a number.
+fn numbered_heading(section: &Section) -> InlineText {
+    let before = section.caption().cloned().or_else(|| {
+        section
+            .number()
+            .map(|number| InlineText::new(number.to_string()))
+    });
+
+    spaced(before.iter().chain([section.heading()]))
+}
+
+/// Runs of text set one after another, a space between each two.
+fn spaced<'a>(runs: impl IntoIterator<Item = &'a InlineText>) -> InlineText {
+    let mut nodes = Vec::new();
+    for run in runs {
+        if !nodes.is_empty() {
+            nodes.push(InlineNode::text(" "));
+        }
+        nodes.extend_from_slice(run.nodes());
+    }
+    InlineText::from_nodes(nodes)
+}
+
 #[cfg(test)]
 mod tests {
     use adocpdf_core::document::Paragraph;
     use adocpdf_core::geometry::{Margins, PageGeometry};
     use adocpdf_core::length::Length;
+    use adocpdf_core::numbering::SectionNumber;
     use adocpdf_core::theme::{ThemeId, built_in_default_theme};
     use adocpdf_core::typography::{FontFamily, Typography};
 
@@ -617,6 +641,35 @@ mod tests {
         let plan = plan_document(&Document::new().with_title(text("Report")), &themes()).unwrap();
 
         assert_eq!(plan.items(), [PlanItem::Title(text("Report"))]);
+    }
+
+    /// The text of every section heading in the plan.
+    fn headings(plan: &LayoutPlan) -> Vec<String> {
+        plan.items()
+            .iter()
+            .filter_map(|item| match item {
+                PlanItem::Heading { text, .. } => Some(text.plain_text()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_heading_begins_with_its_number_or_its_caption() {
+        let number = SectionNumber::new(vec![1, 2]).unwrap();
+        let document = Document::new()
+            .with_block(Block::Section(section("Plain")))
+            .with_block(Block::Section(section("Counted").with_number(number)))
+            .with_block(Block::Section(
+                section("Extra").with_caption(text("Appendix A:")),
+            ));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(
+            headings(&plan),
+            ["Plain", "1.2. Counted", "Appendix A: Extra"]
+        );
     }
 
     #[test]

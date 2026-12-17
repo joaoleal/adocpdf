@@ -35,9 +35,10 @@ use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct
 use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
-    ListItemMarker, ListType as SourceListType, QuoteType as SourceQuoteType, SimpleBlockStyle,
+    ListItemMarker, ListType as SourceListType, QuoteType as SourceQuoteType, SectionBlock,
+    SectionNumber as SourceNumber, SectionType, SimpleBlockStyle,
 };
-use asciidoc_parser::document::InterpretedValue;
+use asciidoc_parser::document::{Attribute, InterpretedValue};
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
 use asciidoc_parser::parser::ModificationContext;
 use asciidoc_parser::warnings::WarningType;
@@ -46,6 +47,7 @@ use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime
 use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
+use crate::numbering::{self, Numbered, Numbering, Rules, is_level_style};
 use crate::substitutions::{Defaults, replacements};
 
 /// The attribute an ordered list uses to declare the number it counts from.
@@ -109,6 +111,7 @@ impl DocumentParser for AsciidocParser {
 
         let mut mapper = Mapper {
             skipped: Vec::new(),
+            numbering: Numbering::new(numbering_rules(&parsed)),
         };
 
         if let Some(id) = parsed.header().id() {
@@ -116,6 +119,10 @@ impl DocumentParser for AsciidocParser {
         }
         for role in parsed.header().roles() {
             mapper.skip_at(format!("role {role:?}"), SourceLocation::START);
+        }
+
+        for entry in parsed.header().attributes() {
+            mapper.watch_numbering(entry);
         }
 
         let mut document = mapper.header(&parsed);
@@ -191,6 +198,7 @@ fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainEr
 /// Maps parsed blocks into the document model, collecting what it cannot.
 struct Mapper {
     skipped: Vec<SkippedConstruct>,
+    numbering: Numbering,
 }
 
 impl Mapper {
@@ -252,6 +260,24 @@ impl Mapper {
             revision = revision.with_remark(self.plain(&remark));
         }
         document.with_revision(revision)
+    }
+
+    /// Tells the numbering when an attribute entry changes `sectnums`.
+    ///
+    /// The entry is read rather than the attribute's value, because the parser
+    /// fills a bare `:sectnums:` in as `all`, the one value that has to be
+    /// told apart from it.
+    fn watch_numbering(&mut self, entry: &Attribute<'_>) {
+        // `numbered` is the attribute's old name.
+        if !matches!(entry.name().data(), "sectnums" | "numbered") {
+            return;
+        }
+
+        self.numbering.switch(match entry.value() {
+            InterpretedValue::Unset => Numbered::Nothing,
+            InterpretedValue::Value(value) if value == "all" => Numbered::Everything,
+            InterpretedValue::Value(_) | InterpretedValue::Set => Numbered::Ordinary,
+        });
     }
 
     /// Maps text that exists only as a string upstream.
@@ -332,8 +358,12 @@ impl Mapper {
                 .flat_map(|child| self.blocks(child))
                 .collect(),
 
-            // Already applied by the parser. Nothing is lost by not rendering it.
-            SourceBlock::DocumentAttribute(_) => Vec::new(),
+            // Already applied by the parser, so nothing is lost by not
+            // rendering it. Numbering alone has to know when one goes by.
+            SourceBlock::DocumentAttribute(entry) => {
+                self.watch_numbering(entry);
+                Vec::new()
+            }
 
             other => {
                 self.skip(describe(other), other.span());
@@ -429,27 +459,66 @@ impl Mapper {
     }
 
     /// Maps a section and everything nested inside it.
-    fn section(
-        &mut self,
-        source_section: &asciidoc_parser::blocks::SectionBlock<'_>,
-    ) -> Vec<Block> {
-        let heading = self.inline(
-            source_section.section_title_inlines(),
-            location_of(source_section.span()),
-        );
-        let mut section = Section::new(heading, clamp_level(source_section.level()));
+    ///
+    /// Usually one block. A special section written at level zero, such as an
+    /// appendix beside a book's parts, is really at level one, so the level-one
+    /// sections the parser nested in it are its siblings and follow it.
+    fn section(&mut self, source: &SectionBlock<'_>) -> Vec<Block> {
+        let heading = self.inline(source.section_title_inlines(), location_of(source.span()));
+        self.report_section_style(source);
 
-        if let Some(id) = self.declared_theme(source_section) {
+        let number = source.section_number();
+        let assigned = self.numbering.enter(&numbering::Source {
+            level: source.level(),
+            style: source.declared_style(),
+            title: source.section_title(),
+            numbering_on: number.is_some(),
+            caption: source.caption(),
+            letter: number.and_then(SourceNumber::appendix_letter),
+        });
+        let mut section = Section::new(heading, clamp_level(assigned.level));
+        if let Some(number) = assigned.number {
+            section = section.with_number(number);
+        }
+        if let Some(caption) = assigned.caption {
+            let caption = self.decoded(map_plain_text(&caption), location_of(source.span()));
+            section = section.with_caption(caption);
+        }
+
+        if let Some(id) = self.declared_theme(source) {
             section = section.with_theme(id);
         }
 
-        for child in source_section.child_blocks() {
+        let raised = assigned.level > source.level();
+        let mut children = source.child_blocks().peekable();
+        while let Some(child) = children.next_if(|child| !(raised && is_level_one(child))) {
             for mapped in self.blocks(child) {
                 section = section.with_block(mapped);
             }
         }
+        self.numbering.leave();
 
-        vec![Block::Section(section)]
+        let mut mapped = vec![Block::Section(section)];
+        mapped.extend(children.flat_map(|sibling| self.blocks(sibling)));
+        mapped
+    }
+
+    /// Reports a section style that asks for something the page does not show.
+    ///
+    /// The styles passed over ask for nothing more than a section: the rest is
+    /// numbering, which is settled elsewhere.
+    fn report_section_style(&mut self, source: &SectionBlock<'_>) {
+        let Some(style) = source.declared_style() else {
+            return;
+        };
+
+        match style {
+            "preface" | "abstract" | "glossary" | "colophon" | "dedication" | "acknowledgments"
+            | "appendix" => {}
+            "index" | "bibliography" => self.skip(format!("{style} section"), source.span()),
+            _ if is_level_style(style) => {}
+            _ => self.skip(format!("section style {style:?}"), source.span()),
+        }
     }
 
     /// Maps an admonition, in either of the two forms it can take.
@@ -541,10 +610,7 @@ impl Mapper {
     /// A theme name that is not a well-formed identifier is reported rather than
     /// passed along: an unusable name would otherwise surface later as a
     /// confusing "unknown theme" against a name the author never typed.
-    fn declared_theme(
-        &mut self,
-        section: &asciidoc_parser::blocks::SectionBlock<'_>,
-    ) -> Option<ThemeId> {
+    fn declared_theme(&mut self, section: &SectionBlock<'_>) -> Option<ThemeId> {
         let attribute = section.attrlist()?.named_attribute(THEME_ATTRIBUTE)?;
         let value = attribute.value();
 
@@ -640,7 +706,7 @@ impl Mapper {
             items.push(item);
         }
 
-        let presentation = self.list_presentation(block, list.is_checklist());
+        let presentation = self.list_presentation(block, kind, list.is_checklist());
 
         self.titled(
             block,
@@ -656,6 +722,7 @@ impl Mapper {
     fn list_presentation(
         &mut self,
         block: &SourceBlock<'_>,
+        kind: ListKind,
         is_checklist: bool,
     ) -> ListPresentation {
         let mut presentation = ListPresentation::stacked();
@@ -672,7 +739,9 @@ impl Mapper {
                     presentation = presentation.with_marker(marker);
                 } else if let Some(form) = ListForm::from_style(style) {
                     presentation = presentation.with_form(form);
-                } else {
+                } else if style != GLOSSARY_STYLE || kind != ListKind::Description {
+                    // A glossary is a description list by another name, so
+                    // that style alone asks for nothing further.
                     self.skip(format!("list style {style:?}"), block.span());
                 }
             }
@@ -766,6 +835,23 @@ fn attribute(parsed: &SourceDocument<'_>, name: &str) -> Option<String> {
     }
 }
 
+/// What the document's attributes say about numbering its sections.
+fn numbering_rules(parsed: &SourceDocument<'_>) -> Rules {
+    let doctype = attribute(parsed, "doctype");
+
+    Rules {
+        book: doctype.as_deref() == Some("book"),
+        manual_page: doctype.as_deref() == Some("manpage"),
+        appendix_caption: attribute(parsed, "appendix-caption"),
+    }
+}
+
+/// Whether a block is a section the source wrote at level one.
+fn is_level_one(block: &SourceBlock<'_>) -> bool {
+    matches!(block, SourceBlock::Section(section)
+        if section.level() == 1 && section.section_type() != SectionType::Discrete)
+}
+
 /// What divides a title from its subtitle in this document.
 fn title_separator(parsed: &SourceDocument<'_>) -> String {
     let separator = attribute(parsed, "title-separator").unwrap_or_else(|| ":".to_owned());
@@ -813,6 +899,9 @@ fn split_title(title: &InlineText, separator: &str) -> Option<(InlineText, Inlin
 
 /// The context the parser gives a heading that opens no section.
 const FLOATING_TITLE_CONTEXT: &str = "floating_title";
+
+/// The list style that marks a description list as a glossary.
+const GLOSSARY_STYLE: &str = "glossary";
 
 /// The context the parser gives a comment block.
 const COMMENT_CONTEXT: &str = "comment";

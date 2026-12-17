@@ -18,6 +18,7 @@ pub mod document;
 pub mod geometry;
 pub mod header;
 pub mod length;
+pub mod numbering;
 pub mod presentation;
 pub mod theme;
 pub mod typography;
@@ -30,6 +31,7 @@ pub use document::{
 pub use geometry::{InvalidPageGeometry, Margins, PageGeometry};
 pub use header::{Author, Revision};
 pub use length::{InvalidLength, Length};
+pub use numbering::{InvalidSectionNumber, SectionNumber};
 pub use presentation::{
     Alignment, InvalidListStart, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart,
     ParagraphPresentation,

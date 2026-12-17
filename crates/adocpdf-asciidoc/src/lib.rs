@@ -22,5 +22,6 @@
 )]
 
 pub mod inline;
+mod numbering;
 pub mod parser;
 mod substitutions;
