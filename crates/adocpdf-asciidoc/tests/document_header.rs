@@ -140,6 +140,15 @@ fn a_span_divided_with_the_title_is_set_on_both_sides() {
 }
 
 #[test]
+fn a_title_divided_inside_bold_text_prints_no_tags() {
+    // Asciidoctor PDF prints `A <strong>B` over `C</strong> D`.
+    assert_eq!(
+        titles("= A *B: C* D\n"),
+        ("A B".to_owned(), Some("C D".to_owned()))
+    );
+}
+
+#[test]
 fn an_empty_separator_divides_nothing() {
     for entry in [":title-separator:", ":title-separator: {empty}"] {
         assert_eq!(

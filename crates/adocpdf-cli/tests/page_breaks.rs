@@ -309,3 +309,19 @@ fn the_contents_of_a_book_have_pages_of_their_own_inside_a_block() {
     assert!(pages[2].starts_with("Table of Contents"), "{pages:?}");
     assert!(pages[3].starts_with("Below."), "{pages:?}");
 }
+
+#[test]
+fn the_contents_inside_a_block_is_in_its_box_and_leaves_no_empty_one() {
+    // Asciidoctor PDF draws no box around the contents, and adds a page with
+    // nothing but an empty box.
+    let pages = pages_and_boxes(
+        "= Title\n:doctype: book\n:toc: macro\n\n== One\n\n\
+         ====\nAbove.\n\ntoc::[]\n\nBelow.\n====\n",
+    );
+
+    assert_eq!(pages.len(), 4, "{pages:?}");
+    for (text, has_box) in &pages[1..] {
+        assert!(has_box, "no box around {text:?}");
+        assert!(!text.is_empty(), "{pages:?}");
+    }
+}

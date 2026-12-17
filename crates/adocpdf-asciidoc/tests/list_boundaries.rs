@@ -140,3 +140,32 @@ fn what_such_a_list_asks_for_in_vain_is_reported_where_it_is() {
     assert_eq!(skipped[0].construct, r#"list style "upperroman""#);
     assert_eq!(skipped[0].location.line, 7);
 }
+
+#[test]
+fn a_list_divided_after_a_page_break_keeps_the_levels_it_was_written_with() {
+    // Asciidoctor PDF sets `c` in a list of its own and `d` inside it.
+    let blocks = parse("= T\n\n* a\n** b\n+\n<<<\n\n.Title\n** c\n* d\n");
+    let [Block::List(outer)] = blocks.document.body() else {
+        panic!("expected one list, got {:?}", blocks.document.body());
+    };
+    let [first, second] = outer.items() else {
+        panic!("expected a and d, got {outer:?}");
+    };
+
+    let [_, Block::List(before), Block::Titled { title, block }] = first.body() else {
+        panic!("expected two lists under a, got {first:?}");
+    };
+    assert_eq!(before.items().len(), 1);
+    assert_eq!(title.plain_text(), "Title");
+    assert!(matches!(block.as_ref(), Block::List(after) if after.items().len() == 1));
+    assert!(matches!(second.body(), [Block::Paragraph(d)] if d.text().plain_text() == "d"));
+}
+
+#[test]
+fn a_callout_list_keeps_its_title() {
+    // Asciidoctor PDF prints the list without it.
+    let lists = lists("= T\n\n.Notes\n<1> first\n<2> second\n");
+
+    assert_eq!(lists[0].0.as_ref().unwrap().plain_text(), "Notes");
+    assert_eq!(lists[0].1.items().len(), 2);
+}

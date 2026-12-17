@@ -288,6 +288,16 @@ fn an_appendix_may_sit_deeper_than_the_first_level() {
 }
 
 #[test]
+fn an_appendix_inside_another_is_lettered_after_it() {
+    // Asciidoctor letters the inner one first: `Appendix B: Outer` over
+    // `Appendix A: Inner`.
+    assert_eq!(
+        headings("= T\n\n[appendix]\n== Outer\n\n[appendix]\n=== Inner\n\nText.\n"),
+        ["Appendix A: Outer", "Appendix B: Inner"]
+    );
+}
+
+#[test]
 fn a_styled_section_that_adds_nothing_is_not_reported() {
     for style in [
         "preface",

@@ -55,6 +55,18 @@ document title one thing goes unreported: the parser hands over the title's
 roles and the last of its IDs, so any other ID, and every option, is lost
 before this renderer sees it.
 
+A style that nothing acts on is reported, as `block style "abstract"` is for
+`[abstract]` on a paragraph or an open block, and the block's text is set
+without it. So are `[partintro]` and a name this renderer does not know. Where
+a list or a section cannot have the style, as with `[verse]` over one, the
+report says `list style` or `section style`.
+
+What is declared about a block that does not come is reported too. An attribute
+list, a title or an attribute entry at the end of a list item, with no block
+after it in the item, changes nothing, as in Asciidoctor, and is reported as
+`"[square]", with no block after it`. An attribute entry between the text of a
+term and more of that text has no block after it either.
+
 Skipping is never silent: an unsupported construct is reported by name and
 source location. An unsupported construct used *inline* keeps its text, so a
 sentence never loses a phrase. An unsupported *block* is reported and left out
@@ -186,6 +198,30 @@ ends with a break goes after the break.
 **One list or two.** A block title or an attribute list after a blank line
 begins a new list, with its own title, marker and starting number, also where
 the item before it ends with an attached block or a page break.
+
+**A literal or code paragraph in an item** follows Asciidoctor. An indented
+paragraph goes on to a blank line or a `+`, and what stands after an attribute
+list in those lines belongs to the item. So here `b` and `c` are a list with
+square markers inside `a`:
+
+```asciidoc
+* a
++
+ literal
+[square]
+* b
+* c
+```
+
+A paragraph declared as code, with `[source]`, `[listing]` or `[literal]`, ends
+at the next item instead, and prints an attribute list or a `.Title` before that
+item as code. To give the list after it a look of its own, leave a blank line
+first.
+
+In a description list the next term ends an indented paragraph, also with an
+attribute list or a title before it, and the list goes on. After a paragraph
+declared as code, an attribute list before the next term begins a new list. A
+comment line is never a term: `// std:: vector` in code is code.
 
 ## Sections and document structure
 
@@ -428,6 +464,77 @@ They are reported as skipped, and that will not change.
 
 **Docinfo is never supported.** It injects markup into an HTML document's head
 and body; there is no such thing in a PDF.
+
+## Differences from Asciidoctor PDF that the user approved
+
+This renderer follows Asciidoctor PDF. In these five cases its output was
+compared with ours side by side, and the user approved keeping ours on
+2026-12-17.
+
+1. **An appendix inside an appendix** is lettered in reading order. Asciidoctor
+   PDF prints `Appendix B: Outer` over `Appendix A: Inner`, and B before A looks
+   like a bug. Ours prints `Appendix A: Outer` over `Appendix B: Inner`.
+
+   ```asciidoc
+   [appendix]
+   == Outer
+
+   [appendix]
+   === Inner
+   ```
+
+2. **A nested list divided after a page break** keeps the levels the author
+   wrote. Asciidoctor PDF reverses them: `c` becomes a list at the top and `d`
+   is inside it. Ours keeps `c` inside `a`, in a list with the title, and `d`
+   beside `a`.
+
+   ```asciidoc
+   * a
+   ** b
+   +
+   <<<
+
+   .Title
+   ** c
+   * d
+   ```
+
+3. **A title divided inside bold text** is bold on both sides. Asciidoctor PDF
+   prints raw tags: `A <strong>B` over `C</strong> D`. Ours prints "A **B**"
+   over "**C** D".
+
+   ```asciidoc
+   = A *B: C* D
+   :title-page:
+   ```
+
+4. **A table of contents inside a block of a book** is drawn in the block's box.
+   Asciidoctor PDF leaves the contents without its box and adds a page that
+   holds only an empty box.
+
+   ```asciidoc
+   = Title
+   :doctype: book
+   :toc: macro
+
+   == One
+
+   ====
+   Above.
+
+   toc::[]
+
+   Below.
+   ====
+   ```
+
+5. **A title on a callout list** is printed. Asciidoctor PDF loses it.
+
+   ```asciidoc
+   .Notes
+   <1> first
+   <2> second
+   ```
 
 ## What the sandbox refuses regardless
 
