@@ -141,6 +141,48 @@ numbering off part-way SHALL leave the sections after that point unnumbered.
 - **THEN** the discrete heading carries no number
 - **AND** the second section's number is the one it would have had without it
 
+### Requirement: A section directly under a numbered part takes its numeral
+
+In a book, the number of a section below the chapter level whose parent is a
+numbered part SHALL begin with the part's numeral, in the heading, the table of
+contents and the document outline. Where the part is not numbered, the number
+SHALL begin with the section's own.
+
+#### Scenario: A section with no chapter above it
+
+- **WHEN** a numbered book with part numbering has a level-2 section directly
+  under each of its two parts, the first with a subsection
+- **THEN** their headings read "I.1.", "I.1.1." and "II.1."
+
+#### Scenario: The part is not numbered
+
+- **WHEN** the same book does not ask for part numbering
+- **THEN** the first section's heading reads "1."
+
+### Requirement: A skipped section level is reported
+
+A section more than one level deeper than what holds it SHALL be named in the
+skipped report as out of sequence, with the level expected, the level found and
+the heading's location. The section SHALL render. Asciidoctor decides which
+sections those are. A discrete heading SHALL NOT be reported.
+
+#### Scenario: An article skips to level 2
+
+- **WHEN** an article's title is followed by a level-2 section
+- **THEN** the section renders
+- **AND** the skipped report names "section title out of sequence: expected
+  level 1, got level 2" at the heading's line
+
+#### Scenario: Each section out of sequence is reported
+
+- **WHEN** a part of a book holds two level-2 sections and no chapter
+- **THEN** both are reported
+
+#### Scenario: An appendix beside the parts
+
+- **WHEN** a level-0 appendix holds a level-2 section
+- **THEN** nothing is reported, since the appendix is at level 1
+
 ### Requirement: A heading is numbered by what holds where it stands
 
 Whether parts are numbered, and the words set before a chapter's, a part's and

@@ -31,6 +31,8 @@ recoverable from the page.
   computed in the AsciiDoc adapter, not copied, and the divergence is drafted
   as an upstream issue. The number is part of the heading wherever the
   heading appears, the document outline included.
+- **A skipped section level is reported**, in Asciidoctor's words: "section
+  title out of sequence: expected level 1, got level 2". The section is set.
 - **Appendices** (`[appendix]`) are lettered and captioned (`Appendix A: …`),
   and their subsections numbered from the letter. The other special-section
   styles are recognised: their sections render, and a `[glossary]` list is set
@@ -126,8 +128,6 @@ already owns section headings, the discrete heading and the inventory.
 - **Running headers, and anything in the footer but the page number.**
 - **A theme file format.** The new settings are fields of the theme model, with
   the built-in themes' values. A file exposes them once one is designed.
-- **Section numbers that differ from Asciidoctor's on purpose** (design D2):
-  undecided, and not touched here.
 - **Re-litigating a recorded decision.** None is reopened: Typst stays the
   engine, `asciidoc-parser` stays the front end, and nothing new crosses a
   ring. Computing section numbers in the adapter corrects one output of the

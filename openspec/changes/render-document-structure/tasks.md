@@ -269,13 +269,21 @@ later groups start from a skipped report that already names what they fix.
       Verified by the PDF outline of a document opening with a skipped level
       and of an article with a level-0 heading.
       **Done:** the contents nests the same way.
-- [x] 7.6 Join long sequences in groups (design D16). Verified by rendering
+- [x] 7.6 Join long sequences in groups (design D17). Verified by rendering
       20,000 spans and 5,000 authors.
       **Done:** `markup.rs` is untouched, and shorter sequences are written as
       they were.
 - [x] 7.7 Cover the raised section's siblings, with and without a theme, and
       tighten the inventory's tier rule.
       **Done:** both in place; the raised section needed no fix.
+
+- [ ] 7.8 Put a numbered part's numeral in front of the sections directly
+      under it (design D2). Verified by mapper tests, deeper levels and an
+      unnumbered part included, and by the heading, contents entry and outline
+      on the page.
+- [ ] 7.9 Report a section title out of sequence where Asciidoctor warns
+      (design D16). Verified by mapper tests whose expected reports are
+      Asciidoctor's own output for the same source.
 
 ## 8. Settings
 

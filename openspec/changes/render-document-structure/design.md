@@ -185,13 +185,19 @@ Asciidoctor PDF sets the `Name` section itself, unnumbered, in place of the
 one it takes out of the document (found by rendering one); leaving the written
 one unnumbered gives the same page.
 
-Three outcomes differ from Asciidoctor on purpose. A numbered section inside an
-unnumbered one prints `1.` rather than `.1.`, because `SectionNumber` has no
-empty component to print a stop after. A subsection of an appendix nested below
-level 1 prints `A.1.` rather than `1.A.1.`, because the letter comes first in
-every number the model can hold. A book's `[sect1]` chapter is counted with
-the other chapters, where Asciidoctor counts it apart and gives two chapters
-one number.
+6. A section at level 2 or deeper directly under a numbered part takes the
+   part's numeral in front (`I.1.`, and `I.1.1.` below it), as in Asciidoctor
+   PDF, and is counted afresh in each part.
+
+Three outcomes differ from Asciidoctor, and the user has confirmed each:
+
+- A numbered section inside an unnumbered one, an unnumbered part included,
+  prints `1.` rather than `.1.`, which is a number with its first half missing.
+- A subsection of an appendix nested in a chapter prints `A.1.` rather than
+  `1.A.1.`. Letters run through the whole book, so the shorter number is still
+  the only one of its kind.
+- A book's `[sect1]` chapter is counted with the other chapters, where
+  Asciidoctor counts it apart and prints "Chapter 1" twice.
 
 The parser's own components are read only for rule 1. If the parser's
 numbering is fixed upstream, rule 3 can go back to copying them; the tests
@@ -589,7 +595,24 @@ where `[separator=…]` or `title-separator` names a separator, as in Asciidocto
 PDF. The engine's heading holds the whole title, which is what the outline
 shows, and a show rule scoped to that one heading draws the two lines.
 
-### D16 — Long sequences are grouped, not chained
+### D16 — A skipped level is reported where Asciidoctor warns
+
+Asciidoctor (`parser.rb`, `next_section`) warns where a section is deeper than
+one level below what holds it. At the top of a document one level is expected,
+and in a book level 0 as well. A special section other than an appendix, a
+preface or an abstract expects none under it, so nothing in it is out of
+sequence. A document with no title that opens with a section is not checked at
+its top level.
+
+The parser raises a warning of its own for this, and it was tried first.
+Compared on nineteen documents it disagrees with Asciidoctor on seven: it warns
+only for the first of several sections at the same wrong level, misses a first
+section after untitled text, and warns about a section under an appendix
+written at level 0, which is in sequence. It also names the parent's level as
+the one expected. So the mapper checks as it walks, with the levels sections really
+have, and reports at the heading's own line in Asciidoctor's words.
+
+### D17 — Long sequences are grouped, not chained
 
 Inline nodes are joined with `+`, which the engine parses as a tree as deep as
 the sequence is long. Some 11,000 spans overflowed the stack and took the
@@ -667,9 +690,7 @@ inventory honest (tasks.md).
 
 ## Open Questions
 
-Whether the three section numbers D2 prints differently from Asciidoctor should
-follow it after all is with the user, and nothing here depends on it. The four
-questions this design first raised — special-section
+None. The four questions this design first raised — special-section
 numbering, reporting explicit IDs, the `manpage` and `inline` doctypes, and
 the chapter signifier — are decided in D2, D9, D8 and D10, each by the rule
 that the page matches Asciidoctor PDF.
