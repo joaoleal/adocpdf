@@ -1,0 +1,150 @@
+// What an edit costs today, and what could make the next render cheaper.
+//
+// There is no preview. The three kinds below exist to keep what runs, what the
+// code already allows and what nobody has built from being read as one thing,
+// so every card also says which it is in words.
+
+specification {
+  element today {
+    notation 'Happens on every render today'
+    style {
+      shape rectangle
+      color quiet
+    }
+  }
+
+  element ready {
+    notation 'In the code, but saves nothing yet'
+    style {
+      shape rectangle
+      color green
+    }
+  }
+
+  element open {
+    notation 'Not built: still an open question'
+    style {
+      shape document
+      color ghost
+    }
+  }
+
+  relationship next {
+    color gray
+    line solid
+  }
+
+  // From what exists to what would have to be built first.
+  relationship awaits {
+    color gray
+    line dotted
+  }
+}
+
+model {
+  editSaved = today 'Save an edit' {
+    technology 'Today'
+    summary 'Then run adocpdf again, by hand.'
+  }
+  newProcess = today 'Start from nothing' {
+    technology 'Today'
+    summary 'One process renders once and exits.'
+  }
+  parseAll = today 'Parse and plan it all' {
+    technology 'Today'
+    summary 'A small part of the time.'
+  }
+  layOutAll = today 'Lay out every page' {
+    technology 'Today'
+    summary 'Most of the time.'
+  }
+  exportAll = today 'Write the whole PDF' {
+    technology 'Today'
+    summary 'The same cost, however small the edit.'
+  }
+
+  engineInProcess = ready 'The engine is a library' {
+    technology 'In the code, idle'
+    summary 'Called in process, so one process could serve many renders.'
+  }
+  inputsInMemory = ready 'Inputs come from memory' {
+    technology 'In the code, idle'
+    summary 'The engine is handed the text, fonts and date. It reads no file and no clock.'
+  }
+  layoutReuse = ready 'Unchanged layout is reused' {
+    technology 'In the code, idle'
+    summary 'Typst remembers it for as long as the process lives.'
+    description '''
+      Typst memoises layout through comemo. A one-word edit in a process that
+      has already rendered the document lays out far faster than the first time.
+      An edit that moves every later page saves almost nothing.
+    '''
+  }
+
+  livingProcess = open 'A process that stays alive' {
+    technology 'Not built; still open'
+    summary 'It would also have to limit what the engine remembers.'
+  }
+  visiblePages = open 'Only the visible pages' {
+    technology 'Not built; still open'
+    summary 'Draw what is on screen, and leave the rest.'
+  }
+  svgPreview = open 'SVG preview, PDF on export' {
+    technology 'Not built; still open'
+    summary 'A PDF may not allow a partial update at all.'
+  }
+
+  editSaved -[next]-> newProcess
+  newProcess -[next]-> parseAll
+  parseAll -[next]-> layOutAll
+  layOutAll -[next]-> exportAll
+
+  newProcess -[next]-> engineInProcess 'avoidable, because'
+  layOutAll -[next]-> layoutReuse 'can shrink, because'
+  inputsInMemory -[next]-> layoutReuse 'makes reuse safe'
+
+  engineInProcess -[awaits]-> livingProcess 'waits for'
+  layoutReuse -[awaits]-> livingProcess 'waits for'
+  exportAll -[awaits]-> svgPreview 'might give way to'
+  svgPreview -[awaits]-> visiblePages 'would allow'
+}
+
+views {
+  view preview {
+    title 'Towards a live preview — what an edit costs, and what could change'
+    description '''
+      There is no preview yet: every edit repeats the whole top band. The middle
+      band is already in the code and saves nothing while each render is a new
+      process. Nothing in the bottom band exists.
+    '''
+
+    group 'Today — every edit repeats all of this' {
+      color quiet
+      opacity 15%
+      border solid
+      include editSaved, newProcess, parseAll, layOutAll, exportAll
+    }
+    group 'In the code, but idle' {
+      color green
+      opacity 15%
+      border solid
+      include engineInProcess, inputsInMemory, layoutReuse
+    }
+    group 'Not built' {
+      color gray
+      opacity 15%
+      border dashed
+      include livingProcess, visiblePages, svgPreview
+    }
+
+    rank same { editSaved, newProcess, parseAll, layOutAll, exportAll }
+    rank same { engineInProcess, inputsInMemory, layoutReuse }
+    rank same { livingProcess, visiblePages, svgPreview }
+
+    style * {
+      textSize large
+    }
+
+    autoLayout TopBottom 90 110
+  }
+}

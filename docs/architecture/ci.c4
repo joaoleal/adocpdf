@@ -1,0 +1,223 @@
+// What runs when, and what it can stop.
+//
+// Read from `.github/workflows/`, `scripts/ci/gate.sh` and
+// `.github/dependabot.yml`. Which check is required is the one fact that is not
+// in the tree: it is set in the repository's settings on GitHub.
+//
+// The logos come with LikeC4 and are drawn into the page, so nothing is
+// fetched. README.md records where they come from.
+
+specification {
+  // Light, because the logos are drawn in their own colours. The plain icons
+  // would otherwise turn white in dark mode, on a card that stays light.
+  color paper #E8EDF4
+  color ink #1F2937
+
+  element trigger {
+    notation 'What starts a run'
+    style {
+      shape rectangle
+      color paper
+      iconPosition left
+      iconColor ink
+    }
+  }
+
+  element workflow {
+    notation 'GitHub Actions workflow'
+    style {
+      shape rectangle
+      color paper
+      icon tech:github-actions
+      iconPosition left
+      iconColor ink
+    }
+  }
+
+  element checks {
+    notation 'Jobs in scripts/ci/gate.sh'
+    style {
+      shape rectangle
+      color paper
+      iconPosition left
+      iconColor ink
+    }
+  }
+
+  element outcome {
+    notation 'What comes of it'
+    style {
+      shape rectangle
+      color paper
+      iconPosition left
+      iconColor ink
+    }
+  }
+
+  relationship starts {
+    color gray
+    line solid
+  }
+
+  // The only edge here that can stop a merge.
+  relationship required {
+    color red
+    line solid
+  }
+
+  relationship leaves {
+    color gray
+    line dotted
+  }
+}
+
+model {
+  dependabot = trigger 'Dependabot' {
+    style { icon tech:dependabot }
+    summary 'Weekly updates, for crates and actions.'
+    description 'Opens up to five pull requests for each. They pass through the gate like any other.'
+  }
+  pullRequest = trigger 'Pull request' {
+    style { icon bootstrap:github }
+    summary 'Opened or updated.'
+  }
+  sunday = trigger 'Sundays' {
+    style { icon bootstrap:calendar-week }
+    summary '03:17 UTC, or started by hand.'
+  }
+  wednesday = trigger 'Wednesdays' {
+    style { icon bootstrap:calendar-week }
+    summary '04:23 UTC, or started by hand.'
+  }
+  versionTag = trigger 'Version tag' {
+    style { icon bootstrap:tag }
+    summary 'vX.Y.Z, or started by hand. No tag exists yet.'
+  }
+
+  gateWorkflow = workflow 'ci.yml' {
+    summary 'The quality gate. Runs again on main after a merge.'
+    description '''
+      Installs the pinned toolchain and the tools, then runs
+      scripts/ci/gate.sh, the same script a contributor runs locally.
+    '''
+  }
+  fuzzWorkflow = workflow 'fuzz.yml' {
+    summary 'Looks for input that panics or hangs.'
+    description 'Runs the parse_plan_emit target with cargo-fuzz on a nightly toolchain.'
+  }
+  mutantsWorkflow = workflow 'mutants.yml' {
+    summary 'Would a test notice if the code were wrong?'
+    description '''
+      Two cargo-mutants jobs. One fails the run if a mutant survives in the
+      injection boundary, the inline mapper or the sandbox rule. The other
+      surveys the whole workspace and only reports.
+    '''
+  }
+  releaseWorkflow = workflow 'release.yml' {
+    summary 'Builds the binary and its bill of materials.'
+    description '''
+      Builds with cargo auditable, checks the dependency list embedded in the
+      binary, and writes a CycloneDX SBOM. Both are kept with the run as a
+      workflow artefact.
+    '''
+  }
+
+  gateScript = checks 'scripts/ci/gate.sh — eighteen jobs' {
+    description 'A job whose tool is missing fails. It never skips.'
+
+    correctness = checks 'Correctness' {
+      style { icon tech:rust }
+      technology '7 jobs'
+      summary 'formatting, lints, tests, architecture, WASM build, docs, MSRV'
+    }
+    staticAnalysis = checks 'Static analysis' {
+      style { icon bootstrap:search }
+      technology '6 jobs'
+      summary 'shell, TOML, spelling, feature sets, workflow syntax and security'
+    }
+    history = checks 'History' {
+      style { icon tech:git-icon }
+      technology '1 job'
+      summary 'commit convention'
+    }
+    dependencyHygiene = checks 'Dependency hygiene' {
+      style { icon bootstrap:box-seam }
+      technology '3 jobs'
+      summary 'advisories, licences, unused dependencies'
+    }
+    coverage = checks 'Coverage' {
+      style { icon bootstrap:speedometer2 }
+      technology '1 job'
+      summary 'at least 90% of lines, workspace-wide'
+    }
+  }
+
+  merge = outcome 'Merge to main' {
+    style { icon bootstrap:sign-merge-right }
+    summary 'Waits for the quality gate only.'
+    description 'The quality gate is the one status check the main branch requires.'
+  }
+  reproducers = outcome 'Crash inputs' {
+    style { icon bootstrap:bug }
+    summary 'Kept with the run when it fails.'
+  }
+  mutationReports = outcome 'Mutation reports' {
+    style { icon bootstrap:clipboard-data }
+    summary 'Kept with the run.'
+  }
+  releaseArtefact = outcome 'Binary, SBOM' {
+    style { icon bootstrap:file-earmark-zip }
+    summary 'Not published, not deployed.'
+  }
+
+  dependabot -[starts]-> pullRequest 'opens'
+  pullRequest -[starts]-> gateWorkflow
+  gateWorkflow -[starts]-> gateScript 'runs'
+  gateScript -[required]-> merge 'must pass'
+
+  sunday -[starts]-> fuzzWorkflow
+  wednesday -[starts]-> mutantsWorkflow
+  versionTag -[starts]-> releaseWorkflow
+  fuzzWorkflow -[leaves]-> reproducers 'uploads'
+  mutantsWorkflow -[leaves]-> mutationReports 'uploads'
+  releaseWorkflow -[leaves]-> releaseArtefact 'uploads'
+}
+
+views {
+  view ci {
+    title 'CI — What runs when, and what can stop a merge'
+    description '''
+      Only the quality gate can block a merge (red). The weekly runs tell you
+      something and stop nothing. A version tag builds a binary and keeps it
+      with the run: there is no published release and no deployment.
+    '''
+
+    group 'Blocks a merge' {
+      color red
+      opacity 10%
+      border solid
+      include dependabot, pullRequest, gateWorkflow, gateScript, gateScript.*, merge
+    }
+    group 'Informs only' {
+      color amber
+      opacity 10%
+      border solid
+      include sunday, wednesday, fuzzWorkflow, mutantsWorkflow, reproducers, mutationReports
+    }
+    group 'Builds, and publishes nothing' {
+      color gray
+      opacity 10%
+      border solid
+      include versionTag, releaseWorkflow, releaseArtefact
+    }
+
+    rank same { gateScript.correctness, gateScript.staticAnalysis, gateScript.history, gateScript.dependencyHygiene, gateScript.coverage }
+
+    style * {
+      size small
+      textSize medium
+    }
+
+    autoLayout TopBottom 70 20
+  }
+}

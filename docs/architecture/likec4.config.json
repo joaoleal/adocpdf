@@ -1,0 +1,15 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "adocpdf",
+  "title": "adocpdf",
+  "styles": {
+    "defaults": {
+      "relationship": {
+        "line": "solid"
+      },
+      "view": {
+        "routing": "ortho"
+      }
+    }
+  }
+}

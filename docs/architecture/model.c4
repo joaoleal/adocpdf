@@ -12,6 +12,7 @@ model {
   }
 
   filesystem = external 'Project filesystem' {
+    summary 'The files under the project root, and nothing outside it.'
     description '''
       The files under the project root. Everything read or written is judged by
       where the path resolves, not how it is spelled, so nothing outside the
@@ -26,6 +27,7 @@ model {
 
   typst = external 'typst, typst-layout, typst-pdf' {
     technology 'Rust crates'
+    summary 'Typesets a document and produces PDF bytes.'
     description '''
       Typesets a document and produces PDF bytes. Confined to adocpdf-typst in
       production; the layout tests in adocpdf-cli may name typst and
@@ -40,6 +42,9 @@ model {
 
   wasmHost = external 'WASM/WASI host' {
     #stub
+    style {
+      color ghost
+    }
     description 'A future embedder of the WASM delivery surface. Nothing calls it yet.'
   }
 
@@ -54,6 +59,7 @@ model {
     core = layer 'adocpdf-core' {
       #entities
       technology 'Rust crate, std only'
+      summary 'The document and theme model.'
       description '''
         The document and theme model. Zero dependencies, so its errors carry
         hand-written Display and Error impls rather than using thiserror.
@@ -75,12 +81,14 @@ model {
     domain = layer 'adocpdf-domain' {
       #use-cases
       technology 'Rust crate'
+      summary 'Ports, use cases and the rules of rendering. Names no technology.'
       description '''
         Entities, value objects, ports and use cases. Names neither Typst, nor
         the AsciiDoc parser, nor the filesystem, nor any delivery mechanism.
       '''
 
       renderDocument = usecase 'RenderDocument' {
+        summary 'Confines every path first, writes the output last.'
         description '''
           The order of operations is the point: every path is confined before it
           is touched, the source is parsed before any theme work, and the output
@@ -90,6 +98,7 @@ model {
       }
 
       plan = module 'document_plan' {
+        summary 'Decides which theme applies where, and flattens the document into a LayoutPlan.'
         description '''
           Resolves themes across a document and flattens it into a LayoutPlan.
           A section theme applies to everything nested inside it, unless a
@@ -98,6 +107,7 @@ model {
       }
 
       sandbox = module 'sandbox' {
+        summary 'A SandboxedPath is the proof that confinement was checked.'
         description '''
           ProjectRoot and SandboxedPath. Holding a SandboxedPath is the evidence
           that confinement was checked, so an unchecked path cannot reach an I/O
@@ -107,18 +117,22 @@ model {
 
       clockPort = port 'Clock' {
         #determinism
+        summary 'Supplies the date a render should use.'
         description 'Supplies the date a render should use. A render that reads the wall clock is not reproducible.'
       }
       sourceStorePort = port 'SourceStore' {
+        summary 'Reads and writes files inside the sandbox.'
         description 'Reads and writes files inside the sandbox. Every method takes a SandboxedPath.'
       }
       parserPort = port 'DocumentParser' {
+        summary 'Turns AsciiDoc into the document model, and reports what it skipped.'
         description 'Turns AsciiDoc source into the document model, reporting what it skipped.'
       }
       themeRepositoryPort = port 'ThemeRepository' {
         description 'Supplies the themes a document may use.'
       }
       rendererPort = port 'DocumentRenderer' {
+        summary 'Lays a LayoutPlan out and produces PDF bytes.'
         description '''
           Lays a planned document out and produces PDF bytes. Receives a
           LayoutPlan rather than a document and a theme set, because deciding
@@ -126,6 +140,7 @@ model {
         '''
       }
       resolverPort = port 'PathResolver' {
+        summary 'Resolves a path to the location it really refers to.'
         description 'Resolves a path to the location it really refers to, following links and eliminating . and ..'
       }
 
@@ -144,6 +159,7 @@ model {
     shared = layer 'adocpdf-shared' {
       #interface-adapters
       technology 'Rust crate'
+      summary 'Boundary DTOs only, free of business rules.'
       description '''
         Boundary DTOs only, free of business rules. Plain data that validates
         nothing and decides nothing, which is what lets the WASM surface stay
@@ -160,6 +176,7 @@ model {
     adapters = layer 'adocpdf-adapters' {
       #interface-adapters
       technology 'Rust crate'
+      summary 'Translates between boundary, domain and host shapes. Names no engine.'
       description '''
         Translation, and nothing else. Its external allow-list in
         architecture.toml is empty, so "the adapter ring names no engine" is a
@@ -172,6 +189,7 @@ model {
 
       calendar = module 'calendar' {
         #determinism
+        summary 'Converts between civil dates and Unix time.'
         description '''
           Civil dates to Unix timestamps, and Unix day counts back. Policy,
           not host: it belongs inward of the clock that reads the machine. The
@@ -185,6 +203,7 @@ model {
     host = layer 'adocpdf-host' {
       #frameworks
       technology 'Rust crate'
+      summary 'Wraps the filesystem and the wall clock.'
       description 'The three adapters whose technology is the operating system. The only crate that names std::fs in production.'
 
       systemClock = adapter 'SystemClock, FixedClock' {
@@ -197,6 +216,7 @@ model {
       }
 
       filesystemResolver = adapter 'FilesystemPathResolver' {
+        summary 'Resolves against the real filesystem, even a path that does not exist yet.'
         description 'Resolves against the real filesystem, including paths whose final components do not exist yet.'
       }
     }
@@ -206,9 +226,11 @@ model {
     asciidocLayer = layer 'adocpdf-asciidoc' {
       #frameworks
       technology 'Rust crate'
+      summary 'Wraps the AsciiDoc parser.'
       description 'The only crate permitted to name asciidoc-parser.'
 
       asciidocAdapter = adapter 'AsciidocParser' {
+        summary 'Maps parsed blocks into the document model, and reports what it could not honour.'
         description '''
           Wraps asciidoc-parser, maps its blocks into the document model,
           reports what it could not honour as SkippedConstruct, and contains a
@@ -218,11 +240,22 @@ model {
       }
 
       inline = module 'inline' {
+        summary 'Walks the parser\'s inline tree and builds the model\'s own. Structure never crosses as characters in a string.'
         description '''
           Walks the parser's InlineNode tree and builds the model's own, node
           by node. Structure never crosses as characters in a string. What has
           no tree upstream, such as a quote's attribution, is read as plain
           text.
+        '''
+      }
+
+      substitutions = module 'substitutions' {
+        summary 'Reads a block\'s subs attribute: does its replacements step see attribute values?'
+        description '''
+          The parser applies a block's substitutions without saying which they
+          were. This answers the one question asked afterwards, whether the
+          replacements step saw the values attribute references gave, because
+          it decides what becomes of a character reference in such a value.
         '''
       }
     }
@@ -232,6 +265,7 @@ model {
     typstLayer = layer 'adocpdf-typst' {
       #frameworks
       technology 'Rust crate'
+      summary 'Wraps the Typst engine, behind the injection boundary.'
       description '''
         The only crate that names Typst in production — which puts the
         injection boundary and the engine behind one wall.
@@ -242,6 +276,7 @@ model {
       }
 
       builtInThemes = adapter 'BuiltInThemes' {
+        summary 'Supplies the built-in themes, refusing a font family that is not embedded.'
         description '''
           Supplies the themes compiled into the binary. Behind the engine wall
           because loading a theme rejects a font family the embedded font book
@@ -251,11 +286,13 @@ model {
 
       emitter = module 'emitter' {
         #injection-boundary
+        summary 'Turns a layout plan into engine markup.'
         description 'Turns a layout plan into engine markup. Structural instructions are built only from validated model values.'
       }
 
       markup = module 'markup' {
         #injection-boundary
+        summary 'The single point where source text becomes engine markup, through string_literal.'
         description '''
           The single point where source text becomes engine markup. Everything
           derived from an AsciiDoc source reaches the output through
@@ -264,20 +301,22 @@ model {
       }
 
       world = module 'world' {
+        summary 'What the engine may read: one document, served from memory.'
         description 'The inversion of control Typst supplies for itself. Belongs here and must never leak inward.'
       }
 
       fonts = module 'fonts' {
         #determinism
+        summary 'The embedded fonts. None is read from the host.'
         description 'Fonts embedded in the binary rather than read from the host, so output does not vary by machine.'
       }
 
-      typstRenderer -> emitter 'emits markup for the plan'
-      emitter -> markup 'passes all source text through'
-      typstRenderer -> world 'supplies the engine its world'
-      typstRenderer -> fonts 'embeds the font set'
-      world -> fonts 'serves embedded fonts'
-      builtInThemes -> fonts 'checks every family against the embedded book'
+      typstRenderer -> emitter 'emits markup with'
+      emitter -> markup 'passes text through'
+      typstRenderer -> world 'hands Typst'
+      typstRenderer -> fonts 'embeds'
+      world -> fonts 'serves'
+      builtInThemes -> fonts 'checks families in'
     }
 
     // ------------------------------------------------------------ delivery --
@@ -285,13 +324,16 @@ model {
     cli = layer 'adocpdf-cli' {
       #frameworks
       technology 'Rust binary'
+      summary 'The command line. Wires adapters to ports.'
       description 'A composition root. Parses arguments, wires adapters to ports, maps errors to exit codes. No business logic.'
 
       command = module 'main, cli, exit' {
+        summary 'Arguments, wiring and exit codes.'
         description 'The argument surface, the wiring of adapters into the use case, and the exit-code mapping.'
       }
 
       presenter = module 'presenter' {
+        summary 'Formats the report DTO for a terminal.'
         description '''
           Formats RenderReportDto for a terminal. It reads the boundary shape
           and never the domain result, which is what stops a result reaching
@@ -304,6 +346,10 @@ model {
       #stub
       #frameworks
       technology 'Rust crate, empty'
+      summary 'A stub: the future WASM/WASI surface.'
+      style {
+        color ghost
+      }
       description '''
         The WASM/WASI delivery surface. Deliberately empty: it exists so the
         architecture guard constrains it from the first commit rather than
@@ -342,32 +388,33 @@ model {
 
     // Test-only. The layout tests assert on the document model the parser
     // built, which nothing under `crates/adocpdf-cli/src/` names.
-    cli -[test]-> core
+    cli -[test]-> core 'tests only'
 
     // Permitted, undeclared. `adocpdf-shared` needs nothing from core yet, and
     // `adocpdf-wasm` declares nothing at all — which is what a deliberate stub
     // looks like in a manifest.
-    shared -[permitted]-> core
-    wasm -[permitted]-> core
-    wasm -[permitted]-> domain
-    wasm -[permitted]-> shared
-    wasm -[permitted]-> typstLayer
+    shared -[permitted]-> core 'allowed, unused'
+    wasm -[permitted]-> core 'allowed, unused'
+    wasm -[permitted]-> domain 'allowed, unused'
+    wasm -[permitted]-> shared 'allowed, unused'
+    wasm -[permitted]-> typstLayer 'allowed, unused'
   }
 
   // ------------------------------------------------ ports and their impls --
 
-  adocpdf.host.systemClock -[implements]-> adocpdf.domain.clockPort
-  adocpdf.host.filesystemStore -[implements]-> adocpdf.domain.sourceStorePort
-  adocpdf.host.filesystemResolver -[implements]-> adocpdf.domain.resolverPort
-  adocpdf.asciidocLayer.asciidocAdapter -[implements]-> adocpdf.domain.parserPort
-  adocpdf.typstLayer.builtInThemes -[implements]-> adocpdf.domain.themeRepositoryPort
-  adocpdf.typstLayer.typstRenderer -[implements]-> adocpdf.domain.rendererPort
+  adocpdf.host.systemClock -[implements]-> adocpdf.domain.clockPort 'implements'
+  adocpdf.host.filesystemStore -[implements]-> adocpdf.domain.sourceStorePort 'implements'
+  adocpdf.host.filesystemResolver -[implements]-> adocpdf.domain.resolverPort 'implements'
+  adocpdf.asciidocLayer.asciidocAdapter -[implements]-> adocpdf.domain.parserPort 'implements'
+  adocpdf.typstLayer.builtInThemes -[implements]-> adocpdf.domain.themeRepositoryPort 'implements'
+  adocpdf.typstLayer.typstRenderer -[implements]-> adocpdf.domain.rendererPort 'implements'
 
   adocpdf.adapters.dto -> adocpdf.shared.renderDto 'maps to and from'
   adocpdf.cli.presenter -> adocpdf.shared.renderDto 'formats'
-  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.adapters.calendar 'converts the date to a timestamp'
-  adocpdf.host.systemClock -> adocpdf.adapters.calendar 'converts the day count to a date'
+  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.adapters.calendar 'converts the date with'
+  adocpdf.host.systemClock -> adocpdf.adapters.calendar 'converts days with'
   adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.inline 'maps inline content with'
+  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.substitutions 'asks about a block\'s subs'
 
   // --------------------------------------------------- the outside world --
 
@@ -383,9 +430,10 @@ model {
 
   adocpdf.asciidocLayer.asciidocAdapter -> asciidoc 'parses with'
   adocpdf.asciidocLayer.inline -> asciidoc 'walks the inline tree of'
-  adocpdf.typstLayer.typstRenderer -> typst 'typesets and writes PDF with'
-  adocpdf.typstLayer.world -> typst 'satisfies the engine World trait for'
-  adocpdf.typstLayer.fonts -> typst 'builds the engine font book for'
+  adocpdf.asciidocLayer.substitutions -> asciidoc 'reads attribute lists of'
+  adocpdf.typstLayer.typstRenderer -> typst 'typesets and exports with'
+  adocpdf.typstLayer.world -> typst 'implements World for'
+  adocpdf.typstLayer.fonts -> typst 'builds the font book for'
   adocpdf.host.filesystemStore -> filesystem 'reads and writes'
   adocpdf.host.filesystemResolver -> filesystem 'resolves against'
 

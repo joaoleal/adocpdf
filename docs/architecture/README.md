@@ -1,6 +1,6 @@
 # Architecture model
 
-A [LikeC4](https://likec4.dev) model of this workspace: the nine crates, the ports the domain owns, the adapters that implement them, and the path a render takes.
+A [LikeC4](https://likec4.dev) model of this workspace: the nine crates, the ports the domain owns, the adapters that implement them, the path a render takes, and the checks around it.
 
 ## Viewing it
 
@@ -20,9 +20,13 @@ The renderer runs through `npx` at a version pinned in the `Makefile`, so nothin
 
 | File | What it holds |
 | --- | --- |
-| `spec.c4` | The vocabulary — element kinds, tags, relationship kinds |
+| `spec.c4` | The vocabulary — colours, element kinds, tags, relationship kinds |
 | `model.c4` | The crates, ports, adapters, and the edges between them |
-| `views.c4` | The views |
+| `views.c4` | The views of the code |
+| `ci.c4` | The workflows and the gate, with their view |
+| `preview.c4` | What an edit costs and what could make it cheaper, with its view |
+| `likec4.config.json` | The project's title, right-angled edges everywhere, and solid as the default line |
+| `.likec4/layers.likec4.snap` | Pinned positions for the `layers` view |
 | `Makefile` | Rendering the above |
 
 ## The views
@@ -30,19 +34,30 @@ The renderer runs through `npx` at a version pinned in the `Makefile`, so nothin
 The first three are the C4 levels, in zoom order:
 
 - **`index`** — *level 1, context.* Who uses adocpdf, and what it touches from outside.
-- **`layers`** — *level 2, containers.* The nine crates and how they may depend on each other. A crate is this system's unit of containment.
-- **`domain`**, **`asciidoc`**, **`typst`** and **`host`** — *level 3, components.* The six ports and the use case that drives them; then the inside of each crate that implements them.
+- **`layers`** — *level 2, containers.* The nine crates in stacked bands, outermost at the top, and how they may depend on each other. A crate is this system's unit of containment.
+- **`domain`**, **`ports`**, **`asciidoc`**, **`typst`** and **`host`** — *level 3, components.* The use case and the six ports it drives; the adapter behind each port; then the inside of each crate that holds one.
 
 There is no level 4. `crates/` is the code, and it never goes stale.
 
-Then two that are not levels:
+Then three that are not levels:
 
-- **`rings`** — which of Clean Architecture's four rings each crate sits in. Every crate carries exactly one.
 - **`render`** — one run of `adocpdf`, step by step, as a sequence.
+- **`ci`** — what starts each workflow, what the gate's eighteen jobs cover, and which of it can block a merge.
+- **`preview`** — what an edit costs today, what the code already allows, and what is not built. There is no preview yet.
+
+Each layer has one colour, the same in every view. Ports, adapters and the use case take their layer's colour, and an adapter also has its own shape. Supporting modules are dark grey, things outside the repository light grey, and a stub pale. The question mark in the corner of a view opens its key.
+
+## The layers view
+
+The bands are the rings of Clean Architecture that `architecture.toml` assigns. Its outermost ring, `frameworks`, is drawn as two bands, because nothing may depend on a delivery crate and the three crates under it are depended on.
+
+The order is stated twice. `views.c4` puts each band's crates on one row, and the dependencies then order the rows. `.likec4/layers.likec4.snap` pins the result and gives every band the same width, which automatic layout cannot do.
+
+Titles, descriptions and colours still come from the sources. When a crate or a dependency between crates changes, the pinned positions are out of date and `architecture-validate` fails with a layout drift. Then run `architecture-serve`, open the view, move things in the editor and save. Deleting the file is safe too. The bands stay in order and lose only their equal width.
 
 ## Reading the crate graph
 
-Edges between crates come in three kinds, and the differences are the interesting part:
+Edges between crates in `layers` come in three kinds, and the differences are the interesting part:
 
 - **Solid (`depends`)** — declared in a manifest's `[dependencies]`. There are sixteen.
 - **Dashed amber (`test`)** — declared only in `[dev-dependencies]`. There is one: `adocpdf-cli` on `adocpdf-core`, because the layout tests assert on the document model that nothing under `src/` names.
@@ -62,16 +77,34 @@ Three of the outer ring's five crates hold adapters, and each is named for the o
 | `adocpdf-typst` | `typst`, `typst-layout`, `typst-pdf` |
 | `adocpdf-host` | the operating system — it is the only crate naming `std::fs` in production |
 
-There is one exception, and the model draws it rather than hiding it: `adocpdf-cli` may name `typst` and `typst-layout` in tests, because the layout tests read the frames the engine produced.
+There is one exception, and the `typst` view draws it in amber rather than hiding it: `adocpdf-cli` may name `typst` and `typst-layout` in tests, because the layout tests read the frames the engine produced.
+
+## Towards a live preview
+
+The `preview` view has three bands, and only the first describes something that runs. Its claims about cost were measured on a generated document of 155 pages, with a throwaway program that called the crates directly:
+
+- Layout is most of a render.
+- In a process that has already rendered the document, changing a word lays out in a small fraction of the time. Today's CLI never gets there, because it renders once and exits.
+- Adding a paragraph saves much less. Every render hands the engine a new source, so it recognises little of the old one.
+- Writing the PDF costs the same whatever changed.
+- Typst keeps what it remembers until told to drop it, and nothing here tells it. A process that stays alive would have to.
+
+The questions left open are the ones in the first design, `openspec/changes/archive/2026-08-16-render-first-pdf/design.md`.
+
+## Logos
+
+The logos and icons in `ci` come with LikeC4, from its `@likec4/icons` package (MIT). They are drawn into the page, so nothing is fetched. The Dependabot, GitHub Actions, Git and Rust logos are from its `tech` set, which the package credits to [techicons.dev](https://techicons.dev/) and [Devicon](https://github.com/devicons/devicon) (MIT). The rest, with the GitHub mark, are [Bootstrap Icons](https://icons.getbootstrap.com/) (MIT). The logos remain trademarks of their owners, used here only to name the tools.
 
 ## Keeping it true
 
 Nothing checks this model against the code. `crates/` is the territory; when the two disagree, the code is right.
 
-It needs updating when a crate gains or drops a dependency, when a port or adapter is added, when a module moves between crates, or when the order of steps in `RenderDocument::execute` changes.
+It needs updating when a crate gains or drops a dependency, when a port or adapter is added, when a module moves between crates, or when the order of steps in `RenderDocument::execute` changes. `ci.c4` needs it when a workflow, a schedule or a job in `scripts/ci/gate.sh` changes, and `preview.c4` when any part of a preview is built.
 
 ## Not modelled
 
 - **`xtask` and `fuzz`** — neither is a layer. `xtask` is tooling nothing may depend on, and `fuzz` sits outside the workspace and is never shipped.
-- **Deployment** — nothing is deployed. The CLI is a binary a person runs.
+- **Deployment** — there is none. The CLI is a binary a person runs, and `release.yml` keeps what it builds with the workflow run. `ci` says so rather than drawing a release that does not exist.
+- **The steps inside a workflow** — installing a toolchain, caching, uploading. `ci` stops at what a run checks and what comes of it.
+- **How a preview would be built** — `preview` names what is missing and proposes no design.
 - **`adocpdf-wasm`'s internals** — the crate is empty, and carries the `stub` tag to say so.
