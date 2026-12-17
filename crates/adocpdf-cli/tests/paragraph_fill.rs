@@ -102,3 +102,40 @@ fn a_hard_break_breaks_and_a_source_wrap_does_not() {
         "the source wrap is filled away"
     );
 }
+
+/// How many of a range of paragraphs divide `pair` between two lines.
+///
+/// The word before the pair grows by one letter at a time, so the pair passes
+/// over the end of the line one letter at a time too.
+fn times_divided(pair: &str) -> usize {
+    (40..80)
+        .filter(|&letters| {
+            let before = "a".repeat(letters);
+            let pages = layout::render(&format!("{before} {pair} end.\n"));
+            let lines = pages[0].line_texts();
+            let holds = |word: &str| lines.iter().position(|line| line.contains(word));
+
+            let first = holds("Alpha").expect("the first word is on the page");
+            let second = holds("omega").expect("the second word is on the page");
+            first != second
+        })
+        .count()
+}
+
+#[test]
+fn words_joined_by_a_no_break_space_are_never_divided() {
+    // The same words with an ordinary space are divided somewhere in the
+    // range. Without that, never reaching the margin would pass as well.
+    assert!(times_divided("Alpha omega") > 0);
+
+    for pair in ["Alpha{nbsp}omega", "Alpha&#160;omega", "Alpha&#8239;omega"] {
+        assert_eq!(times_divided(pair), 0, "for {pair:?}");
+    }
+}
+
+#[test]
+fn a_no_break_space_beside_a_source_wrap_is_kept() {
+    let pages = layout::render("Alpha{nbsp}\nomega.\n");
+
+    assert_eq!(pages[0].line_texts(), ["Alpha\u{a0} omega."]);
+}

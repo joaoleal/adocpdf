@@ -41,7 +41,10 @@ use asciidoc_parser::parser::ModificationContext;
 use asciidoc_parser::warnings::WarningType;
 use asciidoc_parser::{HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
-use crate::inline::{DecodedInline, PlainTextRenderer, SoftBreaks, map_inlines, map_plain_text};
+use crate::inline::{
+    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
+};
+use crate::substitutions::{Defaults, replacements};
 
 /// The attribute an ordered list uses to declare the number it counts from.
 ///
@@ -285,7 +288,10 @@ impl Mapper {
         // An indented paragraph is a literal block, not body text: the
         // indentation is the author asking for it to be left alone.
         if simple.style() != SimpleBlockStyle::Paragraph {
-            let content = Self::verbatim_content(simple.content());
+            let content = Self::verbatim_content(
+                simple.content(),
+                replacements(simple.attrlist(), Defaults::Verbatim),
+            );
             let kind = match simple.style() {
                 SimpleBlockStyle::Listing => VerbatimKind::Listing,
                 SimpleBlockStyle::Source => VerbatimKind::Source,
@@ -294,7 +300,12 @@ impl Mapper {
             return self.titled(block, Block::Verbatim(Verbatim::new(kind, content)));
         }
 
-        let text = self.inline(simple.content().inlines(), location_of(simple.span()));
+        let text = self.inline_with(
+            simple.content().inlines(),
+            SoftBreaks::Fill,
+            replacements(simple.attrlist(), Defaults::Normal),
+            location_of(simple.span()),
+        );
         if text.is_empty() {
             return Vec::new();
         }
@@ -371,6 +382,8 @@ impl Mapper {
                 // delimited form carries child blocks instead.
                 let body = if let Some(content) = admonition.content() {
                     vec![Block::Paragraph(Paragraph::new(
+                        // The parser gives an admonition's paragraph the normal
+                        // substitutions whatever its `subs` says.
                         self.inline(content.inlines(), location_of(admonition.span())),
                     ))]
                 } else {
@@ -402,11 +415,13 @@ impl Mapper {
                     // lines is what makes it a verse — so they become explicit
                     // breaks. A quote is prose and is filled like any other
                     // paragraph.
-                    let text = if kind == QuotationKind::Verse {
-                        self.inline_with(inlines, SoftBreaks::Keep, location)
+                    let soft_breaks = if kind == QuotationKind::Verse {
+                        SoftBreaks::Keep
                     } else {
-                        self.inline(inlines, location)
+                        SoftBreaks::Fill
                     };
+                    let replacements = replacements(quote.attrlist(), Defaults::Normal);
+                    let text = self.inline_with(inlines, soft_breaks, replacements, location);
                     vec![Block::Paragraph(Paragraph::new(text))]
                 } else {
                     self.children(quote.child_blocks())
@@ -477,7 +492,10 @@ impl Mapper {
 
         vec![Block::Verbatim(Verbatim::new(
             kind,
-            Self::verbatim_content(raw.content()),
+            Self::verbatim_content(
+                raw.content(),
+                replacements(raw.attrlist(), Defaults::Verbatim),
+            ),
         ))]
     }
 
@@ -486,12 +504,15 @@ impl Mapper {
     /// Verbatim content still passes through the special-character
     /// substitution, so `<` arrives as a character reference node. Mapping it
     /// gives back the character; there is no structure to find, because no
-    /// other substitution ran.
-    fn verbatim_content(content: &asciidoc_parser::content::Content<'_>) -> String {
+    /// other substitution ran unless the block's `subs` asked for it.
+    fn verbatim_content(
+        content: &asciidoc_parser::content::Content<'_>,
+        replacements: Replacements,
+    ) -> String {
         // Mapped, but otherwise untouched: a verbatim block is read for its
         // characters, so every space and newline in it is one the author typed.
         // Paragraphs are filled instead — see `inline`.
-        map_inlines(content.inlines(), SoftBreaks::Preserve)
+        map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements)
             .text
             .plain_text()
     }
@@ -600,16 +621,18 @@ impl Mapper {
         }
     }
 
-    /// Maps a run of inline nodes as prose, recording what was skipped.
+    /// Maps a run of inline nodes as prose under the normal substitutions,
+    /// recording what was skipped.
     ///
     /// The location is the enclosing block's. Each parser node carries a span
     /// of its own, but reporting at the block keeps the report as it was when
     /// no finer location was available; narrowing it is a separate change.
     fn inline(&mut self, nodes: &[InlineNodeTree<'_>], location: SourceLocation) -> InlineText {
-        self.inline_with(nodes, SoftBreaks::Fill, location)
+        self.inline_with(nodes, SoftBreaks::Fill, Replacements::Applied, location)
     }
 
-    /// The same, under a chosen rule for line endings.
+    /// The same, under a chosen rule for line endings and for a block that may
+    /// have chosen its substitutions.
     ///
     /// Only a verse keeps its line endings. Everything else is prose, and prose
     /// is filled.
@@ -617,9 +640,13 @@ impl Mapper {
         &mut self,
         nodes: &[InlineNodeTree<'_>],
         soft_breaks: SoftBreaks,
+        replacements: Replacements,
         location: SourceLocation,
     ) -> InlineText {
-        self.decoded(map_inlines(nodes, soft_breaks), location)
+        self.decoded(
+            map_inlines_under(nodes, soft_breaks, replacements),
+            location,
+        )
     }
 
     fn decoded(&mut self, decoded: DecodedInline, location: SourceLocation) -> InlineText {

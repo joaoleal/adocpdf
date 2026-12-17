@@ -62,7 +62,8 @@ A character reference in the value of an attribute the document defines SHALL
 stay as written where a backslash comes directly before it, and the backslash
 SHALL NOT appear. It SHALL also stay as written in a block whose `subs` does not
 apply the replacements substitution after attribute references. A predefined
-attribute SHALL give its character in both cases.
+attribute SHALL give its character in both cases, except in an indented
+paragraph whose `subs` leaves replacements out.
 
 #### Scenario: A backslash in the value
 
@@ -74,6 +75,12 @@ attribute SHALL give its character in both cases.
 - **WHEN** a listing with `subs=attributes` contains `{co}` and `{cpp}`, and the
   document sets `:co: &#167;`
 - **THEN** the page shows `&#167;` and `C++`
+
+#### Scenario: An indented paragraph without replacements
+
+- **WHEN** a paragraph that is literal because it is indented has
+  `subs=attributes` and contains `{co}` and `{cpp}`
+- **THEN** both references appear as they are in the values
 
 #### Scenario: A block that adds replacements
 

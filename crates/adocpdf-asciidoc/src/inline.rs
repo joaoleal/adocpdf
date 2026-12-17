@@ -26,8 +26,8 @@
 //! a tree for both reads, that limit and the renderer go together.
 
 use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
-use asciidoc_parser::HasSpan;
 use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
+use asciidoc_parser::document::InterpretedValue;
 use asciidoc_parser::inlines::Callout;
 use asciidoc_parser::inlines::{
     CharRef, Footnote, Image, IndexTerm, InlineNode as ParsedNode, RawOrigin, Ref, RefVariant,
@@ -38,6 +38,7 @@ use asciidoc_parser::parser::{
     SpecialCharacter, XrefRenderParams,
 };
 use asciidoc_parser::strings::CowStr;
+use asciidoc_parser::{HasSpan, Parser};
 
 /// What a run of inline content carried.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -67,14 +68,42 @@ pub enum SoftBreaks {
     Preserve,
 }
 
+/// How a block's `subs` leaves the replacements substitution.
+///
+/// It decides what becomes of a character reference in the value of an
+/// attribute the document defined. AsciiDoc escapes such a value when it is
+/// set, and the replacements substitution is what turns the escaped reference
+/// back into one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacements {
+    /// Applied after attribute references, as in any block that does not say
+    /// otherwise.
+    Applied,
+    /// Not applied, or applied too early to see an attribute's value.
+    Omitted,
+}
+
 /// Maps a run of the parser's inline nodes into the model.
+///
+/// For text under the normal substitutions; see [`map_inlines_under`] for a
+/// block that may have chosen its own.
+#[must_use]
+pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> DecodedInline {
+    map_inlines_under(nodes, soft_breaks, Replacements::Applied)
+}
+
+/// Maps the inline nodes of a block that may have chosen its substitutions.
 ///
 /// Every parser node kind is matched by name, with no catch-all arm, so a
 /// node kind added upstream fails to compile here rather than being silently
 /// dropped or wrongly mapped.
 #[must_use]
-pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> DecodedInline {
-    let mut builder = Builder::new(soft_breaks);
+pub fn map_inlines_under(
+    nodes: &[ParsedNode<'_>],
+    soft_breaks: SoftBreaks,
+    replacements: Replacements,
+) -> DecodedInline {
+    let mut builder = Builder::new(soft_breaks, replacements);
     builder.nodes(nodes);
     builder.finish()
 }
@@ -87,7 +116,7 @@ pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> Decoded
 /// character in it is read as structure.
 #[must_use]
 pub fn map_plain_text(text: &str) -> DecodedInline {
-    let mut builder = Builder::new(SoftBreaks::Fill);
+    let mut builder = Builder::new(SoftBreaks::Fill, Replacements::Applied);
     builder.text(&resolve_references(text));
     builder.finish()
 }
@@ -102,11 +131,7 @@ fn resolve_references(text: &str) -> String {
     let mut out = pieces.next().unwrap_or_default().to_owned();
 
     for piece in pieces {
-        let resolved = piece
-            .split_once(';')
-            .and_then(|(name, rest)| Some((referenced_character(name)?, rest)));
-
-        if let Some((character, rest)) = resolved {
+        if let Some((character, rest)) = leading_reference(piece) {
             out.push(character);
             out.push_str(rest);
         } else {
@@ -116,6 +141,39 @@ fn resolve_references(text: &str) -> String {
     }
 
     out
+}
+
+/// The character of the reference whose ampersand comes just before `text`,
+/// and the text after it.
+fn leading_reference(text: &str) -> Option<(char, &str)> {
+    let (name, rest) = text.split_once(';')?;
+    Some((referenced_character(name)?, rest))
+}
+
+/// Whether text that replaced `source` is, or may be, the value of an attribute
+/// the document defined.
+///
+/// `source` is `{name}` for an attribute's value. AsciiDoc predefines values
+/// such as `{nbsp}`, and unlike a document's own they are never escaped. A
+/// parser that has read no document knows which they are.
+///
+/// Where the parser took an indent off the text, `source` is the whole block
+/// instead, and nothing says which attribute the text came from. If there is
+/// one at all, it is taken to be the document's.
+fn may_be_document_defined(source: &str) -> bool {
+    let name = source
+        .strip_prefix('{')
+        .and_then(|rest| rest.strip_suffix('}'));
+
+    name.map_or_else(
+        || source.contains('{'),
+        |name| {
+            !matches!(
+                Parser::default().attribute_value(name),
+                InterpretedValue::Value(value) if value.contains('&')
+            )
+        },
+    )
 }
 
 /// What an open frame started.
@@ -137,6 +195,7 @@ enum Frame {
 /// from.
 struct Builder {
     soft_breaks: SoftBreaks,
+    replacements: Replacements,
     /// A stack of (what opened it, the nodes gathered inside it). The bottom
     /// frame is the content itself and is never popped.
     stack: Vec<(Option<Frame>, Vec<InlineNode>)>,
@@ -145,9 +204,10 @@ struct Builder {
 }
 
 impl Builder {
-    fn new(soft_breaks: SoftBreaks) -> Self {
+    fn new(soft_breaks: SoftBreaks, replacements: Replacements) -> Self {
         Self {
             soft_breaks,
+            replacements,
             stack: vec![(None, Vec::new())],
             pending: String::new(),
             unsupported: Vec::new(),
@@ -155,8 +215,63 @@ impl Builder {
     }
 
     fn nodes(&mut self, nodes: &[ParsedNode<'_>]) {
-        for node in nodes {
-            self.node(node);
+        let mut remaining = nodes;
+        // The text the last node wrote as it stood. A character a reference
+        // named is not in it, so a backslash found here is one to obey.
+        let mut written = "";
+
+        while let [node, after @ ..] = remaining {
+            remaining = after;
+
+            // A reference inside an attribute's value reaches the tree in two
+            // pieces: its ampersand raw, then the rest as text.
+            if let ParsedNode::Raw {
+                value: ampersand,
+                origin: RawOrigin::Substitution,
+                location,
+                ..
+            } = node
+                && ampersand.as_ref() == "&"
+                && let [ParsedNode::Text { value, .. }, after_text @ ..] = after
+                && let Some((character, rest)) = leading_reference(value)
+            {
+                if self.keeps_reference_literal(location.data(), written) {
+                    self.text("&");
+                    self.text(value);
+                } else {
+                    self.pending.push(character);
+                    self.text(rest);
+                }
+                written = rest;
+                remaining = after_text;
+            } else {
+                self.node(node);
+                written = match node {
+                    ParsedNode::Text { value, .. } => value,
+                    _ => "",
+                };
+            }
+        }
+    }
+
+    /// Whether the reference about to be written is to stay as it is, taking
+    /// away the backslash that asked for it if one did.
+    ///
+    /// `source` is what the reference replaced and `before` the text written
+    /// just before it. Only a value the document defined can be kept: it was
+    /// escaped when it was set, so it is a reference only once the
+    /// replacements substitution makes it one, and that substitution is also
+    /// what reads a backslash before it.
+    fn keeps_reference_literal(&mut self, source: &str, before: &str) -> bool {
+        match self.replacements {
+            Replacements::Omitted => may_be_document_defined(source),
+            Replacements::Applied => {
+                let escaped = before.ends_with('\\') && may_be_document_defined(source);
+                if escaped {
+                    self.pending.pop();
+                }
+                escaped
+            }
         }
     }
 
@@ -189,14 +304,14 @@ impl Builder {
             }
             ParsedNode::Ui(ui) => match &ui.kind {
                 UiKind::Keyboard(keys) => {
-                    self.unsupported_text("keyboard shortcut", &join(keys, "+"));
+                    self.unsupported_output("keyboard shortcut", &join(keys, "+"));
                 }
-                UiKind::Button(label) => self.unsupported_text("button", label),
+                UiKind::Button(label) => self.unsupported_output("button", label),
                 UiKind::Menu {
                     menu,
                     submenus,
                     item,
-                } => self.unsupported_text(
+                } => self.unsupported_output(
                     "menu selection",
                     &menu_path(menu, submenus, item.as_deref()),
                 ),
@@ -309,7 +424,7 @@ impl Builder {
         // The text a reader sees; where it pointed is tier 3. A reference with
         // no text of its own shows its target, as written.
         if reference.children.is_empty() {
-            self.unsupported_text(construct, &reference.target);
+            self.unsupported_output(construct, &reference.target);
         } else {
             self.unsupported_nodes(construct, &reference.children);
         }
@@ -324,7 +439,7 @@ impl Builder {
         // The target is never resolved, let alone read: reading a file the
         // document names is the `project-sandbox` requirement's business.
         let text = image.alt.as_deref().unwrap_or(&image.target);
-        self.unsupported_text(construct, text);
+        self.unsupported_output(construct, text);
     }
 
     fn footnote(&mut self, footnote: &Footnote<'_>) {
@@ -336,6 +451,17 @@ impl Builder {
             (None, None) => String::new(),
         };
         self.unsupported_text("footnote", &text);
+    }
+
+    /// An unsupported construct whose text the parser gives as it would write
+    /// it out: a typed ampersand escaped, and a reference as it was typed.
+    fn unsupported_output(&mut self, construct: &str, text: &str) {
+        match self.replacements {
+            Replacements::Applied => self.unsupported_text(construct, &resolve_references(text)),
+            // As for an attribute's value, a reference may be the document's
+            // own and literal here, and nothing in a string says whether it is.
+            Replacements::Omitted => self.unsupported_text(construct, text),
+        }
     }
 
     fn unsupported_text(&mut self, construct: &str, text: &str) {
@@ -394,7 +520,7 @@ impl Builder {
         // split into lines, so a verse cannot end on an empty one. Only text
         // still pending is trimmed — a span or a break ends the content as much
         // as a character does.
-        let content_length = self.pending.trim_end().len();
+        let content_length = self.pending.trim_end_matches(is_fillable).len();
         self.pending.truncate(content_length);
         self.flush();
         // Every `open` is paired with a `close`, so nothing is left to close
@@ -700,7 +826,7 @@ fn fill(text: &str) -> String {
     let mut run = String::new();
 
     for character in text.chars() {
-        if character.is_whitespace() {
+        if is_fillable(character) {
             run.push(character);
             continue;
         }
@@ -711,6 +837,14 @@ fn fill(text: &str) -> String {
     out.push_str(&collapsed(&run));
 
     out
+}
+
+/// Whether a character is space the layout may replace by a line ending.
+///
+/// The no-break spaces are the exception: an author uses one to say that the
+/// line must not end there.
+fn is_fillable(character: char) -> bool {
+    character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
 
 /// One run of whitespace, as it should be written back.
@@ -2002,6 +2136,246 @@ mod tests {
         assert!(decoded.unsupported.is_empty());
     }
 
+    /// The text of a paragraph in a document whose header is `entries`.
+    fn with_entries(entries: &str, paragraph: &str) -> DecodedInline {
+        mapped(&format!("{entries}\n\n{paragraph}"))
+    }
+
+    #[test]
+    fn a_predefined_attribute_gives_the_character_it_stands_for() {
+        for (name, seen) in [
+            ("blank", ""),
+            ("empty", ""),
+            ("sp", " "),
+            ("nbsp", "\u{a0}"),
+            ("zwsp", "\u{200b}"),
+            ("wj", "\u{2060}"),
+            ("apos", "'"),
+            ("quot", "\""),
+            ("lsquo", "\u{2018}"),
+            ("rsquo", "\u{2019}"),
+            ("ldquo", "\u{201c}"),
+            ("rdquo", "\u{201d}"),
+            ("deg", "\u{b0}"),
+            ("plus", "+"),
+            ("brvbar", "\u{a6}"),
+            ("vbar", "|"),
+            ("amp", "&"),
+            ("lt", "<"),
+            ("gt", ">"),
+            ("startsb", "["),
+            ("endsb", "]"),
+            ("caret", "^"),
+            ("asterisk", "*"),
+            ("tilde", "~"),
+            ("backslash", "\\"),
+            ("backtick", "`"),
+            ("two-colons", "::"),
+            ("two-semicolons", ";;"),
+            ("cpp", "C++"),
+            ("cxx", "C++"),
+            ("pp", "++"),
+        ] {
+            let mapped = mapped(&format!("A{{{name}}}B"));
+
+            assert_eq!(
+                mapped.text.plain_text(),
+                format!("A{seen}B"),
+                "for {{{name}}}"
+            );
+            assert!(mapped.unsupported.is_empty(), "for {{{name}}}");
+        }
+    }
+
+    #[test]
+    fn a_reference_in_an_attribute_value_is_resolved_as_a_typed_one_is() {
+        for (value, seen) in [
+            ("&#167;", "\u{a7}"),
+            ("&#xA7;", "\u{a7}"),
+            ("A &amp; B", "A & B"),
+            ("A & B", "A & B"),
+            ("&#167;&#167; x &#167;", "\u{a7}\u{a7} x \u{a7}"),
+            // Once only.
+            ("&amp;#167;", "&#167;"),
+            ("&#38;lt;", "&lt;"),
+            // A backslash a reference named is a character, not an escape.
+            ("&#92;&#167;", "\\\u{a7}"),
+            // These name nothing this adapter resolves.
+            ("&hellip;", "&hellip;"),
+            ("&#xD800;", "&#xD800;"),
+        ] {
+            let entry = format!(":x: {value}");
+
+            assert_eq!(
+                with_entries(&entry, "A {x} B").text.plain_text(),
+                format!("A {seen} B"),
+                "for {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ampersand_from_an_attribute_begins_a_reference_the_author_finishes() {
+        assert_eq!(mapped("A {amp}#167; B").text.plain_text(), "A \u{a7} B");
+        assert_eq!(mapped("A {amp} #167; B").text.plain_text(), "A & #167; B");
+        // Across the end of a span the two are not one reference.
+        assert_eq!(mapped("A *{amp}*#167; B").text.plain_text(), "A &#167; B");
+    }
+
+    #[test]
+    fn a_backslash_in_an_attribute_value_keeps_its_reference_literal() {
+        let entries = ":esc: \\&#167;\n:co: &#167;";
+
+        assert_eq!(
+            with_entries(entries, "A {esc} B").text.plain_text(),
+            "A &#167; B"
+        );
+        assert_eq!(
+            with_entries(entries, "A {backslash}{co} B")
+                .text
+                .plain_text(),
+            "A &#167; B"
+        );
+        // A predefined value cannot be escaped, so the backslash is text.
+        assert_eq!(
+            with_entries(entries, "A {backslash}{deg} B")
+                .text
+                .plain_text(),
+            "A \\\u{b0} B"
+        );
+    }
+
+    #[test]
+    fn a_reference_from_an_attribute_is_resolved_inside_formatting() {
+        let mapped = with_entries(":co: &#167;", "*a{co}b* `{cpp}` \"`{co}`\"");
+
+        assert_eq!(
+            mapped.text.nodes(),
+            [
+                InlineNode::styled(InlineStyle::Strong, vec![InlineNode::text("a\u{a7}b")]),
+                InlineNode::text(" "),
+                InlineNode::styled(InlineStyle::Monospace, vec![InlineNode::text("C++")]),
+                InlineNode::text(" \u{201c}\u{a7}\u{201d}"),
+            ]
+        );
+        assert_eq!(
+            with_entries(":co: &#167;", "https://e.com[the {co}]")
+                .text
+                .plain_text(),
+            "the \u{a7}"
+        );
+    }
+
+    #[test]
+    fn a_character_from_an_attribute_value_is_text_and_nothing_else() {
+        let mapped = with_entries(":x: &#42;b&#42; &#60;i&#62;", "{x}");
+
+        assert_eq!(mapped.text.nodes(), [InlineNode::text("*b* <i>")]);
+        assert!(mapped.unsupported.is_empty());
+    }
+
+    #[test]
+    fn the_text_a_construct_carries_has_its_references_resolved() {
+        for (source, seen) in [
+            ("image:x.png[A & B]", "A & B"),
+            ("image:x.png[A &#167; {nbsp}C]", "A \u{a7} \u{a0}C"),
+            (r"image:x.png[A \&#167;]", "A &#167;"),
+            ("icon:x[alt=A & B]", "A & B"),
+            ("btn:[A & B &#167;]", "A & B \u{a7}"),
+            ("kbd:[&#167;+A]", "\u{a7}+A"),
+            ("menu:A &#167;[B & C]", "A \u{a7} \u{25b8} B & C"),
+            ("<<a&#167;>>", "a\u{a7}"),
+            ("https://e.com?a=1&b={nbsp}2", "https://e.com?a=1&b=\u{a0}2"),
+        ] {
+            let mapped = with_entries(":experimental:\n:icons: font", source);
+
+            assert_eq!(mapped.text.plain_text(), seen, "for {source:?}");
+            assert_eq!(mapped.unsupported.len(), 1, "for {source:?}");
+        }
+    }
+
+    #[test]
+    fn the_text_a_construct_carries_is_left_alone_without_replacements() {
+        let document = parser().parse("[subs=\"attributes,macros\"]\nimage:x.png[&#167;]");
+        let Some(Block::Simple(simple)) = document.child_blocks().next() else {
+            panic!("expected a paragraph");
+        };
+        let nodes = simple.content().inlines();
+
+        for (replacements, seen) in [
+            (Replacements::Omitted, "&#167;"),
+            (Replacements::Applied, "\u{a7}"),
+        ] {
+            assert_eq!(
+                map_inlines_under(nodes, SoftBreaks::Fill, replacements)
+                    .text
+                    .plain_text(),
+                seen
+            );
+        }
+    }
+
+    #[test]
+    fn a_passthrough_with_substitutions_and_notation_keep_their_references() {
+        for (source, seen) in [
+            ("pass:q[A &#167;]", "A &#167;"),
+            ("stem:[a & b &#167;]", "a & b &#167;"),
+        ] {
+            assert_eq!(mapped(source).text.plain_text(), seen, "for {source:?}");
+        }
+    }
+
+    #[test]
+    fn a_no_break_space_is_not_filled_away() {
+        for space in ['\u{a0}', '\u{2007}', '\u{202f}'] {
+            let reference = format!("&#{};", u32::from(space));
+
+            // Beside a line the source wrapped, and where the text ends.
+            assert_eq!(
+                mapped(&format!("a{reference}\nb")).text.plain_text(),
+                format!("a{space} b")
+            );
+            assert_eq!(
+                mapped(&format!("a\n{reference}b")).text.plain_text(),
+                format!("a {space}b")
+            );
+            assert_eq!(
+                mapped(&format!("a{reference}")).text.plain_text(),
+                format!("a{space}")
+            );
+            assert_eq!(
+                mapped_with(&format!("a\nb{reference}"), SoftBreaks::Keep)
+                    .text
+                    .nodes(),
+                [
+                    InlineNode::text("a"),
+                    InlineNode::LineBreak,
+                    InlineNode::text(format!("b{space}"))
+                ]
+            );
+        }
+        assert_eq!(mapped("{nbsp}").text.plain_text(), "\u{a0}");
+        // Any other space still goes with the line ending.
+        assert_eq!(mapped("a &#8195;\nb").text.plain_text(), "a b");
+    }
+
+    #[test]
+    fn a_reference_the_author_kept_literal_is_not_resolved() {
+        for (paragraph, seen) in [
+            ("A +{co}+ B", "A {co} B"),
+            ("A +++{co}+++ B", "A {co} B"),
+            ("A +++&#167;+++ B", "A &#167; B"),
+            (r"A \{co} B", "A {co} B"),
+            (r"A \&#167; B", "A &#167; B"),
+        ] {
+            assert_eq!(
+                with_entries(":co: &#167;", paragraph).text.plain_text(),
+                seen,
+                "for {paragraph:?}"
+            );
+        }
+    }
+
     mod properties {
         use proptest::prelude::*;
 
@@ -2213,6 +2587,20 @@ mod tests {
 
                 prop_assert_eq!(read.text.nodes().len(), 1, "for {:?}", text);
                 prop_assert_eq!(read.text.plain_text(), plain(&body), "for {:?}", text);
+            }
+
+            /// A reference in an attribute's value reads, where the attribute
+            /// is used, as it does in text that arrives as a string. The
+            /// comparison is not with the same text typed in the paragraph:
+            /// two `#` there mark a highlight, and in a value they do not.
+            #[test]
+            fn a_reference_reads_the_same_through_an_attribute(text in reference_text()) {
+                let value = text.trim();
+                let (nodes, _) = mapped_all(&format!(":x: {value}\n\nLead {{x}} end."));
+                let read = map_plain_text(&format!("Lead {value} end."));
+
+                prop_assert_eq!(nodes.len(), 1, "for {:?}", text);
+                prop_assert_eq!(plain(&nodes), read.text.plain_text(), "for {:?}", text);
             }
 
             /// References are resolved once and nothing else is touched:

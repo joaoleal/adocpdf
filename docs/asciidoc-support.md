@@ -70,6 +70,7 @@ column says when that is.
 | Hard line break | `+` at end of line | yes | honoured | 1 | `line one +\nline two` |
 | Soft wrap (filled) | a newline inside a paragraph | yes | honoured | 1 | `a wrapped\nparagraph` |
 | Attribute reference | `{name}` | yes | honoured | 1 | `:product: adocpdf\n\nBuilt with {product}.` |
+| Predefined character attribute | `{nbsp}` `{rsquo}` | yes | honoured | 1 | `it{rsquo}s {cpp} at 20{nbsp}{deg}C{zwsp}.` |
 | Escape | `\*x*` | yes | honoured | 1 | `Not \*bold* here.` |
 | Inline passthrough | `+x+` `pass:[x]` | yes | partial (tier 3) | 1 | `Verbatim +*text*+ here.` |
 | Custom role span | `[.role]#x#` | yes | scheduled | 5 | — |
@@ -86,6 +87,20 @@ or citation title, and in a title set with `:doctitle:`, `\&#167;` prints `§`,
 and so does a reference inside a passthrough. The parser hands those over as
 finished strings, in which an escaped reference and a real one look the same.
 In body text an escape works.
+
+**A reference in an attribute's value is the character it names**, whether the
+attribute is predefined, as `{nbsp}` is, or the document's own, as `:co:
+&#167;` is. A line never ends at a no-break space. To keep a reference literal,
+put a backslash before it in the value (`:code: \&#167;`), or write `&amp;#167;`
+there. A block whose `subs` leaves replacements out, such as a listing with
+`subs=attributes`, also prints the document's own references as written and
+still resolves the predefined ones.
+
+Three cases differ from Asciidoctor PDF. In a block without replacements, a
+reference that an entry took from `pass:[…]` or from a predefined attribute
+stays a code, and so does a predefined attribute in an indented literal
+paragraph. In `[quote, Ann {co}]` without quotes around the name, `{co}` prints
+its character, because an attribution has the limit described above.
 
 **A soft wrap is not a break.** A newline inside a paragraph is where the
 author's editor wrapped the source, and the renderer fills the paragraph to the

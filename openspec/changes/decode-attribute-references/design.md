@@ -100,6 +100,16 @@ attribute added later is covered.
 - Entry-defined, replacements omitted: the text stays as it is.
 - Predefined, or an ampersand typed in a block that does not escape: resolved.
 
+The parser gives that location for each value except in a block it took an
+indent off, where every node has the whole block as its location. Nothing then
+says which attribute a value came from, so it is treated as the document's. In
+an indented literal paragraph with `subs=attributes` this leaves `{cpp}` a code,
+as it prints today.
+
+A backslash counts only if it was written as one. `&#92;` is a resolved
+character, so `:x: &#92;&#167;` prints `\§`. The property in tasks.md 1.3 found
+this while the change was being written.
+
 *Alternative: resolve always.* A listing with `subs=attributes` prints
 `{co}` correctly today and would then print `§`: a regression.
 
@@ -167,7 +177,9 @@ For `asciidoc-parser`, recorded here and **not posted**:
 2. A block's resolved substitutions are not exposed, which is why D3 exists.
 3. `subs` on an admonition paragraph is ignored: `[subs=none]` before
    `NOTE: {cpp}` still replaces the attribute. Asciidoctor prints `{cpp}`.
-4. The one-letter names for passthroughs (`a`, `n`) are accepted in a block's
+4. In a block whose indent is removed, every inline node has the block's span as
+   its location.
+5. The one-letter names for passthroughs (`a`, `n`) are accepted in a block's
    `subs`. Asciidoctor rejects them there with a warning.
 
 ## Remaining differences from Asciidoctor PDF
@@ -179,6 +191,12 @@ All but the first print today as they will after this change:
 - In a block without replacements, a reference an entry takes from `pass:[…]` or
   from a predefined attribute (`:x: a{nbsp}b`) stays a code. The tree does not
   say how the value was built.
+- In an indented literal paragraph without replacements, a predefined attribute
+  stays a code (D2).
+- In `[quote, Ann {co}]`, with no quotes around the name, Asciidoctor PDF prints
+  the code of an entry-defined reference. It prints `§` here, and for
+  `[quote, 'Ann {co}']` both do. The parser's string is the same for both, the
+  limit `fix-attribution-plain-text` accepted.
 - `{cxx}` prints `C++`. The released Asciidoctor does not know it; the language
   does.
 - `\&hellip;` in an entry keeps its backslash, because the name is not one we

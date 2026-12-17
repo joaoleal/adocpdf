@@ -1,0 +1,44 @@
+:co: &#167;
+:once: &amp;#167;
+:kept: \&#167;
+:name: &hellip;
+:syntax: &#42;b&#42; &#60;i&#62;
+
+== Heading {co}{rsquo}
+
+Predefined: it{rsquo}s {cpp} at 20{deg}, a{nbsp}b, {lt}{amp}{gt}, {ldquo}q{rdquo}.
+
+Entries: {co}, {once}, {kept}, {name}, {syntax}.
+
+Spans: *{co}* _{cpp}_ `{syntax}` https://example.com[{co}].
+
+Kept literal: \{co} and +{co}+ and \&#167;.
+
+A wrapped line{nbsp}
+keeps its no-break space.
+
+Carried text: image:a.png[A & B {co}] and \&#167;.
+
+.Title {co}
+* Item {cpp}
+
+Term {co}:: Description {cpp}
+
+[subs=attributes]
+----
+{co} {cpp} &#167;
+----
+
+[subs="attributes,replacements"]
+----
+{co} {cpp} &#167;
+----
+
+----
+{co} {cpp} &#167;
+----
+
+[quote, Ann {co}, Book {cpp}]
+____
+Body {rsquo}.
+____

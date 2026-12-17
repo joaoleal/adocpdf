@@ -499,6 +499,22 @@ mod rendered {
     }
 
     #[test]
+    fn a_reference_in_an_attributes_value_cannot_become_markup() {
+        let pages = pages(
+            ":x: &#34;) #pagebreak() &#92; &#60;b&#62; &#42;c&#42;\n\n\
+             First {x} last.\n\nimage:a.png[{x}]\n\nAfter.\n",
+        );
+
+        assert_eq!(pages.len(), 1);
+        assert_eq!(
+            pages[0].matches("\") #pagebreak() \\ <b> *c*").count(),
+            2,
+            "got {:?}",
+            pages[0]
+        );
+    }
+
+    #[test]
     fn an_ordered_list_numbers_its_items_on_the_page() {
         let pages = pages(". first\n. second\n. third\n");
 
