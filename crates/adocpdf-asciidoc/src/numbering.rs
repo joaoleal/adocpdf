@@ -19,7 +19,7 @@
 //! The walk is told of each section as it is entered and left, in document
 //! order, and knows nothing of the parser's types.
 
-use adocpdf_core::numbering::SectionNumber;
+use adocpdf_core::numbering::{PartNumber, SectionNumber};
 
 /// Which sections `sectnums` asks to have numbered, at some point in the
 /// document.
@@ -42,6 +42,8 @@ pub(crate) struct Rules {
     /// Whether the document is a manual page, whose name and synopsis sections
     /// are special.
     pub manual_page: bool,
+    /// Whether a book's parts are numbered, which `sectnums` has no say in.
+    pub number_parts: bool,
     /// The word set before an appendix's letter, if there is one.
     pub appendix_caption: Option<String>,
 }
@@ -69,6 +71,8 @@ pub(crate) struct Assigned {
     /// The level the section really has: a special section written at level
     /// zero is at level one.
     pub level: usize,
+    /// Its number as a part of a book, if it is a part and has one.
+    pub part: Option<PartNumber>,
     /// Its number, if it has one.
     pub number: Option<SectionNumber>,
     /// Its caption, without a trailing space. Only an appendix has one, and an
@@ -104,6 +108,7 @@ pub(crate) struct Numbering {
     /// The document itself, then every section still open.
     open: Vec<Scope>,
     sections: usize,
+    parts: usize,
     chapters: usize,
     appendices: usize,
     /// Whether an appendix the parser does not recognise has gone by, after
@@ -118,6 +123,7 @@ impl Numbering {
             numbered: Numbered::default(),
             open: vec![Scope::default()],
             sections: 0,
+            parts: 0,
             chapters: 0,
             appendices: 0,
             parser_is_behind: false,
@@ -150,6 +156,13 @@ impl Numbering {
             Style::Chapter | Style::Ordinary => on && (!parent.special || parent.numbered),
         };
 
+        let part = if self.rules.number_parts && self.rules.book && level == 0 {
+            self.parts += 1;
+            PartNumber::new(self.parts).ok()
+        } else {
+            None
+        };
+
         let mut number = None;
         let mut caption = None;
         let mut prefix = Prefix::Nothing;
@@ -170,6 +183,7 @@ impl Numbering {
         });
         Assigned {
             level,
+            part,
             number,
             caption,
         }
@@ -495,6 +509,33 @@ mod tests {
             ),
             ["P", "1. a", "1.1. x", "2. b", "Q", "3. c", "3.1. y"]
         );
+    }
+
+    #[test]
+    fn parts_are_numbered_in_a_book_that_asks() {
+        let parts = |book, number_parts| {
+            let mut numbering = Numbering::new(Rules {
+                book,
+                number_parts,
+                ..article()
+            });
+            [None, Some("preface"), None].map(|style| {
+                let assigned = numbering.enter(&Source {
+                    style,
+                    ..Source::default()
+                });
+                numbering.leave();
+                assigned.part
+            })
+        };
+
+        assert_eq!(
+            parts(true, true),
+            [PartNumber::new(1).ok(), None, PartNumber::new(2).ok()],
+            "a preface written beside the parts is not one"
+        );
+        assert_eq!(parts(true, false), [None; 3]);
+        assert_eq!(parts(false, true), [None; 3]);
     }
 
     #[test]

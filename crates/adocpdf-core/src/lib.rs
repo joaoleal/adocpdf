@@ -24,14 +24,14 @@ pub mod theme;
 pub mod typography;
 
 pub use document::{
-    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Document, HeadingLevel,
-    InlineNode, InlineStyle, InlineText, InvalidHeadingLevel, List, ListItem, ListKind, Paragraph,
-    Quotation, QuotationKind, Section, Verbatim, VerbatimKind,
+    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Doctype, Document,
+    HeadingLevel, InlineNode, InlineStyle, InlineText, InvalidHeadingLevel, List, ListItem,
+    ListKind, Paragraph, Part, Quotation, QuotationKind, Section, Verbatim, VerbatimKind,
 };
 pub use geometry::{InvalidPageGeometry, Margins, PageGeometry};
 pub use header::{Author, Revision};
 pub use length::{InvalidLength, Length};
-pub use numbering::{InvalidSectionNumber, SectionNumber};
+pub use numbering::{InvalidPartNumber, InvalidSectionNumber, PartNumber, SectionNumber};
 pub use presentation::{
     Alignment, InvalidListStart, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart,
     ParagraphPresentation,

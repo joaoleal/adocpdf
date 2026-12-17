@@ -180,12 +180,12 @@ verse block, put a line ending on the page.
 | Discrete heading | `[discrete]` | yes | honoured | 1 | `[discrete]\n== An aside\n\nBody.` |
 | Auto and custom IDs | `[#id]` | yes | scheduled | 3 | — |
 | Section numbering | `:sectnums:` | yes | honoured | 2 | `= Title\n:sectnums:\n\n== One\n\nBody.\n\n=== Inner\n\nBody.\n\n[glossary]\n== Terms\n\n== Two\n\nBody.` |
-| Parts and chapters | `:doctype: book` | yes | scheduled | 2 | — |
+| Parts and chapters | `:doctype: book` | yes | honoured | 2 | `= Title\n:doctype: book\n:sectnums:\n:partnums:\n\n= Start\n\n== One\n\nBody.\n\n== Two\n\nBody.` |
 | Special sections | `[appendix]` `[glossary]` | yes | partial (tier 5) | 2 | `= Title\n\n[appendix]\n== Extra\n\nBody.\n\n[glossary]\n== Terms\n\n[glossary]\napple:: a fruit` |
 | Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n\nBody.` |
 | Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n\nBody.` |
 | Table of contents | `:toc:` | yes | scheduled | 2 | — |
-| Doctype | `:doctype:` | yes | scheduled | 2 | — |
+| Doctype | `:doctype:` | yes | partial (tier 5) | 2 | `= Title\n:doctype: book\n\nBody.` |
 
 **The header** is set beneath the title: the subtitle, then the authors with
 their emails as text, then the revision as `Version 1.2, 2026-01-02: remark`.
@@ -203,6 +203,23 @@ differences from Asciidoctor are deliberate, both where it prints something no
 author asked for: a numbered section inside an unnumbered one is `1.` and not
 `.1.`, and a subsection of an appendix nested below the first level starts with
 the appendix's letter (`A.1.`, not `1.A.1.`).
+
+**A book** has its header on a title page, and begins every part and chapter
+on a new page. A numbered chapter reads `Chapter 1. Title`, and with
+`:partnums:` a part reads `Part I: Title`. `chapter-signifier` and
+`part-signifier` change those words, and unsetting one leaves it out. Chapters
+count on from one part to the next. The parser does not number parts, so they
+are numbered here. A level-2 section written straight under a numbered part,
+with no chapter between, is numbered `1.`, where Asciidoctor prints `I.1.`.
+
+**Doctype** is `partial`. `article` and `book` are honoured. `manpage` is
+reported and laid out as an article: the Name section that Asciidoctor PDF
+generates from `manname` and `manpurpose` is scheduled for tier 5, and until
+then those two and `manvolnum` are reported wherever they are set. `inline` is
+reported and laid out as an article by design: it exists to turn one paragraph
+into a fragment for another document, which a PDF is not, and Asciidoctor PDF
+gives it no special treatment either. Any other value is reported and laid out
+as an article.
 
 **Special sections** are `partial`. An appendix is lettered and captioned
 (`Appendix A: Extra`, or whatever `appendix-caption` says). A preface, abstract,

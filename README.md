@@ -19,6 +19,9 @@ adocpdf book.adoc book.pdf
   is set as a heading and takes no part in the section hierarchy.
 - **The document header**: a subtitle (`= Title: Subtitle`), the authors with
   their emails, and the revision line, set beneath the title.
+- **Books**: `:doctype: book` gives the document a title page, parts above its
+  chapters, and a new page for each of them. Numbered chapters and parts read
+  `Chapter 1. Title` and `Part I: Title`, in words the document can change.
 - **Inline formatting**: bold, italic, monospace, superscript, subscript and
   highlight, nested to any depth, plus curved quotes, em dashes, ellipses,
   arrows and the other character replacements. Attribute references resolve;

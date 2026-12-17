@@ -7,12 +7,12 @@
 //! inheritance, or precedence.
 
 use adocpdf_core::document::{
-    AdmonitionKind, Block, BreakKind, ContainerKind, Document, HeadingLevel, InlineNode,
-    InlineText, List, ListKind, QuotationKind, Section, Verbatim,
+    AdmonitionKind, Block, BreakKind, ContainerKind, Doctype, Document, HeadingLevel, InlineNode,
+    InlineText, List, ListKind, Part, QuotationKind, Section, Verbatim,
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{ListPresentation, ParagraphPresentation};
-use adocpdf_core::theme::{Theme, ThemeSet, ThemeTransition};
+use adocpdf_core::theme::{Theme, ThemeId, ThemeSet, ThemeTransition};
 
 use crate::error::DomainError;
 
@@ -21,18 +21,36 @@ use crate::error::DomainError;
 pub enum PlanItem {
     /// The document title.
     Title(InlineText),
+    /// The header of a book, on a page of its own: its title and whatever else
+    /// the header says, already planned.
+    TitlePage(Vec<Self>),
     /// The subtitle, set apart from the title above it.
     Subtitle(InlineText),
     /// Who wrote the document. Never empty.
     Authors(Vec<Author>),
     /// Which version of the document this is. Never empty.
     Revision(Revision),
+    /// The heading of a part of a book, above its chapters.
+    Part {
+        /// The heading text, its signifier and number included.
+        text: InlineText,
+        /// The same without the signifier, as a table of contents lists it.
+        contents: InlineText,
+    },
     /// A section heading.
     Heading {
-        /// The heading text.
+        /// The heading text, with its caption, or its signifier and number.
         text: InlineText,
-        /// How deeply it is nested.
+        /// The same without the signifier, as a table of contents lists it.
+        contents: InlineText,
+        /// How deeply it is nested, which is how it is set.
         level: HeadingLevel,
+        /// Where it sits in the document's outline, counted from one.
+        ///
+        /// One more than the level for a section inside a part, since the part
+        /// is at the top. The two are kept apart so that a chapter is set the
+        /// same whether or not its book has parts.
+        depth: u8,
     },
     /// A heading that opens no section.
     ///
@@ -174,6 +192,9 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
     let mut planner = Planner {
         current: themes.default_theme().clone(),
         pending: None,
+        break_pending: false,
+        book: document.doctype() == Doctype::Book,
+        in_part: false,
         items: Vec::new(),
     };
 
@@ -196,6 +217,14 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
 struct Planner {
     current: Theme,
     pending: Option<Theme>,
+    /// Whether what comes next begins a new page.
+    ///
+    /// Held back like a theme change, and for the same reason: a break is owed
+    /// only to content that follows it. Holding it is also what lets a theme
+    /// change that starts a page of its own stand in for it.
+    break_pending: bool,
+    book: bool,
+    in_part: bool,
     items: Vec<PlanItem>,
 }
 
@@ -204,33 +233,64 @@ impl Planner {
         self.pending = Some(theme);
     }
 
+    /// Asks for what comes next to begin a new page, as far as a book does.
+    fn start_page(&mut self) {
+        self.break_pending = self.book;
+    }
+
     fn push(&mut self, item: PlanItem) {
-        if let Some(pending) = self.pending.take() {
-            let transition = ThemeTransition::classify(&self.current, &pending);
-            if transition.requires_emission() {
-                self.items.push(PlanItem::ThemeChange {
-                    theme: pending.clone(),
-                    transition,
-                });
-            }
-            self.current = pending;
-        }
+        self.commit();
         self.items.push(item);
     }
 
-    /// Plans the title and whatever the header says beneath it.
+    /// Plans the page break and the theme change that were held back.
+    ///
+    /// One new page at most: a theme change that alters the page starts one,
+    /// and the break is then already made.
+    fn commit(&mut self) {
+        let pending = self.pending.take();
+        let transition = pending
+            .as_ref()
+            .map(|theme| ThemeTransition::classify(&self.current, theme));
+
+        let broken = transition.is_some_and(ThemeTransition::forces_page_break);
+        if std::mem::take(&mut self.break_pending) && !broken && !self.items.is_empty() {
+            self.items.push(PlanItem::Break(BreakKind::Page));
+        }
+
+        if let (Some(theme), Some(transition)) = (pending, transition) {
+            if transition.requires_emission() {
+                self.items.push(PlanItem::ThemeChange {
+                    theme: theme.clone(),
+                    transition,
+                });
+            }
+            self.current = theme;
+        }
+    }
+
+    /// Plans the title and whatever the header says beneath it, on a page of
+    /// its own in a book.
     fn header(&mut self, document: &Document) {
+        let mut header = Vec::new();
         if let Some(title) = document.title() {
-            self.push(PlanItem::Title(title.clone()));
+            header.push(PlanItem::Title(title.clone()));
         }
         if let Some(subtitle) = document.subtitle() {
-            self.push(PlanItem::Subtitle(subtitle.clone()));
+            header.push(PlanItem::Subtitle(subtitle.clone()));
         }
         if !document.authors().is_empty() {
-            self.push(PlanItem::Authors(document.authors().to_vec()));
+            header.push(PlanItem::Authors(document.authors().to_vec()));
         }
         if !document.revision().is_empty() {
-            self.push(PlanItem::Revision(document.revision().clone()));
+            header.push(PlanItem::Revision(document.revision().clone()));
+        }
+
+        if !self.book {
+            self.items.append(&mut header);
+        } else if !header.is_empty() {
+            self.push(PlanItem::TitlePage(header));
+            self.start_page();
         }
     }
 
@@ -255,6 +315,7 @@ impl Planner {
                     level: *level,
                 });
             }
+            Block::Part(part) => self.walk_part(part, themes)?,
             Block::Section(section) => self.walk_section(section, themes)?,
             Block::Verbatim(verbatim) => self.push(PlanItem::Verbatim(verbatim.clone())),
             Block::Break(kind) => self.push(PlanItem::Break(*kind)),
@@ -325,32 +386,81 @@ impl Planner {
 
     /// Plans a group's content into its own sequence.
     ///
-    /// A theme change is committed before the group is entered, not inside it:
-    /// only a section can change the theme, and a section cannot be nested in
-    /// a group, so a group's content is always set under one theme.
+    /// A page break or theme change still owed is committed before the group is
+    /// entered, not inside it: only a section can change the theme, and a
+    /// section cannot be nested in a group, so a group's content is always set
+    /// under one theme.
     fn group(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<Vec<PlanItem>, DomainError> {
+        self.commit();
         let outer = std::mem::take(&mut self.items);
         self.walk(blocks, themes)?;
         Ok(std::mem::replace(&mut self.items, outer))
     }
 
-    fn walk_section(&mut self, section: &Section, themes: &ThemeSet) -> Result<(), DomainError> {
+    /// Puts a declared theme into effect, and returns the one to go back to.
+    fn enter_theme(
+        &mut self,
+        declared: Option<&ThemeId>,
+        heading: &InlineText,
+        themes: &ThemeSet,
+    ) -> Result<Theme, DomainError> {
         let outer = self.pending.clone().unwrap_or_else(|| self.current.clone());
 
-        if let Some(id) = section.theme() {
+        if let Some(id) = declared {
             let theme = themes
                 .get(id)
                 .ok_or_else(|| DomainError::UnknownTheme {
                     id: id.to_string(),
-                    section: section.heading().to_string(),
+                    section: heading.to_string(),
                 })?
                 .clone();
             self.set_theme(theme);
         }
+        Ok(outer)
+    }
 
+    fn walk_part(&mut self, part: &Part, themes: &ThemeSet) -> Result<(), DomainError> {
+        let outer = self.enter_theme(part.theme(), part.heading(), themes)?;
+
+        let number = part
+            .number()
+            .map(|number| InlineText::new(format!("{number}:")));
+        self.start_page();
+        self.push(PlanItem::Part {
+            text: spaced([part.signifier(), number.as_ref(), Some(part.heading())]),
+            contents: spaced([number.as_ref(), Some(part.heading())]),
+        });
+
+        self.in_part = true;
+        self.walk(part.body(), themes)?;
+        self.in_part = false;
+
+        self.set_theme(outer);
+        Ok(())
+    }
+
+    fn walk_section(&mut self, section: &Section, themes: &ThemeSet) -> Result<(), DomainError> {
+        let outer = self.enter_theme(section.theme(), section.heading(), themes)?;
+
+        // A caption says everything a number would, so it stands alone.
+        let number = section.caption().cloned().or_else(|| {
+            section
+                .number()
+                .map(|number| InlineText::new(number.to_string()))
+        });
+        let level = section.level();
+        if level.get() == HeadingLevel::MIN {
+            self.start_page();
+        }
         self.push(PlanItem::Heading {
-            text: numbered_heading(section),
-            level: section.level(),
+            text: spaced([
+                section.signifier(),
+                number.as_ref(),
+                Some(section.heading()),
+            ]),
+            contents: spaced([number.as_ref(), Some(section.heading())]),
+            level,
+            depth: level.get() + u8::from(self.in_part),
         });
 
         self.walk(section.body(), themes)?;
@@ -360,21 +470,10 @@ impl Planner {
     }
 }
 
-/// A section's heading with whatever comes before it: a caption, or a number.
-fn numbered_heading(section: &Section) -> InlineText {
-    let before = section.caption().cloned().or_else(|| {
-        section
-            .number()
-            .map(|number| InlineText::new(number.to_string()))
-    });
-
-    spaced(before.iter().chain([section.heading()]))
-}
-
-/// Runs of text set one after another, a space between each two.
-fn spaced<'a>(runs: impl IntoIterator<Item = &'a InlineText>) -> InlineText {
+/// Whichever runs of text there are, one after another with a space between.
+fn spaced<'a>(runs: impl IntoIterator<Item = Option<&'a InlineText>>) -> InlineText {
     let mut nodes = Vec::new();
-    for run in runs {
+    for run in runs.into_iter().flatten() {
         if !nodes.is_empty() {
             nodes.push(InlineNode::text(" "));
         }
@@ -388,7 +487,7 @@ mod tests {
     use adocpdf_core::document::Paragraph;
     use adocpdf_core::geometry::{Margins, PageGeometry};
     use adocpdf_core::length::Length;
-    use adocpdf_core::numbering::SectionNumber;
+    use adocpdf_core::numbering::{PartNumber, SectionNumber};
     use adocpdf_core::theme::{ThemeId, built_in_default_theme};
     use adocpdf_core::typography::{FontFamily, Typography};
 
@@ -672,6 +771,278 @@ mod tests {
         );
     }
 
+    fn book() -> Document {
+        Document::new().with_doctype(Doctype::Book)
+    }
+
+    /// The plan as a list of what kind of step each is, headings by their
+    /// text, for the tests about where pages begin.
+    fn outline(plan: &LayoutPlan) -> Vec<String> {
+        plan.items()
+            .iter()
+            .map(|item| match item {
+                PlanItem::TitlePage(_) => "title page".to_owned(),
+                PlanItem::Title(_) => "title".to_owned(),
+                PlanItem::Break(BreakKind::Page) => "break".to_owned(),
+                PlanItem::ThemeChange { transition, .. } if transition.forces_page_break() => {
+                    "new geometry".to_owned()
+                }
+                PlanItem::ThemeChange { .. } => "new type".to_owned(),
+                PlanItem::Part { text, .. } | PlanItem::Heading { text, .. } => text.plain_text(),
+                PlanItem::Paragraph { text, .. } => format!("({text})"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn outline_of(document: &Document) -> Vec<String> {
+        outline(&plan_document(document, &themes()).unwrap())
+    }
+
+    #[test]
+    fn a_book_has_a_title_page_holding_its_header_alone() {
+        let document = book()
+            .with_title(text("Report"))
+            .with_subtitle(text("A draft"))
+            .with_block(paragraph("Before the chapters."))
+            .with_block(Block::Section(section("One")));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(
+            plan.items()[0],
+            PlanItem::TitlePage(vec![
+                PlanItem::Title(text("Report")),
+                PlanItem::Subtitle(text("A draft")),
+            ])
+        );
+        assert_eq!(
+            outline(&plan),
+            [
+                "title page",
+                "break",
+                "(Before the chapters.)",
+                "break",
+                "One"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_book_begins_every_part_and_chapter_on_a_new_page() {
+        let inner = Section::new(text("Inside"), HeadingLevel::new(2).unwrap());
+        let document = book()
+            .with_title(text("Report"))
+            .with_block(Block::Part(
+                Part::new(text("First"))
+                    .with_block(Block::Section(
+                        section("One").with_block(Block::Section(inner)),
+                    ))
+                    .with_block(Block::Section(section("Two"))),
+            ))
+            .with_block(Block::Part(Part::new(text("Second"))));
+
+        assert_eq!(
+            outline_of(&document),
+            [
+                "title page",
+                "break",
+                "First",
+                "break",
+                "One",
+                "Inside",
+                "break",
+                "Two",
+                "break",
+                "Second"
+            ],
+            "and one break is enough between the title page and what follows"
+        );
+    }
+
+    #[test]
+    fn a_book_that_opens_with_a_chapter_does_not_break_before_it() {
+        assert_eq!(
+            outline_of(&book().with_block(Block::Section(section("One")))),
+            ["One"]
+        );
+    }
+
+    #[test]
+    fn a_title_page_with_nothing_after_it_is_not_followed_by_a_blank_one() {
+        assert_eq!(
+            outline_of(&book().with_title(text("Report"))),
+            ["title page"]
+        );
+    }
+
+    #[test]
+    fn a_chapter_that_changes_geometry_breaks_once() {
+        let document = book()
+            .with_title(text("Report"))
+            .with_block(Block::Section(section("One")))
+            .with_block(Block::Section(
+                section("Two").with_theme(ThemeId::new("wide").unwrap()),
+            ))
+            .with_block(Block::Section(section("Three")));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(
+            outline(&plan),
+            [
+                "title page",
+                "break",
+                "One",
+                "new geometry",
+                "Two",
+                "new geometry",
+                "Three"
+            ]
+        );
+        assert_eq!(
+            plan.forced_page_breaks(),
+            2,
+            "the theme changes are what forced these two"
+        );
+    }
+
+    #[test]
+    fn a_chapter_that_changes_only_its_type_still_begins_a_page() {
+        let document = book()
+            .with_block(Block::Section(section("One")))
+            .with_block(Block::Section(
+                section("Two").with_theme(ThemeId::new("restyled").unwrap()),
+            ));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(outline(&plan), ["One", "break", "new type", "Two"]);
+        assert_eq!(plan.forced_page_breaks(), 0);
+    }
+
+    #[test]
+    fn a_part_s_theme_reaches_its_chapters_and_ends_with_it() {
+        let document = book()
+            .with_block(Block::Part(
+                Part::new(text("First"))
+                    .with_theme(ThemeId::new("wide").unwrap())
+                    .with_block(Block::Section(section("One"))),
+            ))
+            .with_block(Block::Part(Part::new(text("Second"))));
+
+        assert_eq!(
+            outline_of(&document),
+            [
+                "new geometry",
+                "First",
+                "break",
+                "One",
+                "new geometry",
+                "Second"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_part_naming_an_undefined_theme_is_rejected() {
+        let part = Part::new(text("First")).with_theme(ThemeId::new("absent").unwrap());
+
+        assert_eq!(
+            plan_document(&book().with_block(Block::Part(part)), &themes()),
+            Err(DomainError::UnknownTheme {
+                id: "absent".to_owned(),
+                section: "First".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_break_owed_to_a_group_comes_before_it() {
+        use adocpdf_core::document::{Container, ContainerKind};
+
+        let aside = Container::new(ContainerKind::Sidebar, vec![paragraph("Aside.")]);
+        let document = book()
+            .with_title(text("Report"))
+            .with_block(Block::Container(aside));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(plan.items()[1], PlanItem::Break(BreakKind::Page));
+        let PlanItem::Group { children, .. } = &plan.items()[2] else {
+            panic!("expected the sidebar, got {:?}", plan.items()[2]);
+        };
+        assert_eq!(children.len(), 1, "and not inside it: {children:?}");
+    }
+
+    #[test]
+    fn an_article_begins_no_page_of_its_own_accord() {
+        let document = Document::new()
+            .with_title(text("Report"))
+            .with_block(Block::Section(section("One")))
+            .with_block(Block::Section(section("Two")));
+
+        assert_eq!(outline_of(&document), ["title", "One", "Two"]);
+    }
+
+    #[test]
+    fn headings_sit_one_deeper_in_the_outline_inside_a_part() {
+        let chapter = || {
+            let inner = Section::new(text("Inside"), HeadingLevel::new(2).unwrap());
+            Block::Section(section("Chapter").with_block(Block::Section(inner)))
+        };
+        let document = book()
+            .with_block(Block::Part(Part::new(text("First")).with_block(chapter())))
+            .with_block(chapter());
+
+        let plan = plan_document(&document, &themes()).unwrap();
+        let places: Vec<(u8, u8)> = plan
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                PlanItem::Heading { level, depth, .. } => Some((level.get(), *depth)),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(
+            places,
+            [(1, 2), (2, 3), (1, 1), (2, 2)],
+            "a chapter beside the parts is beside them in the outline too"
+        );
+    }
+
+    #[test]
+    fn a_signifier_is_in_the_heading_and_not_in_its_contents_form() {
+        let chapter = section("Intro")
+            .with_number(SectionNumber::new(vec![1]).unwrap())
+            .with_signifier(text("Chapter"));
+        let part = Part::new(text("Start"))
+            .with_number(PartNumber::new(2).unwrap())
+            .with_signifier(text("Part"))
+            .with_block(Block::Section(chapter));
+
+        let plan = plan_document(&book().with_block(Block::Part(part)), &themes()).unwrap();
+        let forms: Vec<(String, String)> = plan
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                PlanItem::Part { text, contents } | PlanItem::Heading { text, contents, .. } => {
+                    Some((text.plain_text(), contents.plain_text()))
+                }
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(
+            forms,
+            [
+                ("Part II: Start".to_owned(), "II: Start".to_owned()),
+                ("Chapter 1. Intro".to_owned(), "1. Intro".to_owned()),
+            ]
+        );
+    }
+
     #[test]
     fn the_plan_keeps_the_document_in_order() {
         let document = Document::new()
@@ -693,6 +1064,8 @@ mod tests {
                 },
                 PlanItem::Heading {
                     text: text("Body"),
+                    contents: text("Body"),
+                    depth: 1,
                     level: HeadingLevel::new(1).unwrap(),
                 },
                 PlanItem::Paragraph {

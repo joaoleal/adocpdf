@@ -131,13 +131,15 @@ later groups start from a skipped report that already names what they fix.
 
 ## 4. Doctype, parts and chapters
 
-- [ ] 4.1 Add `Doctype::{Article, Book}` to `Document`, `Block::Part` with an
+- [x] 4.1 Add `Doctype::{Article, Book}` to `Document`, `Block::Part` with an
       optional validated part number and an optional signifier, and an
       optional signifier on `Section`, to `adocpdf-core` (design D4, D8, D10).
       Verified by unit tests, including that a zero part number cannot be
       constructed, and by the workspace compiling with every `Block` match
       exhaustive.
-- [ ] 4.2 Read the doctype in the mapper; under `book` map a level-0 section to
+      **Done:** zero is refused by `PartNumber::new`; a signifier is returned
+      only beside a number, so an unnumbered heading cannot show one.
+- [x] 4.2 Read the doctype in the mapper; under `book` map a level-0 section to
       a `Part` holding its chapters, numbering parts when `partnums` is set;
       give each numbered chapter and numbered part its signifier — the
       attribute's value, `Chapter`/`Part` when unspecified, none when unset
@@ -153,7 +155,10 @@ later groups start from a skipped report that already names what they fix.
       an article still clamped to level 1; `:doctype: manpage` with
       `manname` and `manpurpose` reporting all three and planned as an
       article; `:doctype: inline` reported and planned as an article.
-- [ ] 4.3 Plan the book layout in `adocpdf-domain`: header as a title page,
+      **Done:** `crates/adocpdf-asciidoc/tests/doctype.rs`. Compared with
+      asciidoctor-pdf 2.3.28 on 600 random books: the differences left are
+      those recorded in the inventory.
+- [x] 4.3 Plan the book layout in `adocpdf-domain`: header as a title page,
       a page break before every part and chapter, merged with a geometry theme
       break at the same point, an outline depth on every heading item offset
       by one when parts exist, and on every heading item both its formal text
@@ -162,7 +167,9 @@ later groups start from a skipped report that already names what they fix.
       `forced_page_breaks()` for a chapter that also changes geometry, the two
       forms of a signified chapter, and that an article plans no extra
       breaks.
-- [ ] 4.4 Emit the title page, part headings, the depth-offset headings and
+      **Done:** the outline depth is offset inside a part only, not in every
+      document with parts (design D4, corrected).
+- [x] 4.4 Emit the title page, part headings, the depth-offset headings and
       the signifiers, every signifier and part number through
       `markup::string_literal`. Verified by render-level tests in
       `adocpdf-cli/tests` reading the laid-out pages: the title page holds only
@@ -171,12 +178,16 @@ later groups start from a skipped report that already names what they fix.
       heading and its outline entry read `Chapter 1. Title`, a numbered part
       reads `Part I: Title`; and by an injection case with a hostile
       `chapter-signifier`.
-- [ ] 4.5 Mark "Parts and chapters" `honoured` and "Doctype"
+      **Done:** `crates/adocpdf-cli/tests/document_structure.rs`, the PDF
+      outline read back from the file, and the hostile signifiers in
+      `injection.rs`.
+- [x] 4.5 Mark "Parts and chapters" `honoured` and "Doctype"
       `partial (tier 5)` with samples. Say in the prose that `manpage` is laid
       out as an article with its header attributes reported and its generated
       Name section scheduled for tier 5, and that `inline` is laid out as an
       article by design and never gets special handling (design D8); update
       `README.md`. Verified by green `support_inventory.rs`.
+      **Done:** `support_inventory.rs` green.
 
 ## 5. Table of contents
 

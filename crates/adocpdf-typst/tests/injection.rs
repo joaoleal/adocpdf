@@ -166,9 +166,9 @@ proptest! {
 // signifiers and titles. Each is a separate path into the markup, so each is
 // asked the same question.
 
-use adocpdf_core::document::{HeadingLevel, Section};
+use adocpdf_core::document::{Doctype, HeadingLevel, Part, Section};
 use adocpdf_core::header::{Author, Revision};
-use adocpdf_core::numbering::SectionNumber;
+use adocpdf_core::numbering::{PartNumber, SectionNumber};
 
 /// Renders a document and returns its text with the whitespace taken out,
 /// since where a line broke is not what is being asked.
@@ -225,6 +225,23 @@ fn neither_a_caption_nor_an_appendix_letter_can_become_an_instruction() {
             section(InlineText::new("Two"))
                 .with_number(SectionNumber::in_appendix(HOSTILE, vec![1]).unwrap()),
         ));
+
+    assert_eq!(times_shown(&document), 2);
+}
+
+#[test]
+fn neither_a_chapter_nor_a_part_signifier_can_become_an_instruction() {
+    let hostile = || InlineText::new(HOSTILE);
+    let chapter = section(InlineText::new("One"))
+        .with_number(SectionNumber::new(vec![1]).unwrap())
+        .with_signifier(hostile());
+    let part = Part::new(InlineText::new("Start"))
+        .with_number(PartNumber::new(1).unwrap())
+        .with_signifier(hostile())
+        .with_block(Block::Section(chapter));
+    let document = Document::new()
+        .with_doctype(Doctype::Book)
+        .with_block(Block::Part(part));
 
     assert_eq!(times_shown(&document), 2);
 }

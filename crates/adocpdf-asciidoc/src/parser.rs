@@ -21,11 +21,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use adocpdf_adapters::calendar::unix_timestamp;
 use adocpdf_core::document::{
-    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Document, HeadingLevel,
-    InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Quotation, QuotationKind, Section,
-    Verbatim, VerbatimKind,
+    Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Doctype, Document,
+    HeadingLevel, InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Part, Quotation,
+    QuotationKind, Section, Verbatim, VerbatimKind,
 };
 use adocpdf_core::header::{Author, Revision};
+use adocpdf_core::numbering::PartNumber;
 use adocpdf_core::presentation::{
     Alignment, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart, ParagraphPresentation,
 };
@@ -47,7 +48,7 @@ use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime
 use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
-use crate::numbering::{self, Numbered, Numbering, Rules, is_level_style};
+use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style};
 use crate::substitutions::{Defaults, replacements};
 
 /// The attribute an ordered list uses to declare the number it counts from.
@@ -109,10 +110,17 @@ impl DocumentParser for AsciidocParser {
 
         let parsed = contain(origin, || parser.parse(source))?;
 
+        let doctype = match attribute(&parsed, "doctype").as_deref() {
+            Some("book") => Doctype::Book,
+            _ => Doctype::Article,
+        };
         let mut mapper = Mapper {
             skipped: Vec::new(),
+            doctype,
             numbering: Numbering::new(numbering_rules(&parsed)),
+            signifiers: Signifiers::of(&parsed, doctype),
         };
+        mapper.report_doctype(&parsed);
 
         if let Some(id) = parsed.header().id() {
             mapper.skip_at(format!("id {id:?}"), SourceLocation::START);
@@ -125,7 +133,7 @@ impl DocumentParser for AsciidocParser {
             mapper.watch_numbering(entry);
         }
 
-        let mut document = mapper.header(&parsed);
+        let mut document = mapper.header(&parsed).with_doctype(doctype);
         for block in parsed.child_blocks() {
             for mapped in mapper.blocks(block) {
                 document = document.with_block(mapped);
@@ -198,7 +206,41 @@ fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainEr
 /// Maps parsed blocks into the document model, collecting what it cannot.
 struct Mapper {
     skipped: Vec<SkippedConstruct>,
+    doctype: Doctype,
     numbering: Numbering,
+    signifiers: Signifiers,
+}
+
+/// The words a numbered chapter or part sets before its number.
+#[derive(Debug, Default)]
+struct Signifiers {
+    chapter: Option<String>,
+    part: Option<String>,
+}
+
+impl Signifiers {
+    /// Reads them from the document, which has them only in a book.
+    ///
+    /// "Chapter" and "Part" are what Asciidoctor PDF says when the document is
+    /// silent, so the words belong to this adapter and not to the model.
+    fn of(parsed: &SourceDocument<'_>, doctype: Doctype) -> Self {
+        let signifier = |name: &str, default: &str| {
+            if parsed.has_attribute(name) {
+                // Unset or left empty, the document asks for no word at all.
+                attribute(parsed, name)
+            } else {
+                Some(default.to_owned())
+            }
+        };
+
+        match doctype {
+            Doctype::Article => Self::default(),
+            Doctype::Book => Self {
+                chapter: signifier("chapter-signifier", "Chapter"),
+                part: signifier("part-signifier", "Part"),
+            },
+        }
+    }
 }
 
 impl Mapper {
@@ -260,6 +302,32 @@ impl Mapper {
             revision = revision.with_remark(self.plain(&remark));
         }
         document.with_revision(revision)
+    }
+
+    /// Reports a doctype that is laid out as an article for want of anything
+    /// better, and what a manual page's header says that goes unprinted.
+    ///
+    /// Asciidoctor PDF makes a section of the latter, so leaving it out loses
+    /// something the author wrote.
+    fn report_doctype(&mut self, parsed: &SourceDocument<'_>) {
+        let Some(doctype) = attribute(parsed, "doctype") else {
+            return;
+        };
+        if matches!(doctype.as_str(), "article" | "book") {
+            return;
+        }
+        self.skip_at(
+            format!("doctype {doctype:?}"),
+            entry_location(parsed, "doctype"),
+        );
+
+        if doctype == "manpage" {
+            for name in ["manname", "manpurpose", "manvolnum"] {
+                if attribute(parsed, name).is_some() {
+                    self.skip_at(format!("attribute {name:?}"), entry_location(parsed, name));
+                }
+            }
+        }
     }
 
     /// Tells the numbering when an attribute entry changes `sectnums`.
@@ -476,31 +544,72 @@ impl Mapper {
             caption: source.caption(),
             letter: number.and_then(SourceNumber::appendix_letter),
         });
-        let mut section = Section::new(heading, clamp_level(assigned.level));
-        if let Some(number) = assigned.number {
-            section = section.with_number(number);
-        }
-        if let Some(caption) = assigned.caption {
-            let caption = self.decoded(map_plain_text(&caption), location_of(source.span()));
-            section = section.with_caption(caption);
-        }
-
-        if let Some(id) = self.declared_theme(source) {
-            section = section.with_theme(id);
-        }
+        let theme = self.declared_theme(source);
 
         let raised = assigned.level > source.level();
         let mut children = source.child_blocks().peekable();
+        let mut body = Vec::new();
         while let Some(child) = children.next_if(|child| !(raised && is_level_one(child))) {
-            for mapped in self.blocks(child) {
-                section = section.with_block(mapped);
-            }
+            body.extend(self.blocks(child));
         }
         self.numbering.leave();
 
-        let mut mapped = vec![Block::Section(section)];
+        let block = if self.doctype == Doctype::Book && assigned.level == 0 {
+            self.part(heading, assigned.part, theme, body)
+        } else {
+            self.numbered_section(heading, assigned, theme, body)
+        };
+
+        let mut mapped = vec![block];
         mapped.extend(children.flat_map(|sibling| self.blocks(sibling)));
         mapped
+    }
+
+    /// Builds a part of a book from what its heading and body came to.
+    fn part(
+        &mut self,
+        heading: InlineText,
+        number: Option<PartNumber>,
+        theme: Option<ThemeId>,
+        body: Vec<Block>,
+    ) -> Block {
+        let mut part = Part::new(heading);
+        if let Some(number) = number {
+            part = part.with_number(number);
+            if let Some(signifier) = self.signifiers.part.clone() {
+                part = part.with_signifier(self.plain(&signifier));
+            }
+        }
+        if let Some(theme) = theme {
+            part = part.with_theme(theme);
+        }
+        Block::Part(body.into_iter().fold(part, Part::with_block))
+    }
+
+    /// Builds a section from what its heading and body came to.
+    fn numbered_section(
+        &mut self,
+        heading: InlineText,
+        assigned: Assigned,
+        theme: Option<ThemeId>,
+        body: Vec<Block>,
+    ) -> Block {
+        let mut section = Section::new(heading, clamp_level(assigned.level));
+        if let Some(number) = assigned.number {
+            section = section.with_number(number);
+            if assigned.level == 1
+                && let Some(signifier) = self.signifiers.chapter.clone()
+            {
+                section = section.with_signifier(self.plain(&signifier));
+            }
+        }
+        if let Some(caption) = assigned.caption {
+            section = section.with_caption(self.plain(&caption));
+        }
+        if let Some(theme) = theme {
+            section = section.with_theme(theme);
+        }
+        Block::Section(body.into_iter().fold(section, Section::with_block))
     }
 
     /// Reports a section style that asks for something the page does not show.
@@ -841,6 +950,7 @@ fn numbering_rules(parsed: &SourceDocument<'_>) -> Rules {
 
     Rules {
         book: doctype.as_deref() == Some("book"),
+        number_parts: parsed.is_attribute_set("partnums"),
         manual_page: doctype.as_deref() == Some("manpage"),
         appendix_caption: attribute(parsed, "appendix-caption"),
     }
@@ -850,6 +960,15 @@ fn numbering_rules(parsed: &SourceDocument<'_>) -> Rules {
 fn is_level_one(block: &SourceBlock<'_>) -> bool {
     matches!(block, SourceBlock::Section(section)
         if section.level() == 1 && section.section_type() != SectionType::Discrete)
+}
+
+/// Where the header last sets an attribute.
+fn entry_location(parsed: &SourceDocument<'_>, name: &str) -> SourceLocation {
+    parsed
+        .header()
+        .attributes()
+        .rfind(|entry| entry.name().data() == name)
+        .map_or(SourceLocation::START, |entry| location_of(entry.span()))
 }
 
 /// What divides a title from its subtitle in this document.

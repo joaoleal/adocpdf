@@ -32,6 +32,13 @@ use crate::markup::string_literal;
 /// How much larger than body text the document title is set.
 const TITLE_SCALE: f64 = 1.8;
 
+/// How much larger than body text the heading of a part is set: as large as a
+/// title, and so larger than any chapter.
+const PART_SCALE: f64 = TITLE_SCALE;
+
+/// How far down its page a book's title is set.
+const TITLE_PAGE_DROP: &str = "30%";
+
 /// How much larger than body text the subtitle is set.
 const SUBTITLE_SCALE: f64 = 1.3;
 
@@ -92,10 +99,22 @@ impl Emitter {
     fn item(&mut self, item: &PlanItem) {
         match item {
             PlanItem::Title(text) => self.title(text),
+            PlanItem::TitlePage(header) => self.title_page(header),
             PlanItem::Subtitle(text) => self.subtitle(text),
             PlanItem::Authors(authors) => self.authors(authors),
             PlanItem::Revision(revision) => self.revision(revision),
-            PlanItem::Heading { text, level } => {
+            PlanItem::Part { text, .. } => {
+                // At the top of the outline, whatever the chapters in it are.
+                let _ = writeln!(
+                    self.out,
+                    "#heading(level: 1, text(size: {}, {}))",
+                    points(self.body_size_points * PART_SCALE),
+                    self.inline(text)
+                );
+            }
+            PlanItem::Heading {
+                text, level, depth, ..
+            } => {
                 // The size is named rather than left to the engine, which sets
                 // every level below the second at body size — so a document
                 // with three depths of section arrived on the page with three
@@ -103,8 +122,7 @@ impl Emitter {
                 // was only recoverable from the source.
                 let _ = writeln!(
                     self.out,
-                    "#heading(level: {}, text(size: {}, {}))",
-                    level.get(),
+                    "#heading(level: {depth}, text(size: {}, {}))",
                     points(self.heading_size_points(level.get())),
                     self.inline(text)
                 );
@@ -151,6 +169,13 @@ impl Emitter {
             self.inline(text)
         );
         let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+    }
+
+    /// Emits a book's header down the middle of its own page. The page's end is
+    /// the plan's business, as every other page's is.
+    fn title_page(&mut self, header: &[PlanItem]) {
+        let _ = writeln!(self.out, "#v({TITLE_PAGE_DROP})");
+        self.children(header);
     }
 
     /// Italic as well as smaller than the title, so that it reads as a second

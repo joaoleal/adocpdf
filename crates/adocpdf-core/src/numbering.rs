@@ -84,6 +84,67 @@ impl fmt::Display for SectionNumber {
     }
 }
 
+/// A part's place in a book, printed as a roman numeral.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartNumber(usize);
+
+impl PartNumber {
+    /// Creates a part number.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidPartNumber`] for zero, which roman numerals cannot
+    /// write and no book counts from.
+    pub const fn new(number: usize) -> Result<Self, InvalidPartNumber> {
+        if number == 0 {
+            Err(InvalidPartNumber)
+        } else {
+            Ok(Self(number))
+        }
+    }
+}
+
+impl fmt::Display for PartNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const NUMERALS: [(usize, &str); 13] = [
+            (1000, "M"),
+            (900, "CM"),
+            (500, "D"),
+            (400, "CD"),
+            (100, "C"),
+            (90, "XC"),
+            (50, "L"),
+            (40, "XL"),
+            (10, "X"),
+            (9, "IX"),
+            (5, "V"),
+            (4, "IV"),
+            (1, "I"),
+        ];
+
+        let mut rest = self.0;
+        for (value, numeral) in NUMERALS {
+            while rest >= value {
+                f.write_str(numeral)?;
+                rest -= value;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A part number of zero was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidPartNumber;
+
+impl fmt::Display for InvalidPartNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("parts are numbered from one, so a part number cannot be zero")
+    }
+}
+
+impl Error for InvalidPartNumber {}
+
 /// Why a section number was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidSectionNumber {
@@ -157,6 +218,28 @@ mod tests {
             SectionNumber::in_appendix(" ", vec![1]),
             Err(InvalidSectionNumber::BlankLetter)
         );
+    }
+
+    #[test]
+    fn a_part_number_prints_as_a_roman_numeral() {
+        for (number, numeral) in [
+            (1, "I"),
+            (3, "III"),
+            (4, "IV"),
+            (9, "IX"),
+            (14, "XIV"),
+            (40, "XL"),
+            (99, "XCIX"),
+            (1994, "MCMXCIV"),
+        ] {
+            assert_eq!(PartNumber::new(number).unwrap().to_string(), numeral);
+        }
+    }
+
+    #[test]
+    fn a_part_number_of_zero_is_refused() {
+        assert_eq!(PartNumber::new(0), Err(InvalidPartNumber));
+        assert!(InvalidPartNumber.to_string().contains("zero"));
     }
 
     #[test]

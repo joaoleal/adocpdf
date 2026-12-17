@@ -248,10 +248,16 @@ What the parser produces for a level-0 heading in an article is
 **unverified**; the existing clamping covers whatever it is. A part also
 carries an optional number and signifier (D10).
 
-The engine has no level 0, so in a document containing a part the planner gives
-every heading an outline depth one greater than its level, and a part depth 1.
-The depth is on the plan item, computed in the domain, so the emitter does not
-have to know whether the document has parts.
+The engine has no level 0, so a part is at outline depth 1 and the planner gives
+every heading **inside a part** an outline depth one greater than its level. The
+depth is on the plan item, computed in the domain, so the emitter does not have
+to know whether the document has parts.
+
+The first version of this design shifted every heading in a document with
+parts. A preface or an appendix beside the parts would then have been nested
+under whichever part came before it, or under nothing. Asciidoctor PDF nests by
+what holds what, so a chapter beside the parts is beside them in the outline.
+Its size on the page does not change: that follows the level.
 
 ### D5 — Book layout is planned, not emitted
 
@@ -263,6 +269,11 @@ Under `book`, the planner:
    section's theme forces a page break, the chapter break is not planned
    again, so a chapter that changes geometry starts on one new page, not after
    a blank one.
+
+`LayoutPlan::forced_page_breaks` goes on counting the breaks theme changes
+force, which is what the command line reports it as. A chapter's own break is
+an ordinary `Break` in the plan, and is not planned where a theme change has
+already made one.
 
 The alternative, emitting `pagebreak(weak: true)` in the emitter, would make
 the rule invisible to the domain tests and leave `LayoutPlan::forced_page_breaks`

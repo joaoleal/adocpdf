@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::header::{Author, Revision};
-use crate::numbering::SectionNumber;
+use crate::numbering::{PartNumber, SectionNumber};
 use crate::presentation::{ListPresentation, ParagraphPresentation};
 use crate::theme::ThemeId;
 
@@ -294,6 +294,7 @@ pub struct Section {
     heading: InlineText,
     level: HeadingLevel,
     number: Option<SectionNumber>,
+    signifier: Option<InlineText>,
     caption: Option<InlineText>,
     theme: Option<ThemeId>,
     body: Vec<Block>,
@@ -307,6 +308,7 @@ impl Section {
             heading,
             level,
             number: None,
+            signifier: None,
             caption: None,
             theme: None,
             body: Vec::new(),
@@ -317,6 +319,15 @@ impl Section {
     #[must_use]
     pub fn with_number(mut self, number: SectionNumber) -> Self {
         self.number = Some(number);
+        self
+    }
+
+    /// Names what the section's number counts, as in "Chapter 1.".
+    ///
+    /// It is shown with the number and only with it.
+    #[must_use]
+    pub fn with_signifier(mut self, signifier: InlineText) -> Self {
+        self.signifier = Some(signifier);
         self
     }
 
@@ -360,6 +371,15 @@ impl Section {
         self.number.as_ref()
     }
 
+    /// The word to set before the number, if there is a number.
+    #[must_use]
+    pub const fn signifier(&self) -> Option<&InlineText> {
+        match self.number {
+            Some(_) => self.signifier.as_ref(),
+            None => None,
+        }
+    }
+
     /// The caption set before the heading, if there is one.
     #[must_use]
     pub const fn caption(&self) -> Option<&InlineText> {
@@ -373,6 +393,97 @@ impl Section {
     }
 
     /// The section's content.
+    #[must_use]
+    pub fn body(&self) -> &[Block] {
+        &self.body
+    }
+}
+
+/// A part of a book: a heading above a run of chapters.
+///
+/// Not a [`Section`] at a level above the first: an article has no parts, and
+/// a level that meant something only in a book would have to be checked for
+/// everywhere a section is handled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    heading: InlineText,
+    number: Option<PartNumber>,
+    signifier: Option<InlineText>,
+    theme: Option<ThemeId>,
+    body: Vec<Block>,
+}
+
+impl Part {
+    /// Creates an unnumbered part with no theme override and no content.
+    #[must_use]
+    pub const fn new(heading: InlineText) -> Self {
+        Self {
+            heading,
+            number: None,
+            signifier: None,
+            theme: None,
+            body: Vec::new(),
+        }
+    }
+
+    /// Gives the part its number.
+    #[must_use]
+    pub const fn with_number(mut self, number: PartNumber) -> Self {
+        self.number = Some(number);
+        self
+    }
+
+    /// Names what the part's number counts, as in "Part I:".
+    ///
+    /// It is shown with the number and only with it.
+    #[must_use]
+    pub fn with_signifier(mut self, signifier: InlineText) -> Self {
+        self.signifier = Some(signifier);
+        self
+    }
+
+    /// Declares the theme this part and everything in it render under.
+    #[must_use]
+    pub fn with_theme(mut self, theme: ThemeId) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Appends a block to the part's content.
+    #[must_use]
+    pub fn with_block(mut self, block: Block) -> Self {
+        self.body.push(block);
+        self
+    }
+
+    /// The part's heading text.
+    #[must_use]
+    pub const fn heading(&self) -> &InlineText {
+        &self.heading
+    }
+
+    /// The part's number, if it has one.
+    #[must_use]
+    pub const fn number(&self) -> Option<PartNumber> {
+        self.number
+    }
+
+    /// The word to set before the number, if there is a number.
+    #[must_use]
+    pub const fn signifier(&self) -> Option<&InlineText> {
+        match self.number {
+            Some(_) => self.signifier.as_ref(),
+            None => None,
+        }
+    }
+
+    /// The theme this part declares, if any.
+    #[must_use]
+    pub const fn theme(&self) -> Option<&ThemeId> {
+        self.theme.as_ref()
+    }
+
+    /// The part's content: an introduction, then its chapters.
     #[must_use]
     pub fn body(&self) -> &[Block] {
         &self.body
@@ -719,6 +830,8 @@ pub enum BreakKind {
 /// A unit of document content.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
+    /// A part of a book and every chapter in it.
+    Part(Part),
     /// A section and everything nested beneath it.
     Section(Section),
     /// A heading that takes no part in the section hierarchy.
@@ -760,9 +873,20 @@ pub enum Block {
     },
 }
 
+/// What sort of document this is, and so how it is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Doctype {
+    /// Runs on from its title, one section after another.
+    #[default]
+    Article,
+    /// Has a title page, and begins every part and chapter on a new page.
+    Book,
+}
+
 /// A whole document.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
+    doctype: Doctype,
     title: Option<InlineText>,
     subtitle: Option<InlineText>,
     authors: Vec<Author>,
@@ -775,6 +899,13 @@ impl Document {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Says what sort of document this is.
+    #[must_use]
+    pub const fn with_doctype(mut self, doctype: Doctype) -> Self {
+        self.doctype = doctype;
+        self
     }
 
     /// Sets the document title.
@@ -810,6 +941,12 @@ impl Document {
     pub fn with_block(mut self, block: Block) -> Self {
         self.body.push(block);
         self
+    }
+
+    /// What sort of document this is. An article unless it was told otherwise.
+    #[must_use]
+    pub const fn doctype(&self) -> Doctype {
+        self.doctype
     }
 
     /// The document title, if it has one.
@@ -1011,6 +1148,41 @@ mod tests {
 
         let captioned = plain.with_caption(text("Appendix A:"));
         assert_eq!(captioned.caption(), Some(&text("Appendix A:")));
+    }
+
+    #[test]
+    fn a_document_is_an_article_unless_told_otherwise() {
+        assert_eq!(Document::new().doctype(), Doctype::Article);
+        assert_eq!(
+            Document::new().with_doctype(Doctype::Book).doctype(),
+            Doctype::Book
+        );
+    }
+
+    #[test]
+    fn a_part_holds_its_chapters() {
+        let part = Part::new(text("Beginnings"))
+            .with_number(PartNumber::new(1).unwrap())
+            .with_theme(ThemeId::new("wide").unwrap())
+            .with_block(Block::Section(Section::new(text("One"), level(1))));
+
+        assert_eq!(part.heading(), &text("Beginnings"));
+        assert_eq!(part.number(), PartNumber::new(1).ok());
+        assert_eq!(part.theme().unwrap().as_str(), "wide");
+        assert_eq!(part.body().len(), 1);
+    }
+
+    #[test]
+    fn a_signifier_is_shown_only_with_the_number_it_names() {
+        let section = Section::new(text("One"), level(1)).with_signifier(text("Chapter"));
+        assert_eq!(section.signifier(), None);
+        let section = section.with_number(SectionNumber::new(vec![1]).unwrap());
+        assert_eq!(section.signifier(), Some(&text("Chapter")));
+
+        let part = Part::new(text("One")).with_signifier(text("Part"));
+        assert_eq!(part.signifier(), None);
+        let part = part.with_number(PartNumber::new(1).unwrap());
+        assert_eq!(part.signifier(), Some(&text("Part")));
     }
 
     #[test]
