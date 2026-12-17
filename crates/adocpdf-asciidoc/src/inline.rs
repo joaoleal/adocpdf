@@ -360,7 +360,11 @@ impl Builder {
         let content_length = self.pending.trim_end().len();
         self.pending.truncate(content_length);
         self.flush();
-        while self.stack.len() > 1 {
+        // Every `open` is paired with a `close`, so nothing is left to close
+        // here; if a pairing were ever missed, its content would still be
+        // kept. The frames are counted first because `close` may decline to
+        // remove one: waiting for the stack to shrink could wait forever.
+        for _ in 1..self.stack.len() {
             close(&mut self.stack, &mut self.unsupported);
         }
 
@@ -859,7 +863,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use asciidoc_parser::blocks::{Block, FindBlocks, ListItemMarker};
+    use asciidoc_parser::blocks::{Block, FindBlocks, IsBlock, ListItemMarker};
     use asciidoc_parser::parser::{ImageFileHandler, ModificationContext};
     use asciidoc_parser::{Parser, SafeMode};
 
@@ -1125,6 +1129,8 @@ mod tests {
             ("[,y]#z#", &[r#"attribute "y""#]),
             ("[foo=bar]#z#", &[r#"attribute "foo=bar""#]),
             ("[\"q\",role=r]#z#", &[r#"role "r""#, r#"attribute "q""#]),
+            // Only the quoted entry is a role; the one after it is not.
+            ("[\"q\",y]#z#", &[r#"role "\"q\"""#, r#"attribute "y""#]),
             // Upstream reads the first of each; a second is no less written.
             (
                 "[role=r,role=s]#z#",
@@ -1544,6 +1550,50 @@ mod tests {
     }
 
     #[test]
+    fn an_attribution_shows_what_a_reader_would_see_of_each_construct() {
+        for (construct, line, seen) in [
+            ("replacement", "Ann (C) Bob", "Ann \u{a9} Bob"),
+            ("line break", "Ann +", "Ann\n"),
+            ("image", "image:x.png[Portrait]", "Portrait"),
+            ("image without a text", "image:face.png[]", "face"),
+            ("icon", "icon:heart[]", "heart"),
+            ("link", "https://example.com[Ann]", "Ann"),
+            ("bare link", "https://example.com", "https://example.com"),
+            ("anchor", "[[ann]]Ann", "annAnn"),
+            (
+                "cross-reference",
+                "xref:bio[Ann's life]",
+                "Ann\u{2019}s life",
+            ),
+            ("index term", "((Ann))", "Ann"),
+            ("hidden index term", "Ann(((Bob)))", "Ann"),
+            ("button", "btn:[OK]", "OK"),
+            ("keyboard shortcut", "kbd:[Ctrl+C]", "Ctrl+C"),
+            ("menu selection", "menu:File[Save]", "File \u{25b8} Save"),
+            ("footnote", "Ann.footnote:[a note]", "Ann.[1]"),
+        ] {
+            // The line splits at its first comma, so no source here has one.
+            let (attribution, citation) = credits(&format!(
+                ":experimental:\n:icons: font\n\n\"Body.\"\n-- {line}"
+            ));
+
+            assert_eq!(attribution.as_deref(), Some(seen), "for a {construct}");
+            assert_eq!(citation, None, "for a {construct}");
+        }
+    }
+
+    #[test]
+    fn a_callout_is_rendered_as_its_number() {
+        let document = parser().parse("----\nlet x = 1; <1>\n----");
+        let rendered: Vec<&str> = document
+            .child_blocks()
+            .filter_map(IsBlock::rendered_html_content)
+            .collect();
+
+        assert_eq!(rendered, ["let x = 1; 1"]);
+    }
+
+    #[test]
     fn every_unsupported_construct_names_itself() {
         for (construct, source, _) in unsupported_constructs() {
             let mapped = mapped(source);
@@ -1618,6 +1668,48 @@ mod tests {
         assert!(mapped.1.iter().any(|name| name == "inline image"));
     }
 
+    /// Writes the address the plain-text renderer gives each image and icon.
+    ///
+    /// Nothing asks the plain-text renderer for an address today, because it
+    /// writes an image's text and not its source. The parser's own renderer
+    /// does ask, so an upstream change could start to. This asks in its place.
+    #[derive(Debug)]
+    struct Addresses;
+
+    impl InlineRenderer for Addresses {
+        fn render_image(&self, image: &Image<'_>, context: &RenderContext, dest: &mut String) {
+            dest.push_str(&PlainTextRenderer.image_uri(&image.target, context, None));
+        }
+
+        fn render_icon(&self, icon: &Image<'_>, context: &RenderContext, dest: &mut String) {
+            dest.push_str(&PlainTextRenderer.icon_uri(&icon.target, &icon.attrs, context));
+        }
+    }
+
+    #[test]
+    fn an_image_address_is_the_target_as_written_and_reads_nothing() {
+        // Everything is set up for the inherited implementations to read the
+        // file or rewrite the address: they would embed it as a data URI, or
+        // resolve it against the two directories.
+        let reads = CountingImages::default();
+        let document = Parser::default()
+            .with_inline_renderer(Addresses)
+            .with_safe_mode(SafeMode::Unsafe)
+            .with_intrinsic_attribute_bool("data-uri", true, ModificationContext::Anywhere)
+            .with_image_file_handler(reads.clone())
+            .parse(
+                ":imagesdir: pictures\n:iconsdir: glyphs\n\n\
+                 An image:face.png[Alt] and icon:heart[] here.",
+            );
+        let rendered: Vec<&str> = document
+            .child_blocks()
+            .filter_map(IsBlock::rendered_html_content)
+            .collect();
+
+        assert_eq!(rendered, ["An face.png and heart here."]);
+        assert_eq!(reads.0.load(Ordering::SeqCst), 0, "a file was asked for");
+    }
+
     #[test]
     fn a_style_becomes_a_styled_node() {
         assert_eq!(
@@ -1649,6 +1741,14 @@ mod tests {
         // `&lt;` in source is a character reference, not literal text, and
         // Asciidoctor renders it as `<`. The reader sees the character.
         assert_eq!(mapped("a &lt; b").text.plain_text(), "a < b");
+    }
+
+    #[test]
+    fn each_reference_xml_defines_names_its_character() {
+        assert_eq!(
+            mapped("&amp; &lt; &gt; &quot; &apos;").text.plain_text(),
+            "& < > \" '"
+        );
     }
 
     #[test]
