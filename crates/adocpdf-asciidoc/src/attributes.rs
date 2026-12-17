@@ -7,8 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use asciidoc_parser::HasSpan;
 use asciidoc_parser::document::{Attribute, Header, InterpretedValue, RevisionLine, TocMode};
+use asciidoc_parser::parser::ModificationContext;
+use asciidoc_parser::{HasSpan, Parser};
 
 /// The attributes a document has mentioned so far. Names differing only in
 /// case are one name.
@@ -83,6 +84,17 @@ impl Attributes {
         } else {
             Some(default)
         }
+    }
+
+    /// Sets `parser` up with the attributes as they are.
+    pub(crate) fn hand_over(&self, parser: Parser) -> Parser {
+        let anywhere = ModificationContext::Anywhere;
+        self.0
+            .iter()
+            .fold(parser, |parser, (name, value)| match value {
+                Some(value) => parser.with_intrinsic_attribute(name, value, anywhere),
+                None => parser.with_intrinsic_attribute_bool(name, false, anywhere),
+            })
     }
 
     /// Whether the document sets the attribute, to anything or nothing.

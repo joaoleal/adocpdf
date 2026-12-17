@@ -183,6 +183,10 @@ ends with a break goes after the break.
 | Horizontal, Q&A lists | `[horizontal]` `[qanda]` | yes | honoured | 1 | `[horizontal]\nTerm:: A description\nOther:: Another` |
 | Checklist | `* [x]` | yes | honoured | 1 | `* [x] done\n* [ ] todo` |
 
+**One list or two.** A block title or an attribute list after a blank line
+begins a new list, with its own title, marker and starting number, also where
+the item before it ends with an attached block or a page break.
+
 ## Sections and document structure
 
 | Construct | Syntax | Parser | Status | Tier | Sample |

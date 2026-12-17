@@ -34,12 +34,13 @@ use adocpdf_core::theme::ThemeId;
 use adocpdf_core::title::Title;
 use adocpdf_domain::error::{DomainError, SourceLocation};
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct};
-use asciidoc_parser::attributes::ElementAttribute;
+use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
 use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
-    ListItemMarker, ListType as SourceListType, Preamble, QuoteType as SourceQuoteType,
-    SectionBlock, SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
+    ListBlock as SourceList, ListItem as SourceListItem, ListItemMarker,
+    ListType as SourceListType, Preamble, QuoteType as SourceQuoteType, SectionBlock,
+    SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
 };
 use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
@@ -89,32 +90,10 @@ impl AsciidocParser {
 
 impl DocumentParser for AsciidocParser {
     fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
-        let mut parser = Parser::default()
-            // The most restrictive mode: no includes, no file-reading macros.
-            // A document must not be able to widen its own access.
-            .with_safe_mode(SafeMode::Secure)
-            // The reference time is injected so that a document resolving a
-            // date attribute renders the same whenever it is built.
-            .with_reference_time(ReferenceTime::from_unix_timestamp(unix_timestamp(today)))
-            // Inline content is read from the tree, not from rendered output,
-            // with one exception: a quote's attribution and citation title
-            // exist only rendered. This renderer makes that output plain text
-            // rather than HTML, and keeps the inherited defaults away from
-            // the disk.
-            .with_inline_renderer(PlainTextRenderer)
-            // Asks the parser to say when a document references an attribute
-            // that was never set. Without this it silently leaves the
-            // reference as written, and the author is never told which name
-            // went unresolved. The document may still override it.
-            .with_intrinsic_attribute(
-                "attribute-missing",
-                "warn",
-                ModificationContext::ApiOrDocumentBody,
-            );
-
+        let mut parser = new_parser(today);
         let parsed = contain(origin, || parser.parse(source))?;
 
-        let mut mapper = Mapper::new(&parsed);
+        let mut mapper = Mapper::new(&parsed, today);
         let document = mapper.document(&parsed);
 
         // An unresolved attribute reference is not a block the mapper walks
@@ -135,6 +114,32 @@ impl DocumentParser for AsciidocParser {
             skipped: mapper.skipped,
         })
     }
+}
+
+/// The parser as this renderer sets it up.
+fn new_parser(today: Date) -> Parser {
+    Parser::default()
+        // The most restrictive mode: no includes, no file-reading macros.
+        // A document must not be able to widen its own access.
+        .with_safe_mode(SafeMode::Secure)
+        // The reference time is injected so that a document resolving a
+        // date attribute renders the same whenever it is built.
+        .with_reference_time(ReferenceTime::from_unix_timestamp(unix_timestamp(today)))
+        // Inline content is read from the tree, not from rendered output,
+        // with one exception: a quote's attribution and citation title
+        // exist only rendered. This renderer makes that output plain text
+        // rather than HTML, and keeps the inherited defaults away from
+        // the disk.
+        .with_inline_renderer(PlainTextRenderer)
+        // Asks the parser to say when a document references an attribute
+        // that was never set. Without this it silently leaves the
+        // reference as written, and the author is never told which name
+        // went unresolved. The document may still override it.
+        .with_intrinsic_attribute(
+            "attribute-missing",
+            "warn",
+            ModificationContext::ApiOrDocumentBody,
+        )
 }
 
 /// Runs `operation`, turning a panic inside it into a refusal of `origin`.
@@ -182,6 +187,7 @@ fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainEr
 
 /// Maps parsed blocks into the document model, collecting what it cannot.
 struct Mapper {
+    today: Date,
     skipped: Vec<SkippedConstruct>,
     doctype: Doctype,
     /// The attributes as the header leaves them, which settle everything that
@@ -276,7 +282,7 @@ impl Contents {
 
 impl Mapper {
     /// Reads what the document says about itself as a whole.
-    fn new(parsed: &SourceDocument<'_>) -> Self {
+    fn new(parsed: &SourceDocument<'_>, today: Date) -> Self {
         let header = Attributes::of_header(parsed.header());
         let doctype = match header.value("doctype") {
             Some("book") => Doctype::Book,
@@ -284,6 +290,7 @@ impl Mapper {
         };
         let mode = header.toc_mode();
         let mut mapper = Self {
+            today,
             skipped: Vec::new(),
             doctype,
             numbering: Numbering::new(Rules {
@@ -1087,11 +1094,7 @@ impl Mapper {
     }
 
     /// Maps a list and its items.
-    fn list(
-        &mut self,
-        list: &asciidoc_parser::blocks::ListBlock<'_>,
-        block: &SourceBlock<'_>,
-    ) -> Vec<Block> {
+    fn list(&mut self, list: &SourceList<'_>, block: &SourceBlock<'_>) -> Vec<Block> {
         let kind = match list.type_() {
             SourceListType::Ordered => ListKind::Ordered,
             SourceListType::Description => ListKind::Description,
@@ -1100,13 +1103,27 @@ impl Mapper {
             _ => ListKind::Unordered,
         };
 
+        let mut mapped = Vec::new();
+        let title = self.title(block);
+        let presentation =
+            self.list_presentation(block.attrlist(), kind, location_of(block.span()));
+        let mut head = (title, presentation);
         let mut items = Vec::new();
+        let mut before: Option<&SourceListItem<'_>> = None;
         for child in list.child_blocks() {
             let SourceBlock::ListItem(source_item) = child else {
                 continue;
             };
 
             self.report_unhonoured(child);
+            let above = before
+                .replace(source_item)
+                .and_then(|before| begins_a_list(list, before, source_item));
+            if let Some(above) = above {
+                mapped.push(whole_list(kind, head, std::mem::take(&mut items)));
+                head = self.list_head(above, kind, location_of(child.span()));
+            }
+
             let mut item = ListItem::new(self.children(source_item.child_blocks()));
             if let ListItemMarker::DefinedTerm { term, source, .. } = source_item.list_item_marker()
             {
@@ -1119,13 +1136,36 @@ impl Mapper {
             }
             items.push(item);
         }
+        mapped.push(whole_list(kind, head, items));
+        mapped
+    }
 
-        let presentation = self.list_presentation(block, kind, list.is_checklist());
+    /// The title and the presentation that the lines `above` an item at
+    /// `place` declare for the list it begins.
+    ///
+    /// The parser reads them and keeps little of it, so they are parsed again,
+    /// in front of a list of their own and under the attributes that hold
+    /// here.
+    fn list_head(
+        &mut self,
+        above: &str,
+        kind: ListKind,
+        place: SourceLocation,
+    ) -> (Option<InlineText>, ListPresentation) {
+        let mut parser = self.current.hand_over(new_parser(self.today));
+        let source = format!("{}\n* item\n", above.trim());
+        let parsed = contain("", || parser.parse(&source)).ok();
+        let Some(list) = parsed
+            .as_ref()
+            .and_then(|parsed| parsed.child_blocks().next())
+        else {
+            return (None, ListPresentation::stacked());
+        };
 
-        self.titled(
-            block,
-            Block::List(List::new(kind, items).with_presentation(presentation)),
-        )
+        let title = list
+            .title_content()
+            .map(|title| self.inline(title.inlines(), place));
+        (title, self.list_presentation(list.attrlist(), kind, place))
     }
 
     /// Reads a list's attribute list for how it asked to be set.
@@ -1135,19 +1175,13 @@ impl Mapper {
     /// must never cost an author their content.
     fn list_presentation(
         &mut self,
-        block: &SourceBlock<'_>,
+        attrlist: Option<&Attrlist<'_>>,
         kind: ListKind,
-        is_checklist: bool,
+        place: SourceLocation,
     ) -> ListPresentation {
         let mut presentation = ListPresentation::stacked();
 
-        // Read from the items rather than declared, so it comes first and a
-        // declared style can still have its say.
-        if is_checklist {
-            presentation = presentation.with_form(ListForm::Checklist);
-        }
-
-        if let Some(attrlist) = block.attrlist() {
+        if let Some(attrlist) = attrlist {
             if let Some(style) = attrlist.block_style() {
                 if let Some(marker) = ListMarker::from_style(style) {
                     presentation = presentation.with_marker(marker);
@@ -1156,14 +1190,14 @@ impl Mapper {
                 } else if style != GLOSSARY_STYLE || kind != ListKind::Description {
                     // A glossary is a description list by another name, so
                     // that style alone asks for nothing further.
-                    self.skip(format!("list style {style:?}"), block.span());
+                    self.skip_at(format!("list style {style:?}"), place);
                 }
             }
 
             if let Some(start) = attrlist.named_attribute(START_ATTRIBUTE) {
                 match ListStart::parse(start.value()) {
                     Ok(declared) => presentation = presentation.with_start(declared),
-                    Err(error) => self.skip(error.to_string(), block.span()),
+                    Err(error) => self.skip_at(error.to_string(), place),
                 }
             }
         }
@@ -1178,16 +1212,13 @@ impl Mapper {
 
     /// Wraps a mapped block in its title, if the source gave it one.
     fn titled(&mut self, source: &SourceBlock<'_>, mapped: Block) -> Vec<Block> {
-        match source.title_content() {
-            Some(title) => {
-                let title = self.inline(title.inlines(), location_of(source.span()));
-                vec![Block::Titled {
-                    title,
-                    block: Box::new(mapped),
-                }]
-            }
-            None => vec![mapped],
-        }
+        vec![under(self.title(source), mapped)]
+    }
+
+    /// The title the source gave a block.
+    fn title(&mut self, source: &SourceBlock<'_>) -> Option<InlineText> {
+        let title = source.title_content()?;
+        Some(self.inline(title.inlines(), location_of(source.span())))
     }
 
     /// Maps a run of inline nodes as prose under the normal substitutions,
@@ -1261,6 +1292,63 @@ const CONTENTS: &str = "table of contents";
 
 /// How deep the table of contents goes when the document does not say.
 const DEFAULT_CONTENTS_DEPTH: i64 = 2;
+
+/// `block` under its title, if it has one.
+fn under(title: Option<InlineText>, block: Block) -> Block {
+    match title {
+        Some(title) => Block::Titled {
+            title,
+            block: Box::new(block),
+        },
+        None => block,
+    }
+}
+
+/// Builds a list of `items` with the title and the presentation it was given.
+fn whole_list(
+    kind: ListKind,
+    (title, mut presentation): (Option<InlineText>, ListPresentation),
+    items: Vec<ListItem>,
+) -> Block {
+    // A style the source declares has its say over what the items look like.
+    let is_checklist = items.iter().any(|item| item.checkbox().is_some());
+    if is_checklist && presentation.form() == ListForm::Stacked {
+        presentation = presentation.with_form(ListForm::Checklist);
+    }
+    let list = List::new(kind, items).with_presentation(presentation);
+    under(title, Block::List(list))
+}
+
+/// What stands between an item and the one before it if it begins a list of its
+/// own, though the parser has it in `list`: its title and its attributes.
+///
+/// For Asciidoctor, either of them after a blank line ends a list. The parser
+/// mostly does the same, but after a block attached to an item it can miss them
+/// and go on with the list.
+fn begins_a_list<'src>(
+    list: &SourceList<'src>,
+    before: &SourceListItem<'src>,
+    item: &SourceListItem<'src>,
+) -> Option<&'src str> {
+    // Not where the item ends, which can be after what is looked for.
+    let held = before.child_blocks().last();
+    let held = held.map_or_else(|| before.list_item_marker().span(), HasSpan::span);
+
+    let start = list.span().byte_offset();
+    let text = list.span().data();
+    let end = held.byte_offset() + held.data().len() - start;
+    let end = text.get(..end)?.trim_end().len();
+    let between = text.get(end..item.span().byte_offset() - start)?;
+
+    let declares = |line: &str| line.starts_with(['.', '[']);
+    let is_aside = |line: &str| line.starts_with("//") && !line.starts_with("////");
+    // The first is what is left of the line the item before ends on.
+    let mut lines = between.lines().skip(1);
+    let follows_blank_line = lines.find(|line| !is_aside(line))?.trim().is_empty();
+    let mut lines = lines.filter(|line| !line.trim().is_empty() && !is_aside(line));
+    let only_declarations = lines.next().is_some_and(declares) && lines.all(declares);
+    (follows_blank_line && only_declarations).then_some(between)
+}
 
 /// The ID of an anchor written at the end of a section's title.
 ///
