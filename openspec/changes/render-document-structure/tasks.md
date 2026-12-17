@@ -225,7 +225,7 @@ later groups start from a skipped report that already names what they fix.
 
 ## 6. Integration
 
-- [ ] 6.1 Render one document using every construct this change honours —
+- [x] 6.1 Render one document using every construct this change honours —
       a book with numbered parts, numbered chapters, an appendix, a glossary,
       a header with subtitle, authors and revision, and a table of contents —
       and read the pages rather than trusting the suite. Where Asciidoctor PDF
@@ -235,8 +235,14 @@ later groups start from a skipped report that already names what they fix.
       signifier-free contents entries, an unnumbered glossary, and the
       appendix caption appearing as the specs describe, with nothing in the
       skipped report but what is deliberately unhonoured.
-- [ ] 6.2 Run `scripts/ci/gate.sh`, holding the 90% coverage floor without
+      **Done:** a ten-page book rendered here and by asciidoctor-pdf
+      2.3.28. Every heading and every contents entry has the same text, and
+      the same thing is on each page. What differs is the theme's: emails on
+      the title page, page numbers counted from the first page, and how a
+      description list is laid out. Nothing was reported as skipped.
+- [x] 6.2 Run `scripts/ci/gate.sh`, holding the 90% coverage floor without
       lowering it. Verified by a green gate across all eighteen jobs.
+      **Done:** all eighteen jobs green, 97.16% line coverage.
 
 ## Workflow follow-up
 
