@@ -28,7 +28,7 @@ pub enum TitlePage {
 pub enum StartAt {
     /// The cover. There are no covers yet, so this is the title page.
     Cover,
-    /// The title page, or the table of contents where there is none.
+    /// The title page, or the first page where there is none.
     Title,
     /// The table of contents, or the body where it has no page of its own.
     Contents,
@@ -99,9 +99,10 @@ impl AuthorTemplate {
         while let Some((before, after)) = rest.split_once('{') {
             text.push_str(before);
             let Some((name, after)) = after.split_once('}') else {
+                // Nothing is closed from here on.
                 text.push('{');
                 rest = after;
-                continue;
+                break;
             };
             let reference = match name {
                 "author" => Reference::Author,
@@ -453,6 +454,18 @@ mod tests {
     #[test]
     fn a_brace_that_closes_nothing_is_text() {
         assert_eq!(line("{author} } {"), "Ann } {, Bob } {, Cy } {");
+        assert_eq!(line("{author} {a{b"), "Ann {a{b, Bob {a{b, Cy {a{b");
+    }
+
+    #[test]
+    fn braces_that_never_close_are_read_once() {
+        // Looked for again from each of them, the end is a long way off.
+        let braces = "{".repeat(1_000_000);
+
+        assert_eq!(
+            line(&format!("{{author}}{braces}")).len(),
+            "Ann, Bob, Cy".len() + 3 * braces.len()
+        );
     }
 
     #[test]
