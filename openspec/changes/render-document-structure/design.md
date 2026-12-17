@@ -275,7 +275,14 @@ The first version of this design compared both halves with the parser's two
 strings instead. That check fails for a title holding a character reference
 (`= Section &#167;4: The rule`), whose string form keeps the reference as
 typed, and the fallback would then put the reference on the page. Asking
-whether the cut is the last one answers the question the comparison was for.
+whether the cut is the last one answers the question the comparison was for,
+and does not depend on how the parser's strings spell a reference.
+
+**Known limitation:** the fallback itself still reads those strings, so a title
+whose last separator is inside a span *and* which holds a character reference
+(`= Ann &#167; *Bob: Sub*`) shows the reference as typed. It is the same defect
+quote attributions have in `map_plain_text`, and is fixed with it, separately;
+nothing here needs to change when it is.
 
 This does not read structure back out of a string. The tree is still the only
 source of structure, and the separator is text the language itself defines as

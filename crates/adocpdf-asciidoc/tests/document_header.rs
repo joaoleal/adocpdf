@@ -116,6 +116,20 @@ fn a_character_reference_in_a_title_does_not_cost_it_its_subtitle() {
 }
 
 #[test]
+fn a_character_reference_in_a_title_does_not_cost_it_its_formatting() {
+    let document = document("= Ann &#167; *Bob*: Sub\n");
+
+    assert_eq!(
+        document.title().unwrap().nodes(),
+        [
+            InlineNode::text("Ann \u{a7} "),
+            InlineNode::styled(InlineStyle::Strong, vec![InlineNode::text("Bob")]),
+        ]
+    );
+    assert_eq!(document.subtitle(), Some(&text("Sub")));
+}
+
+#[test]
 fn a_title_set_by_attribute_has_a_subtitle_too() {
     assert_eq!(
         titles(":doctitle: Main: Sub\n\nBody.\n"),
