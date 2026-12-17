@@ -138,5 +138,5 @@ fn what_such_a_list_asks_for_in_vain_is_reported_where_it_is() {
 
     assert_eq!(skipped.len(), 1, "got {skipped:?}");
     assert_eq!(skipped[0].construct, r#"list style "upperroman""#);
-    assert_eq!(skipped[0].location.line, 8);
+    assert_eq!(skipped[0].location.line, 7);
 }

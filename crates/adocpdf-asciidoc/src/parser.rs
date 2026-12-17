@@ -17,8 +17,10 @@
 //!   citation title, has no tree upstream; it is read as rendered text, with
 //!   [`crate::inline::PlainTextRenderer`] installed so that text is plain.
 
+use std::borrow::Cow;
 use std::convert::identity;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 
 use adocpdf_adapters::calendar::unix_timestamp;
 use adocpdf_core::document::{
@@ -39,8 +41,8 @@ use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct
 use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
 use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
-    AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
-    ListBlock as SourceList, ListItem as SourceListItem, ListItemMarker,
+    AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedBlock,
+    CompoundDelimitedContext, IsBlock, ListBlock as SourceList, ListItemMarker,
     ListType as SourceListType, QuoteType as SourceQuoteType, SectionBlock,
     SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
 };
@@ -55,6 +57,7 @@ use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
 use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
+use crate::reading::{Reading, is_directive};
 use crate::settings;
 use crate::substitutions::{Defaults, replacements};
 
@@ -95,10 +98,12 @@ impl AsciidocParser {
 
 impl DocumentParser for AsciidocParser {
     fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
-        let mut parser = new_parser(today);
-        let parsed = contain(origin, || parser.parse(source))?;
+        let resolved = resolved(source, origin, today)?;
+        let reading = Reading::of(&resolved);
+        let mut parser = new_parser(origin, today);
+        let parsed = contain(origin, || parser.parse(reading.text()))?;
 
-        let mut mapper = Mapper::new(&parsed, today);
+        let mut mapper = Mapper::new(&parsed, &reading);
         let document = mapper.document(&parsed);
 
         // An unresolved attribute reference is not a block the mapper walks
@@ -111,8 +116,18 @@ impl DocumentParser for AsciidocParser {
                     construct: format!("reference to attribute {name:?}, which is not set"),
                     location: location_of(warning.source),
                 });
+            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
+                mapper.skipped.push(SkippedConstruct {
+                    construct: format!("what is inside more than {depth} blocks"),
+                    location: location_of(warning.source),
+                });
             }
         }
+
+        for skipped in &mut mapper.skipped {
+            skipped.location = reading.location(skipped.location);
+        }
+        mapper.skipped.extend_from_slice(reading.skipped());
 
         Ok(ParseOutcome {
             document,
@@ -121,8 +136,31 @@ impl DocumentParser for AsciidocParser {
     }
 }
 
-/// The parser as this renderer sets it up.
-fn new_parser(today: Date) -> Parser {
+/// The source with its conditionals and includes resolved, if it has any.
+fn resolved<'src>(
+    source: &'src str,
+    origin: &str,
+    today: Date,
+) -> Result<Cow<'src, str>, DomainError> {
+    let is_directive = |line: &str| is_directive(line.strip_prefix('\\').unwrap_or(line));
+    if !source.lines().any(is_directive) {
+        return Ok(Cow::Borrowed(source));
+    }
+    let mut parser = new_parser(origin, today);
+    let parsed = contain(origin, || parser.parse(source))?;
+    let text: Vec<String> = (parsed.span().data().lines())
+        .map(|line| {
+            // What is left was escaped, and has to be again.
+            let escape = if is_directive(line) { "\\" } else { "" };
+            format!("{escape}{line}")
+        })
+        .collect();
+    Ok(Cow::Owned(text.join("\n") + "\n"))
+}
+
+/// The parser as this renderer sets it up, for the document at `origin`.
+fn new_parser(origin: &str, today: Date) -> Parser {
+    let name = Path::new(origin).file_stem().unwrap_or_default();
     Parser::default()
         // The most restrictive mode: no includes, no file-reading macros.
         // A document must not be able to widen its own access.
@@ -136,6 +174,12 @@ fn new_parser(today: Date) -> Parser {
         // rather than HTML, and keeps the inherited defaults away from
         // the disk.
         .with_inline_renderer(PlainTextRenderer)
+        // Text is all the parser gets, so it cannot know the file's name.
+        .with_intrinsic_attribute(
+            "docname",
+            name.to_string_lossy(),
+            ModificationContext::ApiOnly,
+        )
         // Asks the parser to say when a document references an attribute
         // that was never set. Without this it silently leaves the
         // reference as written, and the author is never told which name
@@ -191,8 +235,8 @@ fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainEr
 }
 
 /// Maps parsed blocks into the document model, collecting what it cannot.
-struct Mapper {
-    today: Date,
+struct Mapper<'r> {
+    reading: &'r Reading<'r>,
     skipped: Vec<SkippedConstruct>,
     doctype: Doctype,
     /// The attributes as the header leaves them, which settle everything that
@@ -291,9 +335,9 @@ impl Contents {
     }
 }
 
-impl Mapper {
+impl<'r> Mapper<'r> {
     /// Reads what the document says about itself as a whole.
-    fn new(parsed: &SourceDocument<'_>, today: Date) -> Self {
+    fn new(parsed: &SourceDocument<'_>, reading: &'r Reading<'r>) -> Self {
         let header = Attributes::of_header(parsed.header());
         let doctype = match header.value("doctype") {
             Some("book") => Doctype::Book,
@@ -301,7 +345,7 @@ impl Mapper {
         };
         let mode = header.toc_mode();
         let mut mapper = Self {
-            today,
+            reading,
             skipped: Vec::new(),
             doctype,
             numbering: Numbering::new(Rules {
@@ -593,6 +637,28 @@ impl Mapper {
         self.decoded(map_plain_text(text), SourceLocation::START)
     }
 
+    /// Maps a delimited block that holds others, or only what it holds if it is
+    /// there for no other reason than to keep that together.
+    fn container(
+        &mut self,
+        compound: &CompoundDelimitedBlock<'_>,
+        block: &SourceBlock<'_>,
+    ) -> Vec<Block> {
+        let body = self.children(compound.child_blocks());
+        if self.reading.is_group(location_of(block.span()).line) {
+            return body;
+        }
+        let kind = match compound.context_kind() {
+            CompoundDelimitedContext::Example => ContainerKind::Example,
+            CompoundDelimitedContext::Sidebar => ContainerKind::Sidebar,
+            CompoundDelimitedContext::Open if block.declared_style() == Some(ABSTRACT_STYLE) => {
+                ContainerKind::Abstract
+            }
+            CompoundDelimitedContext::Open => ContainerKind::Open,
+        };
+        self.titled(block, Block::Container(Container::new(kind, body)))
+    }
+
     /// Maps one parsed block into zero or more model blocks.
     ///
     /// Zero or more rather than exactly one because some parsed blocks are not
@@ -644,21 +710,7 @@ impl Mapper {
 
             SourceBlock::Quote(quote) => self.quotation(quote, block),
 
-            SourceBlock::CompoundDelimited(compound) => {
-                let kind = match compound.context_kind() {
-                    CompoundDelimitedContext::Example => ContainerKind::Example,
-                    CompoundDelimitedContext::Sidebar => ContainerKind::Sidebar,
-                    CompoundDelimitedContext::Open
-                        if block.declared_style() == Some(ABSTRACT_STYLE) =>
-                    {
-                        ContainerKind::Abstract
-                    }
-                    CompoundDelimitedContext::Open => ContainerKind::Open,
-                };
-                let body = self.children(compound.child_blocks());
-
-                self.titled(block, Block::Container(Container::new(kind, body)))
-            }
+            SourceBlock::CompoundDelimited(compound) => self.container(compound, block),
 
             SourceBlock::Break(source_break) => {
                 let kind = match source_break.type_() {
@@ -1207,26 +1259,16 @@ impl Mapper {
             _ => ListKind::Unordered,
         };
 
-        let mut mapped = Vec::new();
         let title = self.title(block);
-        let presentation =
-            self.list_presentation(block.attrlist(), kind, location_of(block.span()));
-        let mut head = (title, presentation);
+        let place = location_of(block.span());
+        let mut presentation = self.list_presentation(block.attrlist(), kind, place);
+
         let mut items = Vec::new();
-        let mut before: Option<&SourceListItem<'_>> = None;
         for child in list.child_blocks() {
             let SourceBlock::ListItem(source_item) = child else {
                 continue;
             };
-
             self.report_unhonoured(child);
-            let above = before
-                .replace(source_item)
-                .and_then(|before| begins_a_list(list, before, source_item));
-            if let Some(above) = above {
-                mapped.push(whole_list(kind, head, std::mem::take(&mut items)));
-                head = self.list_head(above, kind, location_of(child.span()));
-            }
 
             let mut item = ListItem::new(self.children(source_item.child_blocks()));
             if let ListItemMarker::DefinedTerm { term, source, .. } = source_item.list_item_marker()
@@ -1240,36 +1282,14 @@ impl Mapper {
             }
             items.push(item);
         }
-        mapped.push(whole_list(kind, head, items));
-        mapped
-    }
 
-    /// The title and the presentation that the lines `above` an item at
-    /// `place` declare for the list it begins.
-    ///
-    /// The parser reads them and keeps little of it, so they are parsed again,
-    /// in front of a list of their own and under the attributes that hold
-    /// here.
-    fn list_head(
-        &mut self,
-        above: &str,
-        kind: ListKind,
-        place: SourceLocation,
-    ) -> (Option<InlineText>, ListPresentation) {
-        let mut parser = self.current.hand_over(new_parser(self.today));
-        let source = format!("{}\n* item\n", above.trim());
-        let parsed = contain("", || parser.parse(&source)).ok();
-        let Some(list) = parsed
-            .as_ref()
-            .and_then(|parsed| parsed.child_blocks().next())
-        else {
-            return (None, ListPresentation::stacked());
-        };
-
-        let title = list
-            .title_content()
-            .map(|title| self.inline(title.inlines(), place));
-        (title, self.list_presentation(list.attrlist(), kind, place))
+        // A style the source declares has its say over what the items look like.
+        let is_checklist = items.iter().any(|item| item.checkbox().is_some());
+        if is_checklist && presentation.form() == ListForm::Stacked {
+            presentation = presentation.with_form(ListForm::Checklist);
+        }
+        let list = List::new(kind, items).with_presentation(presentation);
+        vec![under(title, Block::List(list))]
     }
 
     /// Reads a list's attribute list for how it asked to be set.
@@ -1412,52 +1432,6 @@ fn under(title: Option<InlineText>, block: Block) -> Block {
         },
         None => block,
     }
-}
-
-/// Builds a list of `items` with the title and the presentation it was given.
-fn whole_list(
-    kind: ListKind,
-    (title, mut presentation): (Option<InlineText>, ListPresentation),
-    items: Vec<ListItem>,
-) -> Block {
-    // A style the source declares has its say over what the items look like.
-    let is_checklist = items.iter().any(|item| item.checkbox().is_some());
-    if is_checklist && presentation.form() == ListForm::Stacked {
-        presentation = presentation.with_form(ListForm::Checklist);
-    }
-    let list = List::new(kind, items).with_presentation(presentation);
-    under(title, Block::List(list))
-}
-
-/// What stands between an item and the one before it if it begins a list of its
-/// own, though the parser has it in `list`: its title and its attributes.
-///
-/// For Asciidoctor, either of them after a blank line ends a list. The parser
-/// mostly does the same, but after a block attached to an item it can miss them
-/// and go on with the list.
-fn begins_a_list<'src>(
-    list: &SourceList<'src>,
-    before: &SourceListItem<'src>,
-    item: &SourceListItem<'src>,
-) -> Option<&'src str> {
-    // Not where the item ends, which can be after what is looked for.
-    let held = before.child_blocks().last();
-    let held = held.map_or_else(|| before.list_item_marker().span(), HasSpan::span);
-
-    let start = list.span().byte_offset();
-    let text = list.span().data();
-    let end = held.byte_offset() + held.data().len() - start;
-    let end = text.get(..end)?.trim_end().len();
-    let between = text.get(end..item.span().byte_offset() - start)?;
-
-    let declares = |line: &str| line.starts_with(['.', '[']);
-    let is_aside = |line: &str| line.starts_with("//") && !line.starts_with("////");
-    // The first is what is left of the line the item before ends on.
-    let mut lines = between.lines().skip(1);
-    let follows_blank_line = lines.find(|line| !is_aside(line))?.trim().is_empty();
-    let mut lines = lines.filter(|line| !line.trim().is_empty() && !is_aside(line));
-    let only_declarations = lines.next().is_some_and(declares) && lines.all(declares);
-    (follows_blank_line && only_declarations).then_some(between)
 }
 
 /// The ID of an anchor written at the end of a section's title.
