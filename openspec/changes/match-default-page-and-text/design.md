@@ -88,6 +88,24 @@ the commit that changes it.
 **D8. Page attributes** follow the others: the document's, its theme's, the
 default. Page size names are a table in `adocpdf-theme`, used for both.
 
+**D9. `[abstract]` on a paragraph or an open block is an abstract**, and is not
+reported. This reverses `render-document-structure`'s D9, archived on
+2026-12-17, which reported the style and set the text without it until a later
+change gave the abstract its look. That change is this one, and the reference
+was measured once tier 2 was in: Asciidoctor PDF 2.3.24 makes both an abstract.
+The same paragraph, written once with `[abstract]` and once inside an
+`[abstract]` open block, gave the same page in each program:
+
+| | first line, top to bottom | second line | first word |
+|---|---|---|---|
+| Asciidoctor PDF, both forms | 86.12 to 103.80 | 109.00 to 126.68 | `A` at 48.24, `single` at 63.22 |
+| Ours, both forms | 86.11 to 103.81 | 108.99 to 126.69 | `A` at 48.24, `single` at 63.21 |
+
+Before the change ours set the open block as an abstract and still reported
+`block style "abstract"`, and set the paragraph as body text, which a reader
+sees at once as smaller type. On an example or a listing the style is still
+reported, as nothing there acts on it.
+
 ## Boundaries
 
 - **Dependency direction.** Unchanged; `architecture.toml` is not touched.
