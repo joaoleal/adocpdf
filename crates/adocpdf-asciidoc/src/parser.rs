@@ -22,9 +22,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use adocpdf_adapters::calendar::unix_timestamp;
 use adocpdf_core::document::{
     Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, Document, HeadingLevel,
-    InlineText, List, ListItem, ListKind, Paragraph, Quotation, QuotationKind, Section, Verbatim,
-    VerbatimKind,
+    InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Quotation, QuotationKind, Section,
+    Verbatim, VerbatimKind,
 };
+use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{
     Alignment, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart, ParagraphPresentation,
 };
@@ -36,10 +37,11 @@ use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
     ListItemMarker, ListType as SourceListType, QuoteType as SourceQuoteType, SimpleBlockStyle,
 };
+use asciidoc_parser::document::InterpretedValue;
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
 use asciidoc_parser::parser::ModificationContext;
 use asciidoc_parser::warnings::WarningType;
-use asciidoc_parser::{HasSpan, Parser, ReferenceTime, SafeMode, Span};
+use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
 use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
@@ -116,20 +118,7 @@ impl DocumentParser for AsciidocParser {
             mapper.skip_at(format!("role {role:?}"), SourceLocation::START);
         }
 
-        let mut document = Document::new();
-        if let Some(title) = parsed.header().title_inlines() {
-            // The document title is inline content like any other. It used to
-            // be taken verbatim from `doctitle()`, which returns *rendered*
-            // output — so a title reading `= *Bold* Title` put a literal
-            // `<strong>` on the page.
-            document = document.with_title(mapper.inline(title, SourceLocation::START));
-        } else if let Some(title) = parsed.doctitle() {
-            // A title set by the `doctitle` attribute has no tree upstream,
-            // even when a title line is also present, so it is read as the
-            // text `PlainTextRenderer` made of it, as an attribution is.
-            document =
-                document.with_title(mapper.decoded(map_plain_text(title), SourceLocation::START));
-        }
+        let mut document = mapper.header(&parsed);
         for block in parsed.child_blocks() {
             for mapped in mapper.blocks(block) {
                 document = document.with_block(mapped);
@@ -205,6 +194,71 @@ struct Mapper {
 }
 
 impl Mapper {
+    /// Maps the title and everything the header says beneath it.
+    ///
+    /// Without a title there is no header to set: an `:author:` entry alone is
+    /// metadata, which is how Asciidoctor PDF treats it too.
+    fn header(&mut self, parsed: &SourceDocument<'_>) -> Document {
+        let mut document = Document::new();
+
+        let title = if let Some(title) = parsed.header().title_inlines() {
+            // The document title is inline content like any other. It used to
+            // be taken verbatim from `doctitle()`, which returns *rendered*
+            // output — so a title reading `= *Bold* Title` put a literal
+            // `<strong>` on the page.
+            self.inline(title, SourceLocation::START)
+        } else if let Some(title) = parsed.doctitle() {
+            // A title set by the `doctitle` attribute has no tree upstream,
+            // even when a title line is also present, so it is read as the
+            // text `PlainTextRenderer` made of it, as an attribution is.
+            self.plain(title)
+        } else {
+            return document;
+        };
+
+        let header = parsed.header();
+        if let (Some(main), Some(subtitle)) = (header.main_title(), header.subtitle()) {
+            // Only where the split cannot be made in the tree are the parser's
+            // own strings used: they lose the title's formatting.
+            let (main, subtitle) = split_title(&title, &title_separator(parsed))
+                .unwrap_or_else(|| (self.plain(main), self.plain(subtitle)));
+            document = document.with_title(main).with_subtitle(subtitle);
+        } else {
+            document = document.with_title(title);
+        }
+
+        for author in header.authors() {
+            let mut mapped = Author::new(self.plain(author.name()));
+            if let Some(email) = author.email() {
+                mapped = mapped.with_email(self.plain(email));
+            }
+            document = document.with_author(mapped);
+        }
+
+        // Read from the attributes rather than from the revision line, which
+        // sets them: an author may write `:revnumber:` instead, and then there
+        // is no line.
+        let mut revision = Revision::new();
+        if let Some(label) = attribute(parsed, "version-label") {
+            revision = revision.with_label(self.plain(&label));
+        }
+        if let Some(number) = attribute(parsed, "revnumber") {
+            revision = revision.with_number(self.plain(&number));
+        }
+        if let Some(date) = attribute(parsed, "revdate") {
+            revision = revision.with_date(self.plain(&date));
+        }
+        if let Some(remark) = attribute(parsed, "revremark") {
+            revision = revision.with_remark(self.plain(&remark));
+        }
+        document.with_revision(revision)
+    }
+
+    /// Maps text that exists only as a string upstream.
+    fn plain(&mut self, text: &str) -> InlineText {
+        self.decoded(map_plain_text(text), SourceLocation::START)
+    }
+
     /// Maps one parsed block into zero or more model blocks.
     ///
     /// Zero or more rather than exactly one because some parsed blocks are not
@@ -702,6 +756,59 @@ impl Mapper {
             location,
         });
     }
+}
+
+/// The value of a document attribute, if it is set to something.
+fn attribute(parsed: &SourceDocument<'_>, name: &str) -> Option<String> {
+    match parsed.attribute_value(name) {
+        InterpretedValue::Value(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
+/// What divides a title from its subtitle in this document.
+fn title_separator(parsed: &SourceDocument<'_>) -> String {
+    let separator = attribute(parsed, "title-separator").unwrap_or_else(|| ":".to_owned());
+    format!("{separator} ")
+}
+
+/// Divides a title's tree at the last `separator`, keeping its formatting.
+///
+/// `None` when the last separator is inside a span, as in `= A *B: C*`: there
+/// is no way to cut there without deciding what becomes of the span.
+///
+/// No structure is read out of text here. The language itself defines the
+/// separator as the divider, the tree stays a tree on both sides of the cut,
+/// and the caller asks only once the parser has said there is a subtitle.
+fn split_title(title: &InlineText, separator: &str) -> Option<(InlineText, InlineText)> {
+    let nodes = title.nodes();
+    let (index, text, at) =
+        nodes
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, node)| match node {
+                InlineNode::Text(text) => text.rfind(separator).map(|at| (index, text, at)),
+                _ => None,
+            })?;
+
+    let side = |before: &[InlineNode], text: &str, after: &[InlineNode]| {
+        let mut side = before.to_vec();
+        if !text.is_empty() {
+            side.push(InlineNode::text(text));
+        }
+        side.extend_from_slice(after);
+        InlineText::from_nodes(side)
+    };
+    let main = side(nodes.get(..index)?, text.get(..at)?, &[]);
+    let subtitle = side(
+        &[],
+        text.get(at + separator.len()..)?,
+        nodes.get(index + 1..)?,
+    );
+
+    // A later separator inside a span is the one that divides the title.
+    (!subtitle.plain_text().contains(separator)).then_some((main, subtitle))
 }
 
 /// The context the parser gives a heading that opens no section.

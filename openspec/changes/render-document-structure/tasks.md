@@ -36,28 +36,38 @@ later groups start from a skipped report that already names what they fix.
 
 ## 2. The document header
 
-- [ ] 2.1 Add `Author`, `Revision` and the subtitle to `adocpdf-core`'s
+- [x] 2.1 Add `Author`, `Revision` and the subtitle to `adocpdf-core`'s
       `Document` (design D6). Verified by unit tests that a document carries
       them and that a document without them is unchanged, including
       `is_empty`.
-- [ ] 2.2 Map authors and the revision line with `map_plain_text`. Verified by
+      **Done:** `header.rs` in `adocpdf-core`; `is_empty` now counts any part
+      of a header.
+- [x] 2.2 Map authors and the revision line with `map_plain_text`. Verified by
       mapper tests over two authors with emails, a revision with number, date
       and remark, a revision with a number only, and an author name containing
       `&` (settles the escaping question in D6).
-- [ ] 2.3 Split the subtitle from the title's inline tree, falling back to the
+      **Done:** the parser's strings are already unescaped, because
+      `PlainTextRenderer` is installed, so `name()` is used. The revision is
+      read from its attributes, so `:revnumber:` works without a line.
+- [x] 2.3 Split the subtitle from the title's inline tree, falling back to the
       parser's strings when the two disagree (design D6). Verified by mapper
       tests: a plain subtitle; a bold word in the main title stays bold; a
       separator only inside bold falls back; a document-set `title-separator`
       is honoured; a title without a separator has no subtitle.
-- [ ] 2.4 Plan and emit the header for an article: subtitle set apart from the
+      **Done:** the check against the parser's strings became a check that the
+      cut is at the last separator (design D6, revised).
+- [x] 2.4 Plan and emit the header for an article: subtitle set apart from the
       title, then authors and revision, every field through
       `markup::string_literal`. Verified by a planner test, an emitter test, a
       render-level test that every field reaches the page text and the
       separator does not, and new header cases in
       `crates/adocpdf-typst/tests/injection.rs`.
-- [ ] 2.5 Mark "Subtitle" and "Author and revision lines" `honoured` with
+      **Done:** `document_header.rs` in both `adocpdf-asciidoc` and
+      `adocpdf-cli`; one injection case covering all seven fields.
+- [x] 2.5 Mark "Subtitle" and "Author and revision lines" `honoured` with
       samples in `docs/asciidoc-support.md`, and update `README.md`'s "What
       works today". Verified by green `support_inventory.rs`.
+      **Done.**
 
 ## 3. Numbering, appendices and special sections
 

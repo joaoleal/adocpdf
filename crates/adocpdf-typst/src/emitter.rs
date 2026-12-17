@@ -21,6 +21,7 @@ use adocpdf_core::document::{
     ListKind, QuotationKind, Verbatim,
 };
 use adocpdf_core::geometry::PageGeometry;
+use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{Alignment, ListForm, ListPresentation, ParagraphPresentation};
 use adocpdf_core::theme::{Theme, ThemeTransition};
 use adocpdf_core::typography::Typography;
@@ -30,6 +31,9 @@ use crate::markup::string_literal;
 
 /// How much larger than body text the document title is set.
 const TITLE_SCALE: f64 = 1.8;
+
+/// How much larger than body text the subtitle is set.
+const SUBTITLE_SCALE: f64 = 1.3;
 
 /// How much larger than body text a lead paragraph is set.
 ///
@@ -87,15 +91,10 @@ struct Emitter {
 impl Emitter {
     fn item(&mut self, item: &PlanItem) {
         match item {
-            PlanItem::Title(text) => {
-                let size = points(self.body_size_points * TITLE_SCALE);
-                let _ = writeln!(
-                    self.out,
-                    "#align(center, text(size: {size}, weight: \"bold\", {}))",
-                    self.inline(text)
-                );
-                let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
-            }
+            PlanItem::Title(text) => self.title(text),
+            PlanItem::Subtitle(text) => self.subtitle(text),
+            PlanItem::Authors(authors) => self.authors(authors),
+            PlanItem::Revision(revision) => self.revision(revision),
             PlanItem::Heading { text, level } => {
                 // The size is named rather than left to the engine, which sets
                 // every level below the second at body size — so a document
@@ -142,6 +141,77 @@ impl Emitter {
             PlanItem::Group { kind, children } => self.group(kind, children),
             PlanItem::ThemeChange { theme, transition } => self.theme_change(theme, *transition),
         }
+    }
+
+    fn title(&mut self, text: &InlineText) {
+        let size = points(self.body_size_points * TITLE_SCALE);
+        let _ = writeln!(
+            self.out,
+            "#align(center, text(size: {size}, weight: \"bold\", {}))",
+            self.inline(text)
+        );
+        let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+    }
+
+    /// Italic as well as smaller than the title, so that it reads as a second
+    /// title rather than as the end of the first.
+    fn subtitle(&mut self, text: &InlineText) {
+        let size = points(self.body_size_points * SUBTITLE_SCALE);
+        let content = format!(
+            "text(size: {size}, style: \"italic\", {})",
+            self.inline(text)
+        );
+        self.header_line(&content);
+    }
+
+    /// Emits one line of the header, centred beneath the title.
+    fn header_line(&mut self, content: &str) {
+        let _ = writeln!(self.out, "#align(center, {content})");
+        let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+    }
+
+    fn authors(&mut self, authors: &[Author]) {
+        let content = authors
+            .iter()
+            .map(|author| self.author(author))
+            .collect::<Vec<_>>()
+            .join(r#" + ", " + "#);
+        self.header_line(&content);
+    }
+
+    /// An author's name, with the address in angle brackets if there is one.
+    fn author(&self, author: &Author) -> String {
+        let name = self.inline(author.name());
+        match author.email() {
+            Some(email) => format!(r#"{name} + " <" + {} + ">""#, self.inline(email)),
+            None => name,
+        }
+    }
+
+    /// The revision as `Version 1.2, 2026-01-02: the remark`, leaving out
+    /// whatever the source did not give along with its separator.
+    fn revision(&mut self, revision: &Revision) {
+        let mut parts: Vec<String> = Vec::new();
+
+        if let Some(number) = revision.number() {
+            let number = self.inline(number);
+            parts.push(match revision.label() {
+                Some(label) => format!(r#"{} + " " + {number}"#, self.inline(label)),
+                None => number,
+            });
+        }
+        if let Some(date) = revision.date() {
+            parts.push(self.inline(date));
+        }
+
+        let mut content = parts.join(r#" + ", " + "#);
+        if let Some(remark) = revision.remark() {
+            if !content.is_empty() {
+                content.push_str(r#" + ": " + "#);
+            }
+            content.push_str(&self.inline(remark));
+        }
+        self.header_line(&content);
     }
 
     /// Emits a paragraph, honouring whatever its attribute list asked for.
@@ -904,6 +974,56 @@ mod tests {
             markup.contains(&format!("size: {}pt", 11.0 * TITLE_SCALE)),
             "got:\n{markup}"
         );
+    }
+
+    #[test]
+    fn the_header_emits_each_part_with_its_separators() {
+        let document = Document::new()
+            .with_subtitle(InlineText::new("Sub"))
+            .with_author(Author::new(InlineText::new("Ann")).with_email(InlineText::new("a@x.org")))
+            .with_author(Author::new(InlineText::new("Bob")))
+            .with_revision(
+                Revision::new()
+                    .with_label(InlineText::new("Version"))
+                    .with_number(InlineText::new("1.2"))
+                    .with_date(InlineText::new("May"))
+                    .with_remark(InlineText::new("draft")),
+            );
+
+        let markup = emit_document(&document);
+
+        for expected in [
+            r#"style: "italic", "Sub""#,
+            r#"#align(center, "Ann" + " <" + "a@x.org" + ">" + ", " + "Bob")"#,
+            r#"#align(center, "Version" + " " + "1.2" + ", " + "May" + ": " + "draft")"#,
+        ] {
+            assert!(markup.contains(expected), "no {expected} in:\n{markup}");
+        }
+    }
+
+    #[test]
+    fn a_revision_omits_what_it_was_not_given() {
+        let cases = [
+            (Revision::new().with_number(InlineText::new("7")), r#""7""#),
+            (
+                Revision::new().with_remark(InlineText::new("draft")),
+                r#""draft""#,
+            ),
+            (
+                Revision::new()
+                    .with_date(InlineText::new("May"))
+                    .with_remark(InlineText::new("draft")),
+                r#""May" + ": " + "draft""#,
+            ),
+        ];
+
+        for (revision, expected) in cases {
+            let markup = emit_document(&Document::new().with_revision(revision));
+            assert!(
+                markup.contains(&format!("#align(center, {expected})\n")),
+                "no {expected} in:\n{markup}"
+            );
+        }
     }
 
     #[test]

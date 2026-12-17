@@ -8,6 +8,7 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::header::{Author, Revision};
 use crate::presentation::{ListPresentation, ParagraphPresentation};
 use crate::theme::ThemeId;
 
@@ -731,6 +732,9 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
     title: Option<InlineText>,
+    subtitle: Option<InlineText>,
+    authors: Vec<Author>,
+    revision: Revision,
     body: Vec<Block>,
 }
 
@@ -748,6 +752,27 @@ impl Document {
         self
     }
 
+    /// Sets the subtitle, the part of the title set apart from the rest.
+    #[must_use]
+    pub fn with_subtitle(mut self, subtitle: InlineText) -> Self {
+        self.subtitle = Some(subtitle);
+        self
+    }
+
+    /// Adds an author after those already named.
+    #[must_use]
+    pub fn with_author(mut self, author: Author) -> Self {
+        self.authors.push(author);
+        self
+    }
+
+    /// Says which version of the document this is.
+    #[must_use]
+    pub fn with_revision(mut self, revision: Revision) -> Self {
+        self.revision = revision;
+        self
+    }
+
     /// Appends a block to the document body.
     #[must_use]
     pub fn with_block(mut self, block: Block) -> Self {
@@ -761,16 +786,38 @@ impl Document {
         self.title.as_ref()
     }
 
+    /// The subtitle, if the document has one.
+    #[must_use]
+    pub const fn subtitle(&self) -> Option<&InlineText> {
+        self.subtitle.as_ref()
+    }
+
+    /// The document's authors, in the order the source names them.
+    #[must_use]
+    pub fn authors(&self) -> &[Author] {
+        &self.authors
+    }
+
+    /// Which version of the document this is. Empty when the source is silent.
+    #[must_use]
+    pub const fn revision(&self) -> &Revision {
+        &self.revision
+    }
+
     /// The document's top-level content.
     #[must_use]
     pub fn body(&self) -> &[Block] {
         &self.body
     }
 
-    /// Whether the document has neither a title nor any content.
+    /// Whether the document has no header and no content.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.title.is_none() && self.body.is_empty()
+        self.title.is_none()
+            && self.subtitle.is_none()
+            && self.authors.is_empty()
+            && self.revision.is_empty()
+            && self.body.is_empty()
     }
 }
 
@@ -801,6 +848,46 @@ mod tests {
     #[test]
     fn a_new_document_is_empty() {
         assert!(Document::new().is_empty());
+    }
+
+    #[test]
+    fn a_document_carries_the_rest_of_its_header() {
+        let document = Document::new()
+            .with_title(text("Report"))
+            .with_subtitle(text("A draft"))
+            .with_author(Author::new(text("Ann")))
+            .with_author(Author::new(text("Bob")))
+            .with_revision(Revision::new().with_number(text("1.2")));
+
+        assert_eq!(document.subtitle(), Some(&text("A draft")));
+        let names: Vec<String> = document
+            .authors()
+            .iter()
+            .map(|author| author.name().plain_text())
+            .collect();
+        assert_eq!(names, ["Ann", "Bob"]);
+        assert_eq!(document.revision().number(), Some(&text("1.2")));
+    }
+
+    #[test]
+    fn a_header_is_nothing_more_than_its_title_unless_told() {
+        let document = Document::new().with_title(text("Report"));
+
+        assert_eq!(document.subtitle(), None);
+        assert!(document.authors().is_empty());
+        assert!(document.revision().is_empty());
+    }
+
+    #[test]
+    fn a_document_with_any_part_of_a_header_is_not_empty() {
+        for document in [
+            Document::new().with_title(text("T")),
+            Document::new().with_subtitle(text("S")),
+            Document::new().with_author(Author::new(text("A"))),
+            Document::new().with_revision(Revision::new().with_date(text("D"))),
+        ] {
+            assert!(!document.is_empty(), "{document:?}");
+        }
     }
 
     #[test]

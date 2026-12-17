@@ -255,26 +255,31 @@ wrong. The plan is the place that already answers "where does a page break".
 (name, optional email) and `revision: Option<Revision>` (number, date, remark,
 each optional). Authors and revision have no inline tree upstream, so they are
 read with `map_plain_text`, as the attribution and the `:doctitle:` title are.
-Whether `Author::name()` is HTML-escaped by the parser's header substitutions
-is **unverified**; a test with `&` in a name settles it, and `raw_name()` is the
-fallback. The revision label (`Version`) is the `version-label` attribute,
-content again.
+The parser's strings are already unescaped, because the registered
+`PlainTextRenderer` writes characters rather than entities, so
+`Author::name()` is used as it is (a test with `&` pins it). The revision is
+read from the `revnumber`, `revdate` and `revremark` attributes, which the
+revision line sets and an author may set directly. Its label (`Version`) is
+the `version-label` attribute, content again. None of this is set without a
+title, as in Asciidoctor PDF.
 
 **The subtitle is split from the title's tree, not taken from the string.**
 Taking `main_title()` would throw away formatting the title path currently
-keeps (`= A *Bold* Title` is bold today). The mapper finds the last occurrence
-of the separator inside a **top-level text node** of `title_inlines()` and
-splits the tree there. It accepts the split only if the plain text of both
-halves equals the parser's `main_title()` and `subtitle()`; otherwise it falls
-back to those two strings, losing formatting but never the partition.
+keeps (`= A *Bold* Title` is bold today). Once the parser has said there is a
+subtitle, the mapper finds the last occurrence of the separator inside a
+**top-level text node** of the mapped title and cuts there. It accepts the cut
+only if no separator follows it inside a span; otherwise it falls back to
+`main_title()` and `subtitle()`, losing formatting but never the partition.
+
+The first version of this design compared both halves with the parser's two
+strings instead. That check fails for a title holding a character reference
+(`= Section &#167;4: The rule`), whose string form keeps the reference as
+typed, and the fallback would then put the reference on the page. Asking
+whether the cut is the last one answers the question the comparison was for.
 
 This does not read structure back out of a string. The tree is still the only
-source of structure; the separator is text the language itself defines as the
-divider, found in a text node, and the comparison with upstream only rejects a
-split the parser disagrees with (a separator inside bold, for instance).
-Whether `PlainTextRenderer`'s rendering of a title always equals
-`map_inlines(...).plain_text()` is **unverified**; a mismatch only selects the
-fallback, which is the safe direction.
+source of structure, and the separator is text the language itself defines as
+the divider, found in a text node.
 
 ### D7 — The table of contents is a block the adapter places
 

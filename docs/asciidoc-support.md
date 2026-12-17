@@ -182,10 +182,17 @@ verse block, put a line ending on the page.
 | Section numbering | `:sectnums:` | yes | scheduled | 2 | — |
 | Parts and chapters | `:doctype: book` | yes | scheduled | 2 | — |
 | Special sections | `[appendix]` `[glossary]` | yes | scheduled | 2 | — |
-| Author and revision lines | `Name <email>` | yes | scheduled | 2 | — |
-| Subtitle | `= Title: Subtitle` | yes | scheduled | 2 | — |
+| Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n\nBody.` |
+| Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n\nBody.` |
 | Table of contents | `:toc:` | yes | scheduled | 2 | — |
 | Doctype | `:doctype:` | yes | scheduled | 2 | — |
+
+**The header** is set beneath the title: the subtitle, then the authors with
+their emails as text, then the revision as `Version 1.2, 2026-01-02: remark`.
+`title-separator` and `version-label` are honoured. Asciidoctor PDF sets the
+authors and the revision only on a title page, and leaves emails out unless a
+theme asks for them; here an article shows them too. Authors and revisions
+exist upstream only as strings, so formatting inside one is not kept.
 
 ## References
 

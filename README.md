@@ -17,6 +17,8 @@ adocpdf book.adoc book.pdf
 
 - Document title, section headings (nested), paragraphs. A `[discrete]` heading
   is set as a heading and takes no part in the section hierarchy.
+- **The document header**: a subtitle (`= Title: Subtitle`), the authors with
+  their emails, and the revision line, set beneath the title.
 - **Inline formatting**: bold, italic, monospace, superscript, subscript and
   highlight, nested to any depth, plus curved quotes, em dashes, ellipses,
   arrows and the other character replacements. Attribute references resolve;

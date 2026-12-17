@@ -10,6 +10,7 @@ use adocpdf_core::document::{
     AdmonitionKind, Block, BreakKind, ContainerKind, Document, HeadingLevel, InlineText, List,
     ListKind, QuotationKind, Section, Verbatim,
 };
+use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{ListPresentation, ParagraphPresentation};
 use adocpdf_core::theme::{Theme, ThemeSet, ThemeTransition};
 
@@ -20,6 +21,12 @@ use crate::error::DomainError;
 pub enum PlanItem {
     /// The document title.
     Title(InlineText),
+    /// The subtitle, set apart from the title above it.
+    Subtitle(InlineText),
+    /// Who wrote the document. Never empty.
+    Authors(Vec<Author>),
+    /// Which version of the document this is. Never empty.
+    Revision(Revision),
     /// A section heading.
     Heading {
         /// The heading text.
@@ -170,9 +177,7 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
         items: Vec::new(),
     };
 
-    if let Some(title) = document.title() {
-        planner.push(PlanItem::Title(title.clone()));
-    }
+    planner.header(document);
 
     planner.walk(document.body(), themes)?;
 
@@ -211,6 +216,22 @@ impl Planner {
             self.current = pending;
         }
         self.items.push(item);
+    }
+
+    /// Plans the title and whatever the header says beneath it.
+    fn header(&mut self, document: &Document) {
+        if let Some(title) = document.title() {
+            self.push(PlanItem::Title(title.clone()));
+        }
+        if let Some(subtitle) = document.subtitle() {
+            self.push(PlanItem::Subtitle(subtitle.clone()));
+        }
+        if !document.authors().is_empty() {
+            self.push(PlanItem::Authors(document.authors().to_vec()));
+        }
+        if !document.revision().is_empty() {
+            self.push(PlanItem::Revision(document.revision().clone()));
+        }
     }
 
     fn walk(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<(), DomainError> {
@@ -564,6 +585,38 @@ mod tests {
                 section: "Appendix".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn the_header_is_planned_beneath_the_title_in_order() {
+        let author = Author::new(text("Ann"));
+        let revision = Revision::new().with_number(text("1.2"));
+        let document = Document::new()
+            .with_title(text("Report"))
+            .with_subtitle(text("A draft"))
+            .with_author(author.clone())
+            .with_revision(revision.clone())
+            .with_block(paragraph("Intro."));
+
+        let plan = plan_document(&document, &themes()).unwrap();
+
+        assert_eq!(
+            plan.items()[..4],
+            [
+                PlanItem::Title(text("Report")),
+                PlanItem::Subtitle(text("A draft")),
+                PlanItem::Authors(vec![author]),
+                PlanItem::Revision(revision),
+            ]
+        );
+        assert_eq!(plan.items().len(), 5);
+    }
+
+    #[test]
+    fn a_header_with_only_a_title_plans_only_a_title() {
+        let plan = plan_document(&Document::new().with_title(text("Report")), &themes()).unwrap();
+
+        assert_eq!(plan.items(), [PlanItem::Title(text("Report"))]);
     }
 
     #[test]

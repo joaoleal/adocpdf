@@ -161,3 +161,50 @@ proptest! {
         }
     }
 }
+
+// Document structure carries text of its own: names, revisions, captions,
+// signifiers and titles. Each is a separate path into the markup, so each is
+// asked the same question.
+
+use adocpdf_core::header::{Author, Revision};
+
+/// Renders a document and returns its text with the whitespace taken out,
+/// since where a line broke is not what is being asked.
+fn render_squeezed(document: &Document) -> String {
+    let plan = plan_document(document, &ThemeSet::default()).expect("the document plans");
+    let bytes = TypstRenderer::new()
+        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .expect("the document renders");
+
+    squeeze(&text_of(&bytes))
+}
+
+fn squeeze(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+/// Text written to end the call it is in and start an instruction.
+const HOSTILE: &str = r#"x") #set page(width: 1cm) #pagebreak() #text("y"#;
+
+/// How many times `document` shows the hostile text, whole.
+fn times_shown(document: &Document) -> usize {
+    render_squeezed(document).matches(&squeeze(HOSTILE)).count()
+}
+
+#[test]
+fn no_part_of_the_header_can_become_an_instruction() {
+    let hostile = || InlineText::new(HOSTILE);
+    let document = Document::new()
+        .with_title(InlineText::new("Title"))
+        .with_subtitle(hostile())
+        .with_author(Author::new(hostile()).with_email(hostile()))
+        .with_revision(
+            Revision::new()
+                .with_label(hostile())
+                .with_number(hostile())
+                .with_date(hostile())
+                .with_remark(hostile()),
+        );
+
+    assert_eq!(times_shown(&document), 7);
+}
