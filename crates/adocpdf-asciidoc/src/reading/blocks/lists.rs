@@ -140,7 +140,10 @@ impl<'src> Reader<'_, 'src> {
         let mut at = block.first;
         let mut last = Before::Other;
         let mut is_bare = false;
-        while let Some(line) = lines.get(at).filter(|line| marker.begins(line.text)) {
+        // What the first line begins is an item, whatever goes on the list.
+        while let Some(line) =
+            (lines.get(at)).filter(|line| at == block.first || marker.begins(line.text))
+        {
             let has_text = has_text(line.text);
             if line.text.trim_start().starts_with("//") {
                 self.changes.mark_as_text(line.number);

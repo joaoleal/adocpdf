@@ -671,6 +671,10 @@ The parser and Asciidoctor do not agree on every line of a list. Three examples:
   a blank line, a `+` line or the next item of any list around it, and an
   attribute list or a title on the way is code. The parser takes items into it.
 
+Outside lists they disagree on a `[comment]` paragraph. In Asciidoctor it ends at
+an attribute list and at the beginning of a delimited block too, and the parser
+drops everything to the next blank line.
+
 **What is done.** The `reading` module finds where Asciidoctor ends each item,
 and each block in one, by its rules for reading lines. It then writes the lines
 so that the parser ends them in the same places, and the parser reads the whole
@@ -682,12 +686,32 @@ document once. It can:
 - drop a line: a `+`, a blank line, a comment, or something declared about a
   block that does not come, which is reported;
 - take the same indentation off every line of a paragraph, as Asciidoctor does;
-- mark a line as text that the parser would take for something else, with
-  `{empty}`, `{plus}` or a backslash.
+- mark a line as text that the parser would take for something else, with a
+  reference to an attribute that stands for nothing. The source does not name
+  it, and where attributes are not replaced the mapper takes it out. An earlier
+  version used `{empty}`, `{plus}` and a backslash, which were printed there.
 
-Nothing else can happen to a line, so no text can be lost here. A map from each
-line to the line of the source keeps every report's location right. A property
-test holds both: every word is set once or reported.
+**How text could be lost, and why it is not.** A line can only be dropped if it
+is one of those above, so this step takes no text away itself. A review of this
+change found two ways in which the parser still did, and both are closed:
+
+- *A fence that means something where it is added.* `____` around a verse closed
+  the quotation it was in. A fence is now as long as no line of the source is,
+  whatever its kind, so it can close nothing but its own block.
+- *A comment that goes on too long*, as above. A blank line is added where
+  Asciidoctor ends it.
+
+Every loop here goes on by at least one line each time, whatever the line is, so
+the reading of a document always ends. A map from each line to the line of the
+source keeps every report's location right, and a report names the line that
+asks for what is not honoured. Property tests hold all of it: every word is set
+once or reported, on its own line, nothing added is ever set, and every document
+is read within a bounded time.
+
+**Comments in a paragraph.** Asciidoctor drops a `//` line from a paragraph, with
+one exception, which is kept to: an indented paragraph without a style that
+follows directly on the text of a description list's term, or on a block in its
+item. There the comment is text.
 
 **Why one parse.** The first version of this change found the misplaced lines in
 the parsed document and parsed them again, apart. A review showed what that
@@ -699,19 +723,39 @@ attributes with 4000 items never ended. With one parse none of that can happen.
 
 **Conditionals and includes** decide which lines there are. If the source has
 any, the parser settles them first, and the lines it then has are corrected and
-parsed. Such a document is parsed twice, each time as a whole.
+parsed. Such a document is parsed twice, each time as a whole. Before it settles
+them the parser does not know what block a line is in: it takes a `[comment]` or a
+`////` in code for the beginning of a comment, and finds an attribute entry only
+after a blank line. Asciidoctor sets an attribute in a block or an item only once
+it has settled every conditional in it. So `reading::comments` prepares what the
+parser is given for that step, and what it adds is taken out of the result.
+
+Where blocks end depends on what the conditionals leave out, and that depends in
+turn on the attributes set between them. So the step is repeated with what is
+known to be left until nothing changes. Each time at least one more conditional
+is right for good. Most documents need one time, some two, and it stops at 16.
 
 **Limits.** Lists that have to be held together can be 8 deep, because each
 needs delimiters of its own length, and the parser ends at 32 blocks inside one
-another. What is deeper is set at the nearest place it can be, with all its
-text, and reported. The module stops looking for structure at 64 levels.
+another. A list that is deeper is set at the nearest place it can be, with all its
+text, and reported; the content of a delimited block that is deeper is left out
+and reported. The module stops looking for structure at 64 levels. The engine
+has a limit of its own, which is reached first by a document nested that deep:
+it lays out no page for 32 blocks inside one another, or for 16 checklists. That
+was so before this change.
 
-**What it costs.** About 2,200 lines with their comments, which is a large part
+**What it costs.** About 2,900 lines with their comments, which is a large part
 of this crate: a second reading of where the blocks of a list end, beside the
 parser's. It is checked against Asciidoctor by tests of each case and was
-compared with it on 162,000 random documents: 69,582 had the same structure
-before, 159,508 have it now, and none that did lost it. It can go once the
-parser ends blocks where Asciidoctor does.
+compared with it on random documents, twice. Of 162,000 with lists, 69,582 had
+the same structure before and 159,508 have it now. Of 170,000 that also have
+quotations, verses, comments, `subs`, conditionals, a byte order mark, blocks
+left open and runs of `:` and `;`, in part without any list, 91,660 had it
+before and 168,966 have it now. Two that did have lost it, each a case where two
+mistakes had cancelled out: `______` as text in a verse, of which the parser
+prints two characters and Asciidoctor none (it does so in any paragraph), and an
+escaped `ifdef` of which Asciidoctor prints the backslash. It can go once
+the parser ends blocks where Asciidoctor does.
 
 **Alternatives rejected.**
 
@@ -793,9 +837,9 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
 - [`manname`, `manpurpose` and `manvolnum` are reported but not printed] → The
   Name section is tier 5; until then the report says what is missing.
 - [`reading` has a second set of rules for where the blocks of a list end] → A
-  rule it has wrong can misplace a block, but not lose its text, which a
-  property test checks. Text the parser already reads
-  as Asciidoctor does reaches it unchanged.
+  rule it has wrong can misplace a block, but not lose its text, which property
+  tests check with the constructs that once did lose some. Text the parser
+  already reads as Asciidoctor does reaches it unchanged.
 - [`Block` and `PlanItem` gain variants and every match must handle them] → The
   compiler finds every site.
 

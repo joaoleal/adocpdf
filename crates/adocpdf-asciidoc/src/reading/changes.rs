@@ -15,12 +15,18 @@ struct Change {
     before: Vec<Added>,
     after: Vec<String>,
     is_dropped: bool,
-    /// Whether it is a `+` that is text.
-    is_plus: bool,
-    /// Whether it is a term, though the parser would take it for a comment.
-    is_term: bool,
+    /// What it is text in spite of.
+    text: Option<Text>,
     /// How much of its indentation it loses.
     outdent: usize,
+}
+
+/// What the parser would take a line for that is text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Text {
+    Continuation,
+    Comment,
+    Other,
 }
 
 /// A line that is not in the source.
@@ -40,6 +46,10 @@ pub(super) struct Changes<'src> {
     lines: Vec<Line<'src>>,
     of_lines: BTreeMap<usize, Change>,
     skipped: Vec<SkippedConstruct>,
+    /// The lines that a block begins on which has a `[comment]` in vain.
+    no_comments: BTreeSet<usize>,
+    /// How long a fence of each character has to be.
+    fences: BTreeMap<char, usize>,
 }
 
 impl<'src> Changes<'src> {
@@ -49,6 +59,8 @@ impl<'src> Changes<'src> {
             lines,
             of_lines: BTreeMap::new(),
             skipped: Vec::new(),
+            no_comments: BTreeSet::new(),
+            fences: BTreeMap::new(),
         }
     }
 
@@ -78,7 +90,8 @@ impl<'src> Changes<'src> {
     /// Whether the line was found to be in a block, though it is only a `+`.
     pub(super) fn is_part_of_a_block(&self, number: usize) -> bool {
         (self.of_lines.get(&number)).is_some_and(|change| {
-            change.is_plus || change.after.iter().any(|line| !line.is_empty())
+            change.text == Some(Text::Continuation)
+                || change.after.iter().any(|line| !line.is_empty())
         })
     }
 
@@ -102,7 +115,8 @@ impl<'src> Changes<'src> {
         is_added
             || above.is_some_and(|line| {
                 let change = self.of_lines.get(&line.number);
-                line.text == "+" && !change.is_some_and(|change| change.is_plus)
+                line.text == "+"
+                    && !change.is_some_and(|change| change.text == Some(Text::Continuation))
             })
     }
 
@@ -191,13 +205,24 @@ impl<'src> Changes<'src> {
     /// Makes text of a `+`. The parser takes it for a continuation wherever it
     /// is by itself on a line, and then attaches nothing after it.
     pub(super) fn set_as_text(&mut self, number: usize) {
-        self.change(number).is_plus = true;
+        self.change(number).text = Some(Text::Continuation);
     }
 
     /// Keeps the parser from taking a term for a comment. An indented line is
     /// never one to Asciidoctor.
     pub(super) fn mark_as_text(&mut self, number: usize) {
-        self.change(number).is_term = true;
+        self.change(number).text.get_or_insert(Text::Other);
+    }
+
+    /// Makes text of a comment.
+    pub(super) fn keep_comment(&mut self, number: usize) {
+        self.change(number).text = Some(Text::Comment);
+    }
+
+    /// Says that a `[comment]` is above a block that it makes no comment of,
+    /// which the parser does not know where it looks for directives.
+    pub(super) fn begin_no_comment(&mut self, number: usize) {
+        self.no_comments.insert(number);
     }
 
     /// Puts a blank line above a line.
@@ -247,14 +272,26 @@ impl<'src> Changes<'src> {
         before.push(Added::Group(delimiter));
     }
 
+    /// A delimiter of `character` that is no line of the source, so that it
+    /// ends neither what is around it nor what is in it.
+    fn free_fence(&mut self, character: char) -> String {
+        let lines = &self.lines;
+        let length = self.fences.entry(character).or_insert_with(|| {
+            let runs = lines.iter().map(|line| line.text.trim_start());
+            let taken: BTreeSet<usize> = runs
+                .filter(|text| text.chars().all(|c| c == character))
+                .map(str::len)
+                .collect();
+            (4..=taken.len() + 4)
+                .find(|length| !taken.contains(length))
+                .unwrap_or(4)
+        });
+        character.to_string().repeat(*length)
+    }
+
     /// Puts lines of `character` around `lines`.
     pub(super) fn fence(&mut self, lines: &[Line<'src>], character: char) {
-        // One of them has to be free among so many.
-        let length = (4..=lines.len() + 4).find(|length| {
-            let fence = |line: &Line<'_>| line.text.trim_start().chars().all(|c| c == character);
-            !(lines.iter()).any(|line| fence(line) && line.text.trim_start().len() == *length)
-        });
-        let fence = character.to_string().repeat(length.unwrap_or(4));
+        let fence = self.free_fence(character);
         if let (Some(first), Some(last)) = (lines.first(), lines.last()) {
             (self.change(first.number).before).push(Added::Fence(fence.clone()));
             self.end(last.number, fence);
@@ -282,49 +319,87 @@ impl<'src> Changes<'src> {
             origins: Vec::new(),
             groups: BTreeSet::new(),
             skipped: self.skipped,
+            mark: None,
         };
-        if self.of_lines.is_empty() {
+        if self.of_lines.is_empty() && self.no_comments.is_empty() {
             return reading;
         }
-        let mut text = String::with_capacity(source.len() + source.len() / 8);
-        let mut write = |line: &str, number: usize, lost: usize| {
-            text.push_str(line);
-            text.push('\n');
-            let lost = u32::try_from(lost).unwrap_or(0);
-            reading.origins.push((one_based(number), lost));
-            one_based(reading.origins.len() - 1)
+        let mut written = Written {
+            text: String::with_capacity(source.len() + source.len() / 8),
+            origins: Vec::new(),
+            mark: free_name(source),
+            is_marked: false,
+            is_unread: false,
         };
+        let unchanged = Change::default();
         for (number, line) in source.lines().enumerate() {
-            let Some(change) = self.of_lines.get(&number) else {
-                write(line, number, 0);
-                continue;
-            };
+            let change = self.of_lines.get(&number).unwrap_or(&unchanged);
             for added in &change.before {
-                let added_at = write(added.as_str(), number, 0);
+                written.line(added.as_str(), number, 0);
                 if matches!(added, Added::Group(_)) {
-                    reading.groups.insert(added_at);
+                    (reading.groups).insert(one_based(written.origins.len() - 1));
                 }
             }
-            if change.is_plus {
-                write("{plus}", number, 0);
-            } else if change.is_term {
-                write(&format!("{{empty}}{}", line.trim_start()), number, 0);
+            written.is_unread |= self.no_comments.contains(&number);
+            if change.text == Some(Text::Comment) {
+                let text = line::without_terms(line, &format!("{{{}}}", written.mark));
+                written.marked(&text, number, 0);
+            } else if change.text.is_some() {
+                written.marked(line.trim_start(), number, 0);
             } else if !change.is_dropped {
                 let rest = line.get(change.outdent..).unwrap_or(line);
-                let lost = line.len() - rest.len();
-                if lost > 0 && line::is_directive(rest) {
-                    // It is none where it is indented.
-                    write(&format!("\\{rest}"), number, lost);
-                } else {
-                    write(rest, number, lost);
-                }
+                written.source_line(rest, number, line.len() - rest.len());
             }
             for added in &change.after {
-                write(added, number, 0);
+                written.line(added, number, 0);
             }
         }
-        reading.text = Cow::Owned(text);
+        reading.text = Cow::Owned(written.text);
+        reading.origins = written.origins;
+        reading.mark = written.is_marked.then_some(written.mark);
         reading
+    }
+}
+
+/// The source as far as it is written out.
+struct Written {
+    text: String,
+    origins: Vec<(u32, u32)>,
+    mark: String,
+    is_marked: bool,
+    /// Whether the parser does not look for directives here, because of a
+    /// `[comment]` with no blank line after it yet.
+    is_unread: bool,
+}
+
+impl Written {
+    /// Writes a line of the source, which lost so many characters at its start.
+    fn source_line(&mut self, line: &str, number: usize, lost: usize) {
+        match line
+            .strip_prefix('\\')
+            .filter(|rest| line::is_directive(rest))
+        {
+            // Nothing takes the `\` away here.
+            Some(directive) if lost == 0 && self.is_unread => self.marked(directive, number, 0),
+            // It is none where it is indented, escaped or not.
+            Some(_) if lost > 0 => self.marked(line, number, lost),
+            None if lost > 0 && line::is_directive(line) => self.marked(line, number, lost),
+            _ => self.line(line, number, lost),
+        }
+    }
+
+    /// Writes a line that is nothing but text.
+    fn marked(&mut self, line: &str, number: usize, lost: usize) {
+        self.is_marked = true;
+        self.line(&format!("{{{}}}{line}", self.mark), number, lost);
+    }
+
+    fn line(&mut self, line: &str, number: usize, lost: usize) {
+        self.is_unread &= !line.is_empty();
+        self.text.push_str(line);
+        self.text.push('\n');
+        let lost = u32::try_from(lost).unwrap_or(0);
+        self.origins.push((one_based(number), lost));
     }
 }
 
@@ -336,6 +411,22 @@ impl Added {
             Self::Group(line) | Self::Fence(line) => line,
         }
     }
+}
+
+/// A name for an attribute that the source says nothing of.
+fn free_name(source: &str) -> String {
+    const NAME: &str = "textmark";
+    let source = source.to_lowercase();
+    let taken: BTreeSet<u64> = (source.match_indices(NAME))
+        .filter_map(|(at, _)| {
+            let after = source.get(at + NAME.len()..)?;
+            let digits = after.trim_start_matches(|c: char| c.is_ascii_digit());
+            after.strip_suffix(digits)?.parse().ok()
+        })
+        .collect();
+    let free = (0..).zip(&taken).find(|(number, taken)| number != *taken);
+    let free = free.map_or(taken.len() as u64, |(number, _)| number);
+    format!("{NAME}{free}")
 }
 
 /// The number of a line as a person counts.

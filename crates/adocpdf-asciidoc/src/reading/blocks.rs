@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use self::lists::ListEnd;
 use super::changes::Changes;
+use super::comments::{begins_no_comment, looks_like_a_comment};
 use super::extent::{
     after_blank_lines, begins_indented, end_of_comment, end_of_delimited, end_of_entry,
     header_length, is_counted, is_idle, least_indentation,
@@ -199,7 +200,10 @@ impl<'src> Reader<'_, 'src> {
                 place,
             };
             is_text = false;
-            (at, before) = self.block(&block, &head, &before);
+            let end;
+            (end, before) = self.block(&block, &head, &before);
+            // No block is without a line, so this ends whatever is in it.
+            at = end.max(at + 1);
         }
     }
 
@@ -229,6 +233,10 @@ impl<'src> Reader<'_, 'src> {
         } else {
             Is::Other
         };
+        if head.style == Some("comment") && begins_no_comment(text) {
+            let first = lines.get(first).map_or(0, |line| line.number);
+            self.changes.begin_no_comment(first);
+        }
         self.leave_out_styles(block, head, is);
         self.leave_out_titles(block, head, is);
         if let Before::List(list) = before
@@ -238,10 +246,9 @@ impl<'src> Reader<'_, 'src> {
         {
             self.changes.divide(block.number());
         }
-        if let Some((end, holds)) = delimiter(text) {
+        if delimiter(text).is_some() {
             self.attach(block, before);
-            let holds = style::holds_with(holds, text, head.style);
-            return (self.delimited(block, end, holds), Before::Other);
+            return (self.delimited(block, head.style), Before::Other);
         }
         if let Some(style) = head.style.filter(|style| is_code_style(style))
             && is != Is::Heading
@@ -483,17 +490,29 @@ impl<'src> Reader<'_, 'src> {
     }
 
     /// Reads a delimited block, and says where it ends.
-    fn delimited(&mut self, block: &Placed<'_, 'src>, end: &str, holds: Holds) -> usize {
+    fn delimited(&mut self, block: &Placed<'_, 'src>, style: Option<&str>) -> usize {
         let Placed {
             lines,
             first,
             place,
             ..
         } = *block;
+        let text = lines.get(first).map_or("", |line| line.text);
+        let Some((end, holds)) = delimiter(text) else {
+            return first;
+        };
+        let is_table = line::begins_table(text);
+        if is_table && !block.is_apart && !block.is_in_open_list() {
+            // The parser would take it for more of the text above it.
+            self.changes.part(block.number());
+        }
         let last = end_of_delimited(lines, first, end);
-        if holds == Holds::Blocks {
-            let inside = lines.get(first + 1..last).unwrap_or_default();
+        let inside = lines.get(first + 1..last).unwrap_or_default();
+        let is_comment = text.starts_with("//") || text == "--" && style == Some("comment");
+        if style::holds_with(holds, text, style) == Holds::Blocks {
             self.blocks(inside, &place.inside());
+        } else if !is_table && !is_comment {
+            self.keep_comments_as_code(inside);
         }
         if last < lines.len() {
             return last + 1;
@@ -506,16 +525,32 @@ impl<'src> Reader<'_, 'src> {
         last
     }
 
-    /// Reads a paragraph that is declared to be code or verse, all of it up to
-    /// a blank line or a `+`.
+    /// Keeps the parser from finding a comment in code, where it would leave the
+    /// `\` of each directive after it.
+    fn keep_comments_as_code(&mut self, lines: &[Line<'src>]) {
+        for line in lines {
+            if looks_like_a_comment(line.text) {
+                self.changes.mark_as_text(line.number);
+            }
+        }
+    }
+
+    /// Reads a paragraph that is declared to be code, verse or a comment. The
+    /// first two go on to a blank line or a `+`, and a comment also ends where
+    /// other paragraphs do.
     ///
     /// The parser looks into it for attributes, and for items, so it is given
     /// the delimited block that is the same.
     fn code(&mut self, block: &Placed<'_, 'src>, style: &str, indent: Option<usize>) -> usize {
         let Placed { lines, first, .. } = *block;
-        let end = (lines.iter().enumerate().skip(first + 1))
-            .find(|(_, line)| line.is_blank() || line.text == "+")
-            .map_or(lines.len(), |(at, _)| at);
+        let is_comment = style == "comment";
+        let end = if is_comment {
+            end_of_paragraph(block, false)
+        } else {
+            (lines.iter().enumerate().skip(first + 1))
+                .find(|(_, line)| line.is_blank() || line.text == "+")
+                .map_or(lines.len(), |(at, _)| at)
+        };
         let fence = match style {
             "comment" => '/',
             "literal" => '.',
@@ -523,6 +558,9 @@ impl<'src> Reader<'_, 'src> {
             _ => '-',
         };
         let text = lines.get(first..end).unwrap_or_default();
+        if !is_comment {
+            self.keep_comments_as_code(text);
+        }
         if let Some(indent) = indent {
             let by = least_indentation(text).saturating_sub(indent);
             for line in text {
@@ -533,21 +571,26 @@ impl<'src> Reader<'_, 'src> {
         let has_subs = || (block.declared().iter()).any(|line| line.text.contains("subs="));
         let is_misread = || {
             text.iter().any(|line| !line::is_plain(line.text))
-                || begins_indented(text) && is_counted(text)
-                || (begins_indented(text) || self.is_directly_followed(text)) && !has_subs()
+                || begins_indented(text)
+                || self.is_directly_followed(text)
         };
-        if style != "verse" || is_misread() {
-            if let Some(line) = text.first().filter(|_| style == "verse") {
-                // No line of a verse keeps its indentation when it is mapped,
-                // and neither should this one.
-                self.changes
-                    .outdent(line.number, line::indentation(line.text));
+        if style == "verse" && has_subs() {
+            for line in text.iter().filter(|line| !line::is_plain(line.text)) {
+                self.changes.mark_as_text(line.number);
             }
+        } else if style != "verse" || is_misread() {
             self.changes.fence(text, fence);
+        }
+        if let Some(line) = text.first().filter(|_| style == "verse") {
+            // No line of a verse keeps its indentation when it is mapped, and
+            // neither should this one.
+            self.changes
+                .outdent(line.number, line::indentation(line.text));
         }
         // Asciidoctor has then read the blank line too, and takes the next
         // block to be right under this one.
-        end + usize::from(lines.get(end).is_some_and(Line::is_blank))
+        let has_read_on = !is_comment && lines.get(end).is_some_and(Line::is_blank);
+        end + usize::from(has_read_on)
     }
 
     /// Reads a paragraph, indented or not, and says where it ends.
@@ -563,7 +606,8 @@ impl<'src> Reader<'_, 'src> {
             place,
             ..
         } = *block;
-        let end = end_of_paragraph(block, head.style);
+        let looks_for_items = !head.style.is_some_and(holds_items_as_text);
+        let end = end_of_paragraph(block, looks_for_items);
         let text = lines.get(first..end).unwrap_or_default();
         let is_folded =
             block.is_text || !block.is_apart && place.list.is_some_and(Marker::is_of_a_term);
@@ -618,9 +662,20 @@ impl<'src> Reader<'_, 'src> {
         text: &[Line<'src>],
         head: &Head<'_, 'src>,
     ) {
+        // Asciidoctor leaves no comment out of an indented paragraph, not even
+        // of one that it adds to the text on the line of a term.
+        let has_comments = begins_indented(text)
+            && head.style.is_none()
+            && !block.is_text
+            && !block.is_apart
+            && block.place.list.is_some_and(Marker::is_of_a_term);
         for line in text.iter().filter(|line| line::is_line_comment(line.text)) {
-            // It would count twice in the lines around it.
-            self.changes.drop(line.number);
+            if has_comments {
+                self.changes.keep_comment(line.number);
+            } else {
+                // It would count twice in the lines around it.
+                self.changes.drop(line.number);
+            }
         }
         let holds_items = head.style.is_some_and(makes_another_of_text);
         for line in text {
@@ -692,9 +747,8 @@ fn free_lengths(lines: &[Line<'_>]) -> Vec<usize> {
 }
 
 /// Where a paragraph ends.
-fn end_of_paragraph(block: &Placed<'_, '_>, style: Option<&str>) -> usize {
-    let ends_at_list =
-        block.place.list.is_some() && !block.is_apart && !style.is_some_and(holds_items_as_text);
+fn end_of_paragraph(block: &Placed<'_, '_>, looks_for_items: bool) -> usize {
+    let ends_at_list = looks_for_items && block.place.list.is_some() && !block.is_apart;
     (block.lines.iter().enumerate().skip(block.first + 1))
         .find(|(_, line)| {
             line.is_blank()

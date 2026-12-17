@@ -68,7 +68,8 @@ after it in the item, changes nothing, as in Asciidoctor, and is reported as
 term and more of that text has no block after it either.
 
 Skipping is never silent: an unsupported construct is reported by name and
-source location. An unsupported construct used *inline* keeps its text, so a
+source location, which is the line that asks for it, or for formatting in a
+paragraph the line the paragraph begins on. An unsupported construct used *inline* keeps its text, so a
 sentence never loses a phrase. An unsupported *block* is reported and left out
 rather than re-flowed into the paragraphs around it — a table's cells poured
 into the text stream would read as prose the author never wrote. Whether each
@@ -222,6 +223,16 @@ In a description list the next term ends an indented paragraph, also with an
 attribute list or a title before it, and the list goes on. After a paragraph
 declared as code, an attribute list before the next term begins a new list. A
 comment line is never a term: `// std:: vector` in code is code.
+
+A comment line directly under indented text that goes on from a term is printed,
+as Asciidoctor PDF prints it: put a blank line, or no indentation, before
+`// TODO` here:
+
+```asciidoc
+RAM:: The memory,
+  which is fast.
+// TODO: check this
+```
 
 ## Sections and document structure
 

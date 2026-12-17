@@ -1,9 +1,11 @@
 //! The source as the parser has to see it to read it as Asciidoctor does.
 //!
-//! The two do not agree on every line of a list. Where Asciidoctor would end a
-//! paragraph or a list somewhere else, the lines that say so are added here,
-//! before the document is parsed, once and as a whole. Nothing is parsed apart
-//! from the rest, so counters, footnotes and attributes are what they would be.
+//! The two do not agree on every line of a list, nor on what ends a paragraph
+//! that is a comment. Where Asciidoctor would end a paragraph or a list somewhere
+//! else, the lines that say so are added here, before the document is parsed,
+//! once and as a whole. Nothing is parsed apart from the rest, so counters,
+//! footnotes and attributes are what they would be. [`Commented`] does the same
+//! for the step before, in which the parser settles conditionals.
 //!
 //! No text is ever taken away without a word: what [`Changes`] can drop is a
 //! `+`, a blank line, a comment, and something declared about a block that does
@@ -12,6 +14,7 @@
 
 mod blocks;
 mod changes;
+mod comments;
 mod extent;
 mod item;
 mod line;
@@ -26,7 +29,8 @@ use adocpdf_domain::ports::SkippedConstruct;
 use self::changes::Changes;
 use self::line::Line;
 
-pub(crate) use self::line::is_directive;
+pub(crate) use self::comments::{Commented, Settled};
+pub(crate) use self::line::{is_above_block, is_attribute_line, is_directive};
 
 /// A document's source, with what has to be added to it.
 #[derive(Debug)]
@@ -38,20 +42,26 @@ pub(crate) struct Reading<'src> {
     /// The lines of the text that a group begins on.
     groups: BTreeSet<u32>,
     skipped: Vec<SkippedConstruct>,
+    /// The attribute that marks a line as text, if one does. It stands for
+    /// nothing, and the source does not name it.
+    mark: Option<String>,
+}
+
+fn lines_of(source: &str) -> Vec<Line<'_>> {
+    let lines = source.lines().enumerate();
+    lines
+        .map(|(number, text)| Line {
+            text: text.trim_end(),
+            number,
+            continues: false,
+        })
+        .collect()
 }
 
 impl<'src> Reading<'src> {
     /// Reads the source.
     pub(crate) fn of(source: &'src str) -> Self {
-        let lines: Vec<Line<'src>> = source
-            .lines()
-            .enumerate()
-            .map(|(number, text)| Line {
-                text: text.trim_end(),
-                number,
-                continues: false,
-            })
-            .collect();
+        let lines = lines_of(source);
         let mut changes = Changes::to(lines.clone());
         blocks::read(&lines, &mut changes);
         changes.write(source)
@@ -68,6 +78,20 @@ impl<'src> Reading<'src> {
         match index.and_then(|index| self.origins.get(index)) {
             Some((line, lost)) => SourceLocation::new(*line, location.column.saturating_add(*lost)),
             None => location,
+        }
+    }
+
+    /// The name of the attribute that has to stand for nothing.
+    pub(crate) fn mark(&self) -> Option<&str> {
+        self.mark.as_deref()
+    }
+
+    /// Takes away the marks that are left in what was read, where no attribute
+    /// was replaced.
+    pub(crate) fn without_marks(&self, text: String) -> String {
+        match &self.mark {
+            Some(mark) if text.contains(mark) => text.replace(&format!("{{{mark}}}"), ""),
+            _ => text,
         }
     }
 

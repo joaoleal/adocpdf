@@ -14,7 +14,7 @@ pub(crate) fn parse(source: &str) -> ParseOutcome {
 
 /// The body after `= T` and a blank line: a list as `*(a, b)` with its marker
 /// or its first number in front, code between backquotes with `/` for a line
-/// ending, a block in `{}`, a quotation in `«»`, a page break as `<<<`, and a
+/// ending, a block in `{}`, a quotation in `«»`, a note as `!()`, a page break as `<<<`, and a
 /// title as `"Title"`.
 pub(crate) fn outline(body: &str) -> String {
     outline_with("", body)
@@ -25,7 +25,8 @@ pub(crate) fn outline_with(header: &str, body: &str) -> String {
     outline_of(parse(&format!("= T\n{header}\n{body}")).document.body())
 }
 
-fn outline_of(body: &[Block]) -> String {
+/// The same for a body that is parsed already.
+pub(crate) fn outline_of(body: &[Block]) -> String {
     body.iter()
         .map(outline_of_block)
         .collect::<Vec<_>>()
@@ -41,6 +42,7 @@ fn outline_of_block(block: &Block) -> String {
         }
         Block::Container(container) => format!("{{{}}}", outline_of(container.body())),
         Block::Quotation(quotation) => format!("«{}»", outline_of(quotation.body())),
+        Block::Admonition(note) => format!("!({})", outline_of(note.body())),
         Block::List(held) => outline_of_list(held),
         Block::Break(BreakKind::Page) => "<<<".to_owned(),
         Block::Section(section) => format!(

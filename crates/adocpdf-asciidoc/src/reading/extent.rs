@@ -62,10 +62,13 @@ pub(super) fn end_of_list<'src>(
     mut at: usize,
     marker: Marker<'src>,
 ) -> usize {
-    while let Some(line) = lines.get(at).filter(|line| marker.begins(line.text)) {
+    while let Some(line) = lines.get(at) {
         let rest = lines.get(at + 1..).unwrap_or_default();
         let item = item::read(rest, marker, has_text(line.text));
         at = after_blank_lines(lines, at + 1 + item.read);
+        if !(lines.get(at)).is_some_and(|next| marker.begins(next.text)) {
+            break;
+        }
     }
     at
 }

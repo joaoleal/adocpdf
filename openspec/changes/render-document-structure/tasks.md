@@ -453,6 +453,50 @@ later groups start from a skipped report that already names what they fix.
       `scripts/ci/gate.sh`.
       **Done:** no mutation-enforced file changed.
 
+## 14. Fourth review: text that could still be lost
+
+- [x] 14.1 Read every document to its end, whatever its lines are: `:::`, `;;;`,
+      `a::::: x`. Verified by `block_boundaries.rs` and a property with a time
+      limit.
+      **Done:** one function says where the terms of a line end, and every loop
+      of the reading advances.
+- [x] 14.2 Add only fences that the source has no line like. Verified by tests of
+      a verse, a code paragraph and a group inside blocks of the same kind.
+      **Done.**
+- [x] 14.3 End a `[comment]` paragraph at an attribute list and a delimiter, and
+      correct D18, which said no text could be lost. Verified by
+      `block_boundaries.rs`.
+      **Done:** in and outside lists.
+- [x] 14.4 Print nothing that was added: no `{plus}`, `{empty}`, backslash or
+      `|===`. Verified by tests with `subs` that leave attributes out.
+      **Done:** the mark is an attribute that the source does not name.
+- [x] 14.5 Read a document that begins with a byte order mark. Verified by a
+      mapper test.
+      **Done.**
+- [x] 14.6 Report each thing once, on the line that asks for it, also after
+      conditionals. Verified by `block_boundaries.rs` and
+      `unhonoured_attributes.rs`.
+      **Done:** one pinned line changed on purpose, a style under a title, which
+      was reported on the line of the title.
+- [x] 14.7 Settle conditionals as Asciidoctor does around comments, code and
+      attribute entries (design D18). Verified by `block_boundaries.rs` and by
+      two properties in `kept_words.rs`: what a condition leaves out is never set,
+      and changes nothing around it.
+      **Done:** the step is repeated until it changes nothing.
+- [x] 14.8 Print a comment line where Asciidoctor PDF prints one, and nowhere
+      else. Verified by a test of both sides, with 35 forms rendered in both.
+      **Done.**
+- [x] 14.9 Extend `kept_words.rs` with quotations, `[comment]`, `[pass]`, `subs`,
+      runs of `:` and `;`, a byte order mark, conditionals, and blocks left open
+      or nested; check the line of every report. Compare with the reference on
+      random documents that have the same.
+      **Done:** 60,000 cases of each property; 170,000 documents, see D18.
+- [x] 14.10 Run the fuzzer on the inputs of the review, and
+      `scripts/ci/gate.sh`.
+      **Done:** 15 minutes and 512,000 documents without a crash, a timeout or a
+      lack of memory. A run before it met the known panic of
+      `fuzz/known-crashes.toml`. No mutation-enforced file changed.
+
 ## Workflow follow-up
 
 - Hand the upstream issue drafted in 3.6 to the user; posting it is their

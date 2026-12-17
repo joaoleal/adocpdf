@@ -103,41 +103,52 @@ impl<'src> Marker<'src> {
     }
 }
 
+/// The markers that a term can have after it, the longest first.
+const TERM_MARKERS: [&str; 4] = ["::::", ":::", "::", ";;"];
+
 /// The term `line` begins with, the marker after it and the text after that.
 pub(super) fn term(line: &str) -> Option<(&str, &str, &str)> {
-    if is_line_comment(line) {
-        return None;
-    }
-    let line = line.trim_start_matches([' ', '\t']);
-    let first = line.chars().next()?.len_utf8();
-    let mut from = first;
-    loop {
-        let at = from + line.get(from..)?.find([':', ';'])?;
-        let rest = line.get(at..)?;
-        for marker in ["::::", ":::", "::", ";;"] {
-            if let Some(text) = rest.strip_prefix(marker)
-                && (text.is_empty() || text.starts_with([' ', '\t']))
-            {
-                return Some((line.get(..at)?, marker, text.trim()));
-            }
-        }
-        from = at + 1;
-    }
+    terms(line).next()
 }
 
 /// Whether `line` has a term with exactly this `marker` after it.
+///
+/// This and [`term`] look in the same places, and differ only in what
+/// Asciidoctor has them differ in: a line can go on a list though it would
+/// begin one with another marker.
 fn ends_a_term(line: &str, marker: &str) -> bool {
-    if is_line_comment(line) {
-        return false;
-    }
+    terms(line).any(|(term, found, _)| found == marker && (marker == ";;" || !term.ends_with(':')))
+}
+
+/// Everything in `line` that could be a term, with the marker after it and the
+/// text after that.
+fn terms(line: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    let line = if is_line_comment(line) { "" } else { line };
     let line = line.trim_start_matches([' ', '\t']);
-    line.match_indices(marker).any(|(at, _)| {
-        let before = line.get(..at).unwrap_or_default();
-        let after = line.get(at + marker.len()..).unwrap_or_default();
-        !before.is_empty()
-            && (marker == ";;" || !before.ends_with(':'))
-            && (after.is_empty() || after.starts_with([' ', '\t']))
+    let has_before = |(at, _): &(usize, &str)| *at > 0;
+    let places = line.match_indices([':', ';']).filter(has_before);
+    places.filter_map(move |(at, _)| {
+        let (term, rest) = line.split_at_checked(at)?;
+        TERM_MARKERS.iter().find_map(|marker| {
+            let text = rest.strip_prefix(marker)?;
+            let is_marker = text.is_empty() || text.starts_with([' ', '\t']);
+            is_marker.then_some((term, *marker, text.trim()))
+        })
     })
+}
+
+/// The line with `mark` in all that could be the marker after a term, so that
+/// it is none.
+pub(super) fn without_terms(line: &str, mark: &str) -> String {
+    let mut text = String::with_capacity(line.len());
+    let mut rest = line.chars().peekable();
+    while let Some(character) = rest.next() {
+        text.push(character);
+        if matches!(character, ':' | ';') && rest.peek() == Some(&character) {
+            text.push_str(mark);
+        }
+    }
+    text
 }
 
 /// Whether the line is a comment by itself.
@@ -172,7 +183,7 @@ fn is_word(character: char) -> bool {
 }
 
 /// Whether the line is an attribute list or an anchor for the block after it.
-pub(super) fn is_attribute_line(line: &str) -> bool {
+pub(crate) fn is_attribute_line(line: &str) -> bool {
     let Some(inside) = (line.strip_prefix('[')).and_then(|line| line.strip_suffix(']')) else {
         return false;
     };
@@ -205,6 +216,16 @@ pub(super) fn indent_of(line: &str) -> Option<usize> {
         value.trim_matches(['"', '\'']).parse().ok()
     };
     attributes.filter_map(value).next_back()
+}
+
+/// Whether the line can be above a block and still be about it.
+pub(crate) fn is_above_block(line: &str) -> bool {
+    let line = line.trim_end();
+    line.is_empty()
+        || is_attribute_line(line)
+        || is_block_title(line)
+        || is_attribute_entry(line)
+        || is_line_comment(line)
 }
 
 /// Whether the line is the title of the block after it.
@@ -257,6 +278,11 @@ pub(super) fn delimiter(line: &str) -> Option<(&str, Holds)> {
     is_run_of(first).then_some((line, holds))
 }
 
+/// Whether the line begins a table.
+pub(super) fn begins_table(line: &str) -> bool {
+    line.starts_with(['|', ',', ':', '!']) && delimiter(line).is_some()
+}
+
 /// Whether the line is a block all by itself: a break or a macro.
 pub(super) fn is_whole_block(line: &str) -> bool {
     is_break(line)
@@ -267,7 +293,12 @@ pub(super) fn is_whole_block(line: &str) -> bool {
 
 /// Whether the parser would include a file here, or leave lines out.
 pub(crate) fn is_directive(line: &str) -> bool {
-    ["ifdef::", "ifndef::", "ifeval::", "endif::", "include::"]
+    is_conditional(line) || line.starts_with("include::")
+}
+
+/// Whether the parser would leave lines out here.
+pub(super) fn is_conditional(line: &str) -> bool {
+    ["ifdef::", "ifndef::", "ifeval::", "endif::"]
         .iter()
         .any(|name| line.starts_with(name))
 }

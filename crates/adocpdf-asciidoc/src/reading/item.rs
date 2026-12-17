@@ -187,7 +187,7 @@ impl<'src> Reader<'_, 'src> {
     /// The first line of what a `+` attaches.
     fn attached(&mut self, line: Line<'src>) {
         if line::is_indented(line.text) {
-            self.literal();
+            self.literal(line);
         } else if line::is_block_title(line.text)
             || line::is_attribute_line(line.text)
             || line::is_attribute_entry(line.text)
@@ -201,17 +201,15 @@ impl<'src> Reader<'_, 'src> {
     }
 
     /// An indented paragraph, which is read without looking into it.
-    fn literal(&mut self) {
-        self.at -= 1;
-        let mut is_first = true;
+    fn literal(&mut self, first: Line<'src>) {
+        self.held.push(first);
         while let Some(line) = self.lines.get(self.at).copied() {
             if line.is_blank()
-                || line.text == "+" && !is_first
+                || line.text == "+"
                 || self.marker.is_of_a_term() && self.marker.begins(line.text)
             {
                 break;
             }
-            is_first = false;
             self.held.push(line);
             self.at += 1;
         }
@@ -262,7 +260,7 @@ impl<'src> Reader<'_, 'src> {
             return Next::GoOn;
         }
         if line::is_indented(line.text) {
-            self.literal();
+            self.literal(line);
             return Next::GoOn;
         }
         Next::End

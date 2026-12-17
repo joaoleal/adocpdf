@@ -292,8 +292,8 @@ fn an_abstract_is_reported_for_its_style_and_keeps_its_text() {
     for (block, line) in [
         ("[abstract]\nText.\n", 3),
         ("[abstract]\n--\nText.\n--\n", 3),
-        // Its title is where the block begins.
-        (".Title\n[abstract]\nText.\n", 3),
+        // The block begins at its title, and the style is on the line below.
+        (".Title\n[abstract]\nText.\n", 4),
         ("* a\n+\n[abstract]\nText.\n", 5),
     ] {
         let outcome = parse(&format!("= T\n\n{block}"));

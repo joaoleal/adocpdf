@@ -103,9 +103,10 @@ an anchor or a title stands before it.
 ### Requirement: No text of a list is lost
 
 Every word in the source of a list, and of what its items hold, SHALL be set
-once or be in the skipped report. Comments, attribute entries and what declares
-a block SHALL NOT be set. A report SHALL name the line of the source it is
-about.
+once or be in the skipped report. Comments, attribute entries, what declares a
+block and what this renderer adds to the source SHALL NOT be set. A report SHALL
+name the line of the source it is about, also after conditionals. Reading a
+document SHALL always end.
 
 #### Scenario: Blocks inside too many lists
 
@@ -119,6 +120,50 @@ about.
   and no block follows it in the item
 - **THEN** it has no effect
 - **AND** the report names it and its line
+
+#### Scenario: A verse inside a quotation
+
+- **WHEN** a quotation holds a list item with an attached verse paragraph, and
+  text after it
+- **THEN** all of it is set, inside the quotation
+
+#### Scenario: Lines of nothing but colons or semicolons
+
+- **WHEN** a document has a line such as `:::`, `;;;` or `a::::: x`
+- **THEN** the document is read to its end
+- **AND** the line is text
+
+#### Scenario: A report after conditionals
+
+- **WHEN** something is reported that stands after an `ifdef` whose content is
+  left out
+- **THEN** the report names the line it has in the source
+
+### Requirement: A comment ends where Asciidoctor ends it
+
+A paragraph declared a comment SHALL end at a blank line, at an attribute list
+and at the beginning of a delimited block, and what follows SHALL be set. A
+comment line in a paragraph SHALL NOT be set, except in an indented paragraph
+without a style that follows directly on the text of a description list's term
+or on a block in its item, where it is text.
+
+#### Scenario: A note directly under a comment
+
+- **WHEN** a `[comment]` paragraph is followed on the next line by `[NOTE]` and
+  its text
+- **THEN** the note is set and the comment is not
+
+#### Scenario: A comment line under the text of a term
+
+- **WHEN** a term with text on its line is followed by an indented line and then
+  by a line that begins with `// `
+- **THEN** the comment line is set as text
+
+#### Scenario: A comment line in any other paragraph
+
+- **WHEN** a line that begins with `// ` stands in a paragraph of a bulleted
+  item, or in one that is not indented
+- **THEN** it is not set
 
 ### Requirement: What a document counts and defines holds in every list
 

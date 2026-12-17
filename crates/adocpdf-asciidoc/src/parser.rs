@@ -18,6 +18,7 @@
 //!   [`crate::inline::PlainTextRenderer`] installed so that text is plain.
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::identity;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -25,8 +26,8 @@ use std::path::Path;
 use adocpdf_adapters::calendar::unix_timestamp;
 use adocpdf_core::document::{
     Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, ContentsDepth, Doctype,
-    Document, HeadingLevel, InlineText, List, ListItem, ListKind, Paragraph, Part, Quotation,
-    QuotationKind, Section, TableOfContents, Verbatim, VerbatimKind,
+    Document, HeadingLevel, InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Part,
+    Quotation, QuotationKind, Section, TableOfContents, Verbatim, VerbatimKind,
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::numbering::PartNumber;
@@ -57,7 +58,9 @@ use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
 use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
-use crate::reading::{Reading, is_directive};
+use crate::reading::{
+    Commented, Reading, Settled, is_above_block, is_attribute_line, is_directive,
+};
 use crate::settings;
 use crate::substitutions::{Defaults, replacements};
 
@@ -84,6 +87,14 @@ pub const THEME_ATTRIBUTE: &str = "theme";
 /// The style of a block that sums up what it stands at the head of.
 const ABSTRACT_STYLE: &str = "abstract";
 
+/// What some editors put at the start of a file to say that it is Unicode.
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
+/// How many times a document's conditionals are settled at most. Each time after
+/// the first, at least one more of them is right for good, and one time more is
+/// enough for all but a few documents.
+const MOST_ROUNDS: usize = 16;
+
 /// Parses AsciiDoc with the upstream parser.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AsciidocParser;
@@ -98,9 +109,13 @@ impl AsciidocParser {
 
 impl DocumentParser for AsciidocParser {
     fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
-        let resolved = resolved(source, origin, today)?;
-        let reading = Reading::of(&resolved);
+        let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+        let resolved = Resolved::of(source, origin, today)?;
+        let reading = Reading::of(&resolved.text);
         let mut parser = new_parser(origin, today);
+        if let Some(mark) = reading.mark() {
+            parser = parser.with_intrinsic_attribute(mark, "", ModificationContext::ApiOnly);
+        }
         let parsed = contain(origin, || parser.parse(reading.text()))?;
 
         let mut mapper = Mapper::new(&parsed, &reading);
@@ -110,11 +125,16 @@ impl DocumentParser for AsciidocParser {
         // past — the parser reports it as a warning, with the name and the
         // place it was referenced. Both are better than anything reconstructed
         // from the rendered text afterwards.
+        let mut referred: BTreeMap<_, usize> = BTreeMap::new();
         for warning in parsed.warnings() {
             if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
+                let start = location_of(warning.source);
+                let before = referred.entry((start, name.as_str())).or_default();
+                let location = mapper.referred_at(start, name, *before);
+                *before += 1;
                 mapper.skipped.push(SkippedConstruct {
                     construct: format!("reference to attribute {name:?}, which is not set"),
-                    location: location_of(warning.source),
+                    location,
                 });
             } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
                 mapper.skipped.push(SkippedConstruct {
@@ -127,35 +147,98 @@ impl DocumentParser for AsciidocParser {
         for skipped in &mut mapper.skipped {
             skipped.location = reading.location(skipped.location);
         }
-        mapper.skipped.extend_from_slice(reading.skipped());
 
-        Ok(ParseOutcome {
-            document,
-            skipped: mapper.skipped,
-        })
+        // What the reading finds it can find twice, or the mapper finds too.
+        let mut skipped = mapper.skipped;
+        let mut said: BTreeSet<_> = (skipped.iter())
+            .map(|found| (found.location, found.construct.clone()))
+            .collect();
+        for found in reading.skipped() {
+            if said.insert((found.location, found.construct.clone())) {
+                skipped.push(found.clone());
+            }
+        }
+        for found in &mut skipped {
+            found.location = resolved.location(found.location);
+        }
+        Ok(ParseOutcome { document, skipped })
     }
 }
 
-/// The source with its conditionals and includes resolved, if it has any.
-fn resolved<'src>(
-    source: &'src str,
-    origin: &str,
-    today: Date,
-) -> Result<Cow<'src, str>, DomainError> {
-    let is_directive = |line: &str| is_directive(line.strip_prefix('\\').unwrap_or(line));
-    if !source.lines().any(is_directive) {
-        return Ok(Cow::Borrowed(source));
-    }
-    let mut parser = new_parser(origin, today);
-    let parsed = contain(origin, || parser.parse(source))?;
-    let text: Vec<String> = (parsed.span().data().lines())
-        .map(|line| {
-            // What is left was escaped, and has to be again.
-            let escape = if is_directive(line) { "\\" } else { "" };
-            format!("{escape}{line}")
+/// The source with its conditionals and includes resolved.
+struct Resolved<'src> {
+    text: Cow<'src, str>,
+    /// For each line of the text, the line of the source it comes from. Empty
+    /// if there was nothing to resolve.
+    origins: Vec<u32>,
+}
+
+impl<'src> Resolved<'src> {
+    fn of(source: &'src str, origin: &str, today: Date) -> Result<Self, DomainError> {
+        let resolves = |line: &str| is_directive(line.strip_prefix('\\').unwrap_or(line));
+        if !source.lines().any(resolves) {
+            return Ok(Self {
+                text: Cow::Borrowed(source),
+                origins: Vec::new(),
+            });
+        }
+        let mut commented = Commented::of(source, None);
+        let mut lines = Self::settle(&commented, origin, today)?;
+        for _ in 1..MOST_ROUNDS {
+            // What is left out decides where blocks end, and that decides what
+            // else is left out further down.
+            let settled: Settled = lines.iter().cloned().collect();
+            let next = Commented::of(source, Some(&settled));
+            if next == commented {
+                break;
+            }
+            commented = next;
+            lines = Self::settle(&commented, origin, today)?;
+        }
+
+        let mut text = String::with_capacity(source.len());
+        let mut origins = Vec::new();
+        for (origin, line) in lines {
+            if is_directive(&line) {
+                // What is left was escaped, and has to be again.
+                text.push('\\');
+            }
+            text.push_str(&line);
+            text.push('\n');
+            origins.push(u32::try_from(origin).unwrap_or(u32::MAX));
+        }
+        Ok(Self {
+            text: Cow::Owned(text),
+            origins,
         })
-        .collect();
-    Ok(Cow::Owned(text.join("\n") + "\n"))
+    }
+
+    /// The lines that the parser has once it has settled the conditionals, each
+    /// with the number of the line of the source that it is.
+    fn settle(
+        commented: &Commented,
+        origin: &str,
+        today: Date,
+    ) -> Result<Vec<(usize, String)>, DomainError> {
+        let mut parser = new_parser(origin, today);
+        let parsed = contain(origin, || parser.parse(&commented.text))?;
+        let lines = (1..).zip(parsed.span().data().lines());
+        Ok(lines
+            .filter_map(|(number, line)| {
+                let read = parsed.source_map().origin_at(number, 1).line;
+                let origin = commented.origin_of(read)?;
+                let line = commented.hidden(origin).unwrap_or(line);
+                Some((origin, line.to_owned()))
+            })
+            .collect())
+    }
+
+    /// Where in the source something is that is at `location` in the text.
+    fn location(&self, location: SourceLocation) -> SourceLocation {
+        let index = usize::try_from(location.line).unwrap_or(0).checked_sub(1);
+        let line = index.and_then(|index| self.origins.get(index));
+        SourceLocation::new(*line.unwrap_or(&location.line), location.column)
+    }
 }
 
 /// The parser as this renderer sets it up, for the document at `origin`.
@@ -237,6 +320,8 @@ fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainEr
 /// Maps parsed blocks into the document model, collecting what it cannot.
 struct Mapper<'r> {
     reading: &'r Reading<'r>,
+    /// What the parser read, line by line.
+    lines: Vec<&'r str>,
     skipped: Vec<SkippedConstruct>,
     doctype: Doctype,
     /// The attributes as the header leaves them, which settle everything that
@@ -346,6 +431,7 @@ impl<'r> Mapper<'r> {
         let mode = header.toc_mode();
         let mut mapper = Self {
             reading,
+            lines: reading.text().lines().collect(),
             skipped: Vec::new(),
             doctype,
             numbering: Numbering::new(Rules {
@@ -699,7 +785,7 @@ impl<'r> Mapper<'r> {
             SourceBlock::Section(source_section) => self.section(source_section),
 
             SourceBlock::RawDelimited(raw) => {
-                match Self::verbatim(raw) {
+                match self.verbatim(raw) {
                     // A comment maps to nothing, and nothing cannot carry a title.
                     mapped if mapped.is_empty() => mapped,
                     mut mapped => self.titled(block, mapped.remove(0)),
@@ -823,7 +909,7 @@ impl<'r> Mapper<'r> {
         // An indented paragraph is a literal block, not body text: the
         // indentation is the author asking for it to be left alone.
         if simple.style() != SimpleBlockStyle::Paragraph {
-            let content = Self::verbatim_content(
+            let content = self.verbatim_content(
                 simple.content(),
                 replacements(simple.attrlist(), Defaults::Verbatim),
             );
@@ -888,21 +974,81 @@ impl<'r> Mapper<'r> {
         if let Some(style) = block.declared_style()
             && !is_honoured_style(block, style)
         {
-            self.skip(format!("block style {style:?}"), block.span());
+            self.skip_at(
+                format!("block style {style:?}"),
+                self.declared_at(block.span(), style, Which::Last),
+            );
         }
         for id in explicit_ids(block) {
-            self.skip(format!("id {id:?}"), block.span());
+            let place = self.declared_at(block.span(), id, Which::Last);
+            self.skip_at(format!("id {id:?}"), place);
         }
+        let mut seen: Vec<&str> = Vec::new();
         for role in block.roles() {
+            let before = seen.iter().filter(|seen| **seen == role).count();
+            seen.push(role);
             if !is_honoured_role(block, role) {
-                self.skip(format!("role {role:?}"), block.span());
+                let place = self.declared_at(block.span(), role, Which::After(before));
+                self.skip_at(format!("role {role:?}"), place);
             }
         }
+        let mut seen: Vec<&str> = Vec::new();
         for option in block.options() {
+            let before = seen.iter().filter(|seen| **seen == option).count();
+            seen.push(option);
             if !is_applied_option(block, option) {
-                self.skip(format!("option {option:?}"), block.span());
+                let place = self.declared_at(block.span(), option, Which::After(before));
+                self.skip_at(format!("option {option:?}"), place);
             }
         }
+    }
+
+    /// Where the attribute `name` is referred to, from `start` on, after so many
+    /// others. The parser may say no more than where the text begins.
+    fn referred_at(&self, start: SourceLocation, name: &str, others: usize) -> SourceLocation {
+        let reference = format!("{{{}}}", name.to_lowercase());
+        let first = usize::try_from(start.line).unwrap_or(1).saturating_sub(1);
+        let lines = (start.line..).zip(self.lines.iter().skip(first));
+        let lines = lines.take_while(|(_, line)| !line.trim_end().is_empty());
+        let mut places = lines.flat_map(|(number, line)| {
+            let found = line.to_lowercase().matches(&reference).count();
+            std::iter::repeat_n(number, found)
+        });
+        match places.nth(others) {
+            Some(line) if line != start.line => SourceLocation::new(line, 1),
+            _ => start,
+        }
+    }
+
+    /// Where the line is that declares `name` about the block at `span`, or the
+    /// start of the block if none is found to.
+    ///
+    /// A block begins at the first of those lines for the parser, but for a
+    /// list inside another, which begins at its first item.
+    fn declared_at(&self, span: Span<'_>, name: &str, which: Which) -> SourceLocation {
+        let start = location_of(span);
+        let first = usize::try_from(start.line).unwrap_or(1).saturating_sub(1);
+        let (above, below) = self.lines.split_at(first.min(self.lines.len()));
+        let above = above.iter().rev().take_while(|line| is_above_block(line));
+        let from = first - above.count();
+        let below = below.iter().take_while(|line| is_above_block(line));
+        let to = first + below.count();
+
+        let names = |line: &str| {
+            line.split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_' | ':')))
+                .any(|word| word == name)
+        };
+        let declared = |from: usize, to: usize| {
+            let lines = (1..).zip(&self.lines).skip(from).take(to - from);
+            let mut found = lines
+                .filter(|(_, line)| is_attribute_line(line.trim_end()) && names(line))
+                .map(|(number, _)| SourceLocation::new(number, 1));
+            match which {
+                Which::Last => found.last(),
+                Which::After(others) => found.nth(others),
+            }
+        };
+        (declared(first, to).or_else(|| declared(from, first))).unwrap_or(start)
     }
 
     /// Maps a section and everything nested inside it.
@@ -1098,7 +1244,10 @@ impl<'r> Mapper<'r> {
             | "appendix" => {}
             "index" | "bibliography" => self.skip(format!("{style} section"), source.span()),
             _ if is_level_style(style) => {}
-            _ => self.skip(format!("section style {style:?}"), source.span()),
+            _ => {
+                let place = self.declared_at(source.span(), style, Which::Last);
+                self.skip_at(format!("section style {style:?}"), place);
+            }
         }
     }
 
@@ -1212,7 +1361,7 @@ impl<'r> Mapper<'r> {
     /// A comment block is dropped and *not* reported: the author asked for it
     /// to be left out, so naming it as a skipped construct would report the
     /// renderer doing exactly what was asked.
-    fn verbatim(raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Vec<Block> {
+    fn verbatim(&self, raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Vec<Block> {
         let context = raw.resolved_context().to_string();
         if context == COMMENT_CONTEXT {
             return Vec::new();
@@ -1229,7 +1378,7 @@ impl<'r> Mapper<'r> {
 
         vec![Block::Verbatim(Verbatim::new(
             kind,
-            Self::verbatim_content(
+            self.verbatim_content(
                 raw.content(),
                 replacements(raw.attrlist(), Defaults::Verbatim),
             ),
@@ -1243,15 +1392,16 @@ impl<'r> Mapper<'r> {
     /// gives back the character; there is no structure to find, because no
     /// other substitution ran unless the block's `subs` asked for it.
     fn verbatim_content(
+        &self,
         content: &asciidoc_parser::content::Content<'_>,
         replacements: Replacements,
     ) -> String {
         // Mapped, but otherwise untouched: a verbatim block is read for its
         // characters, so every space and newline in it is one the author typed.
         // Paragraphs are filled instead — see `inline`.
-        map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements)
-            .text
-            .plain_text()
+        let mapped = map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements);
+        let text = self.reading.without_marks(mapped.text.plain_text());
+        without_blank_ends(&text).to_owned()
     }
 
     /// Maps a list and its items.
@@ -1265,8 +1415,7 @@ impl<'r> Mapper<'r> {
         };
 
         let title = self.title(block);
-        let place = location_of(block.span());
-        let mut presentation = self.list_presentation(block.attrlist(), kind, place);
+        let mut presentation = self.list_presentation(block.attrlist(), kind, block.span());
 
         let mut items = Vec::new();
         for child in list.child_blocks() {
@@ -1306,7 +1455,7 @@ impl<'r> Mapper<'r> {
         &mut self,
         attrlist: Option<&Attrlist<'_>>,
         kind: ListKind,
-        place: SourceLocation,
+        span: Span<'_>,
     ) -> ListPresentation {
         let mut presentation = ListPresentation::stacked();
 
@@ -1319,6 +1468,7 @@ impl<'r> Mapper<'r> {
                 } else if style != GLOSSARY_STYLE || kind != ListKind::Description {
                     // A glossary is a description list by another name, so
                     // that style alone asks for nothing further.
+                    let place = self.declared_at(span, style, Which::Last);
                     self.skip_at(format!("list style {style:?}"), place);
                 }
             }
@@ -1326,7 +1476,10 @@ impl<'r> Mapper<'r> {
             if let Some(start) = attrlist.named_attribute(START_ATTRIBUTE) {
                 match ListStart::parse(start.value()) {
                     Ok(declared) => presentation = presentation.with_start(declared),
-                    Err(error) => self.skip_at(error.to_string(), place),
+                    Err(error) => {
+                        let place = self.declared_at(span, START_ATTRIBUTE, Which::Last);
+                        self.skip_at(error.to_string(), place);
+                    }
                 }
             }
         }
@@ -1386,7 +1539,7 @@ impl<'r> Mapper<'r> {
             });
         }
 
-        decoded.text
+        without_marks(decoded.text, self.reading)
     }
 
     fn skip(&mut self, construct: String, span: Span<'_>) {
@@ -1399,6 +1552,39 @@ impl<'r> Mapper<'r> {
             location,
         });
     }
+}
+
+/// The text without what the reading put in it to have it read as text.
+fn without_marks(text: InlineText, reading: &Reading<'_>) -> InlineText {
+    fn clean(node: &InlineNode, reading: &Reading<'_>) -> InlineNode {
+        match node {
+            InlineNode::Text(text) => InlineNode::Text(reading.without_marks(text.clone())),
+            InlineNode::Styled { style, children } => InlineNode::styled(
+                *style,
+                children.iter().map(|child| clean(child, reading)).collect(),
+            ),
+            InlineNode::LineBreak => InlineNode::LineBreak,
+        }
+    }
+    if reading.mark().is_none() {
+        return text;
+    }
+    InlineText::from_nodes(
+        text.nodes()
+            .iter()
+            .map(|node| clean(node, reading))
+            .collect(),
+    )
+}
+
+/// The text without the blank lines it begins and ends with.
+fn without_blank_ends(mut text: &str) -> &str {
+    while let Some((first, rest)) = text.split_once('\n')
+        && first.trim_end().is_empty()
+    {
+        text = rest;
+    }
+    text.trim_end()
 }
 
 /// Whether a block is a section, and not only a heading.
@@ -1531,6 +1717,15 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Which of the lines that declare the same thing is meant.
+#[derive(Clone, Copy)]
+enum Which {
+    /// The last, which has its say over those before it.
+    Last,
+    /// The one after so many others.
+    After(usize),
 }
 
 /// Whether `role` means something on this block.
