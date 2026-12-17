@@ -31,6 +31,7 @@ use adocpdf_core::presentation::{
     Alignment, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart, ParagraphPresentation,
 };
 use adocpdf_core::theme::ThemeId;
+use adocpdf_core::title::Title;
 use adocpdf_domain::error::{DomainError, SourceLocation};
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct};
 use asciidoc_parser::blocks::FindBlocks;
@@ -50,6 +51,7 @@ use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
 use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
+use crate::settings;
 use crate::substitutions::{Defaults, replacements};
 
 /// The attribute an ordered list uses to declare the number it counts from.
@@ -311,7 +313,8 @@ impl Mapper {
             self.watch_numbering(entry);
         }
 
-        let document = self.header(parsed).with_doctype(self.doctype);
+        let document = self.settings(parsed, Document::new().with_doctype(self.doctype));
+        let document = self.header(parsed, document);
         let contents = self.contents.place(TocMode::Auto);
         let body = self.children(parsed.child_blocks());
 
@@ -324,14 +327,27 @@ impl Mapper {
             .fold(document, Document::with_block)
     }
 
+    /// Takes over what the document decides instead of its theme.
+    fn settings(&mut self, parsed: &SourceDocument<'_>, document: Document) -> Document {
+        let book = self.doctype == Doctype::Book;
+        let (settings, refused) = settings::read(&self.header, book);
+        for refusal in refused {
+            self.skip_at(refusal.construct, entry_location(parsed, refusal.name));
+        }
+        settings.into_iter().fold(document, Document::with_setting)
+    }
+
     /// Maps the title and everything the header says beneath it.
     ///
     /// Without a title there is no header to set: an `:author:` entry alone is
     /// metadata, which is how Asciidoctor PDF treats it too.
-    fn header(&mut self, parsed: &SourceDocument<'_>) -> Document {
-        let mut document = Document::new();
+    fn header(&mut self, parsed: &SourceDocument<'_>, mut document: Document) -> Document {
+        let header = parsed.header();
+        if settings::hides_title(header) {
+            return document;
+        }
 
-        let title = if let Some(title) = parsed.header().title_inlines() {
+        let title = if let Some(title) = header.title_inlines() {
             // The document title is inline content like any other. It used to
             // be taken verbatim from `doctitle()`, which returns *rendered*
             // output — so a title reading `= *Bold* Title` put a literal
@@ -346,17 +362,18 @@ impl Mapper {
             return document;
         };
 
-        let header = parsed.header();
-        if let (Some(main), Some(subtitle)) = (header.main_title(), header.subtitle()) {
-            // Only where the split cannot be made in the tree are the parser's
-            // own strings used: they lose the title's formatting.
-            let separator = self.header.value("title-separator").unwrap_or(":");
-            let (main, subtitle) = split_title(&title, &format!("{separator} "))
-                .unwrap_or_else(|| (self.plain(main), self.plain(subtitle)));
-            document = document.with_title(main).with_subtitle(subtitle);
-        } else {
-            document = document.with_title(title);
-        }
+        document = document.with_title(
+            if let (Some(main), Some(subtitle)) = (header.main_title(), header.subtitle()) {
+                // Only where the split cannot be made in the tree are the parser's
+                // own strings used: they lose the title's formatting.
+                let separator = self.header.value("title-separator").unwrap_or(":");
+                let (main, subtitle) = split_title(&title, &format!("{separator} "))
+                    .unwrap_or_else(|| (self.plain(main), self.plain(subtitle)));
+                Title::new(title).divided(main, subtitle)
+            } else {
+                Title::new(title)
+            },
+        );
 
         for author in header.authors() {
             let mut mapped = Author::new(self.plain(author.name()));
@@ -1186,8 +1203,23 @@ const DEFAULT_CONTENTS_DEPTH: i64 = 2;
 
 /// The attributes that mean nothing after the header: what they decide is
 /// decided by then.
-const SETTLED_BY_THE_HEADER: [&str; 6] = [
+const SETTLED_BY_THE_HEADER: [&str; 21] = [
     "doctype",
+    "nofooter",
+    "notitle",
+    "page-numbering-start-at",
+    "pagenums",
+    "running-content-start-at",
+    "showtitle",
+    "title-page",
+    "title-page-authors-content",
+    "title-page-authors-content-name-only",
+    "title-page-authors-content-with-email",
+    "title-page-authors-content-with-url",
+    "title-page-authors-delimiter",
+    "title-page-authors-display",
+    "title-page-revision-delimiter",
+    "title-page-revision-display",
     "toc",
     "toc2",
     "toc-placement",

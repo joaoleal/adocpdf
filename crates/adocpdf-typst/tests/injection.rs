@@ -19,6 +19,7 @@
 )]
 
 use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
+use adocpdf_core::settings::Setting;
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
 use adocpdf_domain::ports::{Date, DocumentRenderer};
@@ -65,8 +66,10 @@ fn text_of(pdf: &[u8]) -> String {
 
 /// Renders one paragraph and returns what the PDF says it contains.
 fn render_paragraph(text: &str) -> String {
-    let document =
-        Document::new().with_block(Block::Paragraph(Paragraph::new(InlineText::new(text))));
+    // With no footer, so that the text is all there is on the page.
+    let document = Document::new()
+        .with_setting(Setting::FooterShown(false))
+        .with_block(Block::Paragraph(Paragraph::new(InlineText::new(text))));
     let plan = plan_document(&document, &ThemeSet::default()).expect("a paragraph plans");
     let bytes = TypstRenderer::new()
         .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
@@ -120,7 +123,9 @@ fn render_styled(style: InlineStyle, text: &str) -> String {
         InlineNode::styled(style, vec![InlineNode::text(text)]),
         InlineNode::text(" after"),
     ]);
-    let document = Document::new().with_block(Block::Paragraph(Paragraph::new(content)));
+    let document = Document::new()
+        .with_setting(Setting::FooterShown(false))
+        .with_block(Block::Paragraph(Paragraph::new(content)));
     let plan = plan_document(&document, &ThemeSet::default()).expect("a paragraph plans");
     let bytes = TypstRenderer::new()
         .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
@@ -171,6 +176,8 @@ use adocpdf_core::document::{
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::numbering::{PartNumber, SectionNumber};
+use adocpdf_core::settings::{AuthorTemplate, Contact};
+use adocpdf_core::title::Title;
 
 /// Renders a document and returns its text with the whitespace taken out,
 /// since where a line broke is not what is being asked.
@@ -198,10 +205,15 @@ fn times_shown(document: &Document) -> usize {
 #[test]
 fn no_part_of_the_header_can_become_an_instruction() {
     let hostile = || InlineText::new(HOSTILE);
+    let template = AuthorTemplate::parse(&format!("{HOSTILE}{{author}}{{email}}")).unwrap();
     let document = Document::new()
-        .with_title(InlineText::new("Title"))
-        .with_subtitle(hostile())
+        .with_doctype(Doctype::Book)
+        .with_title(Title::new(hostile()).divided(hostile(), hostile()))
         .with_author(Author::new(hostile()).with_email(hostile()))
+        .with_author(Author::new(hostile()))
+        .with_setting(Setting::AuthorTemplate(Contact::Url, template))
+        .with_setting(Setting::AuthorsDelimiter(hostile()))
+        .with_setting(Setting::RevisionDelimiter(hostile()))
         .with_revision(
             Revision::new()
                 .with_label(hostile())
@@ -210,7 +222,24 @@ fn no_part_of_the_header_can_become_an_instruction() {
                 .with_remark(hostile()),
         );
 
-    assert_eq!(times_shown(&document), 7);
+    // Two parts of the title, three of the first author, the delimiter, the
+    // second author, and the revision's four with its delimiter.
+    assert_eq!(times_shown(&document), 12);
+
+    let article = Document::new().with_title(Title::new(hostile()).divided(hostile(), hostile()));
+    assert_eq!(times_shown(&article), 1);
+}
+
+#[test]
+fn neither_part_of_a_divided_heading_can_become_an_instruction() {
+    let hostile = || InlineText::new(HOSTILE);
+    let title = Title::new(hostile()).divided(hostile(), hostile());
+    let document = Document::new().with_block(Block::Section(Section::new(
+        title,
+        HeadingLevel::new(1).unwrap(),
+    )));
+
+    assert_eq!(times_shown(&document), 2);
 }
 
 fn section(heading: InlineText) -> Section {

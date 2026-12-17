@@ -18,7 +18,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use adocpdf_asciidoc::parser::AsciidocParser;
-use adocpdf_core::document::{Block, InlineNode, InlineText};
+use adocpdf_core::document::{Block, InlineNode};
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
@@ -295,7 +295,10 @@ fn a_titled_document_holding_such_a_line_keeps_its_title() {
     let outcome = parse("= T\n\n\r\r").expect("renders");
 
     assert_eq!(
-        outcome.document.title().map(InlineText::plain_text),
+        outcome
+            .document
+            .title()
+            .map(|title| title.whole().plain_text()),
         Some("T".to_owned())
     );
 }

@@ -3,6 +3,18 @@
 #set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
 #show raw: set text(font: "DejaVu Sans Mono")
 #set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
+#let folio(at) = {
+  let first = 1 + 0
+  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
+}
+#set page(footer: context {
+  let at = here().page()
+  let first = 1 + 0
+  if first != none and at >= first {
+    let (pattern, number) = folio(at)
+    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
+  }
+})
 #par("Visit " + "Example" + " or " + "https://example.org" + " bare.")
 #par("Relative " + "A link" + " and " + "/bare" + ".")
 #par("Mail " + "Write" + ".")

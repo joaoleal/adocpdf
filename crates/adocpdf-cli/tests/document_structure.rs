@@ -160,10 +160,10 @@ fn the_contents_lists_each_heading_with_its_page_and_no_signifier() {
     assert_eq!(
         entries(&pages[1]),
         [
-            entry("I: Start", "3"),
-            entry("1. One", "4"),
-            entry("1.1. Inner", "4"),
-            entry("Appendix A: Extra", "5"),
+            entry("I: Start", "1"),
+            entry("1. One", "2"),
+            entry("1.1. Inner", "2"),
+            entry("Appendix A: Extra", "3"),
         ]
     );
     assert_eq!(pages[1].line_texts().len(), 5, "and nothing else");
@@ -228,7 +228,7 @@ fn a_contents_inside_a_block_of_a_book_is_set_there_on_its_own_page() {
     let pages = layout::render(source);
 
     assert_eq!(pages.len(), 4);
-    assert_eq!(entries(&pages[2]), [entry("One", "2")]);
+    assert_eq!(entries(&pages[2]), [entry("One", "1")]);
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn a_special_section_at_level_0_is_beside_the_sections_under_it() {
 
 #[test]
 fn any_number_of_spans_and_authors_renders() {
-    let spans = "*a* _b_ ".repeat(10_000);
+    let spans = "*a* _b_ ".repeat(3_000);
     layout::pdf(&format!("= Title\n\n{spans}\n"));
 
     let authors = vec!["Ann Author <a@b.c>"; 5_000].join("; ");

@@ -21,11 +21,13 @@ use adocpdf_core::document::{
     ListKind, QuotationKind, Verbatim,
 };
 use adocpdf_core::geometry::PageGeometry;
-use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::presentation::{Alignment, ListForm, ListPresentation, ParagraphPresentation};
 use adocpdf_core::theme::{Theme, ThemeTransition};
+use adocpdf_core::title::Title;
 use adocpdf_core::typography::Typography;
-use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, Listing, PlanItem};
+use adocpdf_domain::document_plan::{
+    GroupKind, LayoutPlan, Listing, PageMark, PageStart, Pagination, PlanItem,
+};
 
 use crate::markup::string_literal;
 
@@ -58,6 +60,9 @@ const LEAD_SCALE: f64 = 1.15;
 const LARGER_SCALE: &str = "1.2em";
 const SMALLER_SCALE: &str = "0.85em";
 
+/// How large a page number is set at the foot of a page, against body text.
+const FOOTER_SCALE: f64 = 0.85;
+
 /// The markers a checklist item carries, showing its state.
 const CHECKED: char = '\u{2611}';
 const UNCHECKED: char = '\u{2610}';
@@ -79,12 +84,34 @@ pub fn emit(plan: &LayoutPlan) -> String {
 
     emitter.page(plan.initial_theme().geometry());
     emitter.text_style(plan.initial_theme().typography());
+    emitter.pagination(plan.pagination(), plan.initial_theme().typography());
 
     for item in plan.items() {
         emitter.item(item);
     }
 
     emitter.out
+}
+
+/// The label the engine can find `mark` by.
+pub(crate) const fn label_of(mark: PageMark) -> &'static str {
+    match mark {
+        PageMark::Count => "count",
+        PageMark::Footer => "footer",
+    }
+}
+
+/// An expression for the page something starts at, or `none` if it never does.
+fn first_page(start: PageStart, mark: PageMark) -> String {
+    if start.marked {
+        format!(
+            "query(<{}>).map(it => it.location().page() + {}).at(0, default: none)",
+            label_of(mark),
+            start.skipped
+        )
+    } else {
+        format!("1 + {}", start.skipped)
+    }
 }
 
 /// Accumulates markup while tracking the style currently in effect.
@@ -107,8 +134,12 @@ impl Emitter {
             PlanItem::Title(text) => self.title(text),
             PlanItem::TitlePage(header) => self.title_page(header),
             PlanItem::Subtitle(text) => self.subtitle(text),
-            PlanItem::Authors(authors) => self.authors(authors),
-            PlanItem::Revision(revision) => self.revision(revision),
+            PlanItem::Authors(text) | PlanItem::Revision(text) => {
+                self.header_line(&self.inline(text));
+            }
+            PlanItem::Mark(mark) => {
+                let _ = writeln!(self.out, "#[#metadata(none) <{}>]", label_of(*mark));
+            }
             PlanItem::Part { text, listing } => {
                 // At the top of the outline, whatever the chapters in it are.
                 self.heading(text, 1, self.body_size_points * PART_SCALE, listing);
@@ -161,7 +192,11 @@ impl Emitter {
     /// level below the second at body size — so a document with three depths
     /// of section arrived on the page with three headings a reader could not
     /// tell apart, and the structure was only recoverable from the source.
-    fn heading(&mut self, text: &InlineText, depth: u8, size: f64, listing: &Listing) {
+    ///
+    /// The heading holds the whole of its title, because that is what the
+    /// PDF's outline shows. One divided in two is drawn from its parts, by a
+    /// rule that the block around it keeps to this heading.
+    fn heading(&mut self, text: &Title, depth: u8, size: f64, listing: &Listing) {
         let listed = match listing {
             Listing::Unasked => String::new(),
             // Out of the table of contents, still in the PDF's own outline.
@@ -171,12 +206,51 @@ impl Emitter {
             // entry to the table of contents, which reads it back.
             Listing::Entry(entry) => format!("supplement: {}, ", self.inline(entry)),
         };
+        let heading = format!(
+            "heading(level: {depth}, {listed}text(size: {}, {}))",
+            points(size),
+            self.inline(text.whole())
+        );
+        let _ = match text.subtitle() {
+            None => writeln!(self.out, "#{heading}"),
+            Some(subtitle) => writeln!(
+                self.out,
+                "#{{\n  show heading: it => block(text(size: {}, {} + linebreak() \
+                 + text(size: {SMALLER_SCALE}, style: \"italic\", {})))\n  {heading}\n}}",
+                points(size),
+                self.inline(text.main()),
+                self.inline(subtitle)
+            ),
+        };
+    }
+
+    /// Emits what numbers the pages: a function that gives a page's number and
+    /// how to write it, which the footer and the table of contents both ask,
+    /// and the footer.
+    ///
+    /// The footer names its own face and size, so that a section set in
+    /// another theme leaves it as it is.
+    fn pagination(&mut self, pagination: Pagination, typography: &Typography) {
         let _ = writeln!(
             self.out,
-            "#heading(level: {depth}, {listed}text(size: {}, {}))",
-            points(size),
-            self.inline(text)
+            "#let folio(at) = {{\n  let first = {}\n  \
+             if first != none and at >= first {{ (\"1\", at - first + 1) }} \
+             else {{ (\"i\", at) }}\n}}",
+            first_page(pagination.counted_from, PageMark::Count)
         );
+        if let Some(start) = pagination.footer_from {
+            let _ = writeln!(
+                self.out,
+                "#set page(footer: context {{\n  let at = here().page()\n  \
+                 let first = {}\n  if first != none and at >= first {{\n    \
+                 let (pattern, number) = folio(at)\n    \
+                 align(if calc.odd(number) {{ right }} else {{ left }}, \
+                 text(font: {}, size: {}, numbering(pattern, number)))\n  }}\n}})",
+                first_page(start, PageMark::Footer),
+                string_literal(typography.family().as_str()),
+                points(typography.size().points() * FOOTER_SCALE),
+            );
+        }
     }
 
     /// Emits the table of contents: its title, then an entry for each heading
@@ -201,7 +275,7 @@ impl Emitter {
             self.out,
             "#{{\n  show outline.entry: it => link(it.element.location(), \
              it.indented(none, {{\n    it.element.supplement\n    \
-             [ #box(width: 1fr, it.fill) ]\n    it.page()\n  }}))\n  \
+             [ #box(width: 1fr, it.fill) ]\n    numbering(..folio(it.element.location().page()))\n  }}))\n  \
              outline(title: none, indent: {CONTENTS_INDENT})\n}}"
         );
     }
@@ -238,54 +312,6 @@ impl Emitter {
     fn header_line(&mut self, content: &str) {
         let _ = writeln!(self.out, "#align(center, {content})");
         let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
-    }
-
-    fn authors(&mut self, authors: &[Author]) {
-        let separator = string_literal(", ");
-        let mut parts = Vec::new();
-        for author in authors {
-            if !parts.is_empty() {
-                parts.push(separator.clone());
-            }
-            parts.push(self.author(author));
-        }
-        let content = joined(parts);
-        self.header_line(&content);
-    }
-
-    /// An author's name, with the address in angle brackets if there is one.
-    fn author(&self, author: &Author) -> String {
-        let name = self.inline(author.name());
-        match author.email() {
-            Some(email) => format!(r#"{name} + " <" + {} + ">""#, self.inline(email)),
-            None => name,
-        }
-    }
-
-    /// The revision as `Version 1.2, 2026-01-02: the remark`, leaving out
-    /// whatever the source did not give along with its separator.
-    fn revision(&mut self, revision: &Revision) {
-        let mut parts: Vec<String> = Vec::new();
-
-        if let Some(number) = revision.number() {
-            let number = self.inline(number);
-            parts.push(match revision.label() {
-                Some(label) => format!(r#"{} + " " + {number}"#, self.inline(label)),
-                None => number,
-            });
-        }
-        if let Some(date) = revision.date() {
-            parts.push(self.inline(date));
-        }
-
-        let mut content = parts.join(r#" + ", " + "#);
-        if let Some(remark) = revision.remark() {
-            if !content.is_empty() {
-                content.push_str(r#" + ": " + "#);
-            }
-            content.push_str(&self.inline(remark));
-        }
-        self.header_line(&content);
     }
 
     /// Emits a paragraph, honouring whatever its attribute list asked for.
@@ -899,8 +925,11 @@ fn points(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use adocpdf_core::document::{Block, Document, HeadingLevel, InlineText, Paragraph, Section};
+    use adocpdf_core::document::{
+        Block, Doctype, Document, HeadingLevel, InlineText, Paragraph, Section,
+    };
     use adocpdf_core::geometry::{Margins, PageGeometry};
+    use adocpdf_core::header::{Author, Revision};
     use adocpdf_core::length::Length;
     use adocpdf_core::numbering::SectionNumber;
     use adocpdf_core::theme::{ThemeId, ThemeSet, built_in_default_theme};
@@ -942,7 +971,7 @@ mod tests {
         emit(&plan_document(document, &themes()).unwrap())
     }
 
-    /// Counts page instructions the engine will actually act on.
+    /// Counts the instructions about a page's size that the engine will act on.
     ///
     /// Every instruction the emitter produces starts its own line, so anything
     /// mid-line is inside a string literal and is inert content. Counting raw
@@ -950,7 +979,7 @@ mod tests {
     fn page_instructions(markup: &str) -> usize {
         markup
             .lines()
-            .filter(|line| line.starts_with("#set page("))
+            .filter(|line| line.starts_with("#set page(width"))
             .count()
     }
 
@@ -1105,53 +1134,47 @@ mod tests {
     }
 
     #[test]
-    fn the_header_emits_each_part_with_its_separators() {
-        let document = Document::new()
-            .with_subtitle(InlineText::new("Sub"))
-            .with_author(Author::new(InlineText::new("Ann")).with_email(InlineText::new("a@x.org")))
-            .with_author(Author::new(InlineText::new("Bob")))
-            .with_revision(
-                Revision::new()
-                    .with_label(InlineText::new("Version"))
-                    .with_number(InlineText::new("1.2"))
-                    .with_date(InlineText::new("May"))
-                    .with_remark(InlineText::new("draft")),
-            );
-
-        let markup = emit_document(&document);
+    fn a_title_page_emits_each_part_of_the_header_as_planned() {
+        let markup = emit_document(
+            &Document::new()
+                .with_doctype(Doctype::Book)
+                .with_title(
+                    Title::new(InlineText::new("Main: Sub"))
+                        .divided(InlineText::new("Main"), InlineText::new("Sub")),
+                )
+                .with_author(Author::new(InlineText::new("Ann")))
+                .with_author(Author::new(InlineText::new("Bob")))
+                .with_revision(Revision::new().with_number(InlineText::new("7"))),
+        );
 
         for expected in [
-            r#"style: "italic", "Sub""#,
-            r#"#align(center, "Ann" + " <" + "a@x.org" + ">" + ", " + "Bob")"#,
-            r#"#align(center, "Version" + " " + "1.2" + ", " + "May" + ": " + "draft")"#,
+            r#"weight: "bold", "Main"))"#,
+            r#"style: "italic", "Sub"))"#,
+            r#"#align(center, "Ann" + ", " + "Bob")"#,
+            r#"#align(center, "7")"#,
         ] {
             assert!(markup.contains(expected), "no {expected} in:\n{markup}");
         }
     }
 
     #[test]
-    fn a_revision_omits_what_it_was_not_given() {
-        let cases = [
-            (Revision::new().with_number(InlineText::new("7")), r#""7""#),
-            (
-                Revision::new().with_remark(InlineText::new("draft")),
-                r#""draft""#,
-            ),
-            (
-                Revision::new()
-                    .with_date(InlineText::new("May"))
-                    .with_remark(InlineText::new("draft")),
-                r#""May" + ": " + "draft""#,
-            ),
-        ];
+    fn a_divided_heading_is_outlined_whole_and_drawn_in_two_lines() {
+        let title = Title::new(InlineText::new("One | Two"))
+            .divided(InlineText::new("One"), InlineText::new("Two"));
+        let markup = emit_document(&Document::new().with_block(Block::Section(Section::new(
+            title,
+            HeadingLevel::new(1).unwrap(),
+        ))));
 
-        for (revision, expected) in cases {
-            let markup = emit_document(&Document::new().with_revision(revision));
-            assert!(
-                markup.contains(&format!("#align(center, {expected})\n")),
-                "no {expected} in:\n{markup}"
-            );
-        }
+        assert!(
+            markup.contains(r#""One" + linebreak() + text(size: 0.85em, style: "italic", "Two")"#),
+            "got:\n{markup}"
+        );
+        assert!(
+            markup.contains("  heading(level: 1, text(size: ")
+                && markup.contains(r#", "One | Two"))"#),
+            "got:\n{markup}"
+        );
     }
 
     #[test]
@@ -1260,7 +1283,7 @@ mod tests {
         // *instruction*, so count instructions rather than substrings.
         let instructions = markup
             .lines()
-            .filter(|line| line.starts_with("#set page"))
+            .filter(|line| line.starts_with("#set page(width"))
             .count();
         assert_eq!(
             instructions, 1,

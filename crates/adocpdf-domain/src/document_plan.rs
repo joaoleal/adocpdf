@@ -10,9 +10,11 @@ use adocpdf_core::document::{
     AdmonitionKind, Block, BreakKind, ContainerKind, ContentsDepth, Doctype, Document,
     HeadingLevel, InlineNode, InlineText, List, ListKind, Part, QuotationKind, Section, Verbatim,
 };
-use adocpdf_core::header::{Author, Revision};
+use adocpdf_core::header::Revision;
 use adocpdf_core::presentation::{ListPresentation, ParagraphPresentation};
+use adocpdf_core::settings::{DocumentSettings, StartAt, TitlePage};
 use adocpdf_core::theme::{Theme, ThemeId, ThemeSet, ThemeTransition};
+use adocpdf_core::title::Title;
 
 use crate::error::DomainError;
 
@@ -21,19 +23,21 @@ use crate::error::DomainError;
 pub enum PlanItem {
     /// The document title.
     Title(InlineText),
-    /// The header of a book, on a page of its own: its title and whatever else
-    /// the header says, already planned.
+    /// The header on a page of its own: the title and whatever else the header
+    /// says, already planned.
     TitlePage(Vec<Self>),
     /// The subtitle, set apart from the title above it.
     Subtitle(InlineText),
-    /// Who wrote the document. Never empty.
-    Authors(Vec<Author>),
-    /// Which version of the document this is. Never empty.
-    Revision(Revision),
+    /// Who wrote the document.
+    Authors(InlineText),
+    /// Which version of the document this is.
+    Revision(InlineText),
+    /// A place the pages are counted from, or that the footer starts at.
+    Mark(PageMark),
     /// The heading of a part of a book, above its chapters.
     Part {
         /// The heading text, its signifier and number included.
-        text: InlineText,
+        text: Title,
         /// How the table of contents treats it.
         listing: Listing,
     },
@@ -47,7 +51,7 @@ pub enum PlanItem {
     /// A section heading.
     Heading {
         /// The heading text, with its caption, or its signifier and number.
-        text: InlineText,
+        text: Title,
         /// How the table of contents treats it.
         listing: Listing,
         /// How deeply it is nested, which is how it is set.
@@ -115,6 +119,35 @@ pub enum PlanItem {
     },
 }
 
+/// What starts where a [`PlanItem::Mark`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageMark {
+    /// The count of pages.
+    Count,
+    /// The footer.
+    Footer,
+}
+
+/// The page something starts at: so many pages after a place in the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageStart {
+    /// Whether the place is where the plan has its mark, rather than the first
+    /// page. A mark that is nowhere in the plan is a place the document does
+    /// not reach, and what starts there never does.
+    pub marked: bool,
+    /// How many pages after it.
+    pub skipped: u32,
+}
+
+/// How the pages of a document are numbered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pagination {
+    /// The page numbered one. Those before it have numbers of another kind.
+    pub counted_from: PageStart,
+    /// The first page with its number at its foot, if any has.
+    pub footer_from: Option<PageStart>,
+}
+
 /// What a table of contents makes of a heading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Listing {
@@ -170,6 +203,7 @@ pub enum GroupKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutPlan {
     initial: Theme,
+    pagination: Pagination,
     items: Vec<PlanItem>,
 }
 
@@ -178,6 +212,12 @@ impl LayoutPlan {
     #[must_use]
     pub fn initial_theme(&self) -> &Theme {
         &self.initial
+    }
+
+    /// How the pages are numbered.
+    #[must_use]
+    pub const fn pagination(&self) -> Pagination {
+        self.pagination
     }
 
     /// The items, in document order.
@@ -215,25 +255,108 @@ impl LayoutPlan {
 /// Returns [`DomainError::UnknownTheme`] when a section names a theme the theme
 /// set does not define.
 pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPlan, DomainError> {
+    let settings = document
+        .settings()
+        .iter()
+        .cloned()
+        .fold(themes.default_theme().settings().clone(), |all, setting| {
+            all.with(setting)
+        });
+    let book = document.doctype() == Doctype::Book;
+    let apart = book || settings.title_page() == TitlePage::Always;
+
     let mut planner = Planner {
         current: themes.default_theme().clone(),
         owed: Owed::default(),
-        book: document.doctype() == Doctype::Book,
+        book,
+        apart,
+        marks: Vec::new(),
         contents: contents_depth(document.body()),
         outline_depth: 0,
-        in_group: false,
-        opened_by_break: false,
+        group: None,
         items: Vec::new(),
     };
 
-    planner.header(document);
+    let titled = planner.header(document, &settings);
+    let front = FrontMatter {
+        apart,
+        titled,
+        contents: ContentsPlace::of(document.body()),
+    };
+    let pagination = planner.paginate(&settings, front);
 
-    planner.walk(document.body(), themes)?;
+    let (top, rest) = match document.body() {
+        [top @ Block::Contents(_), rest @ ..] => (Some(top), rest),
+        rest => (None, rest),
+    };
+    if let Some(contents) = top {
+        planner.walk_block(contents, themes)?;
+    }
+    planner.mark(Anchor::Body);
+    planner.walk(rest, themes)?;
 
     Ok(LayoutPlan {
         initial: themes.default_theme().clone(),
+        pagination,
         items: planner.items,
     })
+}
+
+/// Where a document's table of contents is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContentsPlace {
+    Nowhere,
+    Top,
+    Within,
+}
+
+impl ContentsPlace {
+    fn of(body: &[Block]) -> Self {
+        match body {
+            [Block::Contents(_), ..] => Self::Top,
+            _ if contents_depth(body).is_some() => Self::Within,
+            _ => Self::Nowhere,
+        }
+    }
+}
+
+/// What a document has before its body.
+#[derive(Debug, Clone, Copy)]
+struct FrontMatter {
+    /// Whether it is set apart from the body, on pages of its own.
+    apart: bool,
+    /// Whether there is a title page.
+    titled: bool,
+    contents: ContentsPlace,
+}
+
+/// A place in a document that something can start at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Anchor {
+    FirstPage,
+    Contents,
+    AfterContents,
+    Body,
+}
+
+impl Anchor {
+    /// The place `start` names in a document with this front matter, or the
+    /// next one it has. The order is Asciidoctor PDF's.
+    fn of(start: StartAt, front: FrontMatter) -> Self {
+        if !front.apart {
+            // There is nothing before the body to tell from it.
+            return Self::FirstPage;
+        }
+        match (start, front.contents) {
+            (StartAt::Cover | StartAt::Title, _) if front.titled => Self::FirstPage,
+            (
+                StartAt::Cover | StartAt::Title | StartAt::Contents,
+                ContentsPlace::Top | ContentsPlace::Within,
+            ) => Self::Contents,
+            (StartAt::AfterContents, ContentsPlace::Within) => Self::AfterContents,
+            _ => Self::Body,
+        }
+    }
 }
 
 /// What comes before the next item, and is planned only once there is one.
@@ -253,6 +376,12 @@ struct Owed {
     lead: Vec<PlanItem>,
 }
 
+/// What has happened so far in the group being planned.
+#[derive(Debug, Clone, Copy, Default)]
+struct GroupState {
+    opened_by_break: bool,
+}
+
 /// A group's content, planned but not yet placed.
 struct Planned {
     children: Vec<PlanItem>,
@@ -268,14 +397,17 @@ struct Planner {
     current: Theme,
     owed: Owed,
     book: bool,
+    /// Whether the header and the contents are apart from the body, on pages of
+    /// their own.
+    apart: bool,
+    /// What starts where, until the place is reached.
+    marks: Vec<(Anchor, PageMark)>,
     /// How deep the document's table of contents goes, if it has one.
     contents: Option<ContentsDepth>,
     /// The outline depth of the heading this content is under, zero for none.
     outline_depth: u8,
-    /// Whether a group is being planned.
-    in_group: bool,
-    /// Whether a page break opened the group being planned.
-    opened_by_break: bool,
+    /// The group being planned, if one is.
+    group: Option<GroupState>,
     items: Vec<PlanItem>,
 }
 
@@ -309,8 +441,8 @@ impl Planner {
         if owed.page && !broken {
             if !self.items.is_empty() {
                 self.items.push(PlanItem::Break(BreakKind::Page));
-            } else if self.in_group {
-                self.opened_by_break = true;
+            } else if let Some(group) = &mut self.group {
+                group.opened_by_break = true;
             }
         }
 
@@ -326,29 +458,74 @@ impl Planner {
         self.items.extend(owed.lead);
     }
 
-    /// Plans the title and whatever the header says beneath it, on a page of
-    /// its own in a book.
-    fn header(&mut self, document: &Document) {
-        let mut header = Vec::new();
-        if let Some(title) = document.title() {
-            header.push(PlanItem::Title(title.clone()));
+    /// Plans the header: the title alone at the top of the first page, or all
+    /// of it on a page of its own. Returns whether there is such a page.
+    ///
+    /// A document whose header belongs on a page of its own, and is not to have
+    /// one, shows no header, which is what Asciidoctor PDF does.
+    fn header(&mut self, document: &Document, settings: &DocumentSettings) -> bool {
+        let Some(title) = document.title() else {
+            return false;
+        };
+        if !self.apart {
+            self.push(PlanItem::Title(title.whole().clone()));
+            return false;
         }
-        if let Some(subtitle) = document.subtitle() {
-            header.push(PlanItem::Subtitle(subtitle.clone()));
-        }
-        if !document.authors().is_empty() {
-            header.push(PlanItem::Authors(document.authors().to_vec()));
-        }
-        if !document.revision().is_empty() {
-            header.push(PlanItem::Revision(document.revision().clone()));
+        if settings.title_page() == TitlePage::Never {
+            return false;
         }
 
-        if !self.book {
-            self.items.append(&mut header);
-        } else if !header.is_empty() {
-            self.push(PlanItem::TitlePage(header));
-            self.start_page();
+        let mut header = Vec::new();
+        if !title.main().is_empty() {
+            header.push(PlanItem::Title(title.main().clone()));
         }
+        if let Some(subtitle) = title.subtitle() {
+            header.push(PlanItem::Subtitle(subtitle.clone()));
+        }
+        if let Some(authors) = settings.authors_line(document.authors()) {
+            header.push(PlanItem::Authors(authors));
+        }
+        if let Some(delimiter) = settings.revision_delimiter()
+            && let Some(revision) = revision_line(document.revision(), delimiter)
+        {
+            header.push(PlanItem::Revision(revision));
+        }
+        self.push(PlanItem::TitlePage(header));
+        self.owed.page = true;
+        true
+    }
+
+    /// Decides where the count of pages and the footer start, and remembers
+    /// the marks to leave on the way.
+    fn paginate(&mut self, settings: &DocumentSettings, front: FrontMatter) -> Pagination {
+        let mut start = |start: StartAt, mark: PageMark| {
+            let anchor = Anchor::of(start, front);
+            let marked = anchor != Anchor::FirstPage;
+            if marked {
+                self.marks.push((anchor, mark));
+            }
+            PageStart {
+                marked,
+                skipped: match start {
+                    StartAt::BodyPage(page) => page.get() - 1,
+                    _ => 0,
+                },
+            }
+        };
+        Pagination {
+            counted_from: start(settings.pages_counted_from(), PageMark::Count),
+            footer_from: settings
+                .footer_from()
+                .map(|place| start(place, PageMark::Footer)),
+        }
+    }
+
+    /// Leaves the marks that belong at `anchor` before whatever comes next.
+    fn mark(&mut self, anchor: Anchor) {
+        let here = self.marks.extract_if(.., |(place, _)| *place == anchor);
+        self.owed
+            .lead
+            .extend(here.map(|(_, mark)| PlanItem::Mark(mark)));
     }
 
     fn walk(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<(), DomainError> {
@@ -376,11 +553,13 @@ impl Planner {
             Block::Part(part) => self.walk_part(part, themes)?,
             Block::Contents(contents) => {
                 self.start_page();
+                self.mark(Anchor::Contents);
                 self.push(PlanItem::Contents {
                     title: contents.title().cloned(),
                     depth: self.outline_depth + 1,
                 });
-                self.start_page();
+                self.owed.page |= self.apart;
+                self.mark(Anchor::AfterContents);
             }
             Block::Section(section) => self.walk_section(section, themes)?,
             Block::Verbatim(verbatim) => self.push(PlanItem::Verbatim(verbatim.clone())),
@@ -496,15 +675,14 @@ impl Planner {
     fn group(&mut self, blocks: &[Block], themes: &ThemeSet) -> Result<Planned, DomainError> {
         let owed = std::mem::take(&mut self.owed);
         let items = std::mem::take(&mut self.items);
-        let in_group = std::mem::replace(&mut self.in_group, true);
-        let opened_by_break = std::mem::take(&mut self.opened_by_break);
+        let group = self.group.replace(GroupState::default());
 
         self.walk(blocks, themes)?;
 
-        self.in_group = in_group;
+        let state = std::mem::replace(&mut self.group, group);
         Ok(Planned {
             children: std::mem::replace(&mut self.items, items),
-            opened_by_break: std::mem::replace(&mut self.opened_by_break, opened_by_break),
+            opened_by_break: state.is_some_and(|state| state.opened_by_break),
             owed: std::mem::replace(&mut self.owed, owed),
         })
     }
@@ -552,7 +730,9 @@ impl Planner {
             .map(|number| InlineText::new(format!("{number}:")));
         self.start_page();
         self.push(PlanItem::Part {
-            text: spaced([part.signifier(), number.as_ref(), Some(part.heading())]),
+            text: part
+                .title()
+                .prefixed(|title| spaced([part.signifier(), number.as_ref(), Some(title)])),
             listing: self.listing(|_| true, spaced([number.as_ref(), Some(part.heading())])),
         });
 
@@ -580,11 +760,9 @@ impl Planner {
             self.start_page();
         }
         self.push(PlanItem::Heading {
-            text: spaced([
-                section.signifier(),
-                number.as_ref(),
-                Some(section.heading()),
-            ]),
+            text: section
+                .title()
+                .prefixed(|title| spaced([section.signifier(), number.as_ref(), Some(title)])),
             listing: self.listing(
                 |contents| contents.includes(level),
                 spaced([number.as_ref(), Some(section.heading())]),
@@ -600,6 +778,27 @@ impl Planner {
         self.set_theme(outer);
         Ok(())
     }
+}
+
+/// The revision as `Version 1.2, 2026-01-02: the remark`, leaving out whatever
+/// the source did not give along with what would stand beside it.
+fn revision_line(revision: &Revision, delimiter: &InlineText) -> Option<InlineText> {
+    let mut nodes = revision.number().map_or_else(Vec::new, |number| {
+        spaced([revision.label(), Some(number)]).nodes().to_vec()
+    });
+    if let Some(date) = revision.date() {
+        if !nodes.is_empty() {
+            nodes.extend_from_slice(delimiter.nodes());
+        }
+        nodes.extend_from_slice(date.nodes());
+    }
+    if let Some(remark) = revision.remark() {
+        if !nodes.is_empty() {
+            nodes.push(InlineNode::text(": "));
+        }
+        nodes.extend_from_slice(remark.nodes());
+    }
+    (!nodes.is_empty()).then(|| InlineText::from_nodes(nodes))
 }
 
 /// How deep the table of contents in `blocks` goes, wherever it is.
@@ -637,8 +836,10 @@ mod tests {
     use adocpdf_core::document::Paragraph;
     use adocpdf_core::document::TableOfContents;
     use adocpdf_core::geometry::{Margins, PageGeometry};
+    use adocpdf_core::header::Author;
     use adocpdf_core::length::Length;
     use adocpdf_core::numbering::{PartNumber, SectionNumber};
+    use adocpdf_core::settings::Setting;
     use adocpdf_core::theme::{ThemeId, built_in_default_theme};
     use adocpdf_core::typography::{FontFamily, Typography};
 
@@ -861,29 +1062,263 @@ mod tests {
         );
     }
 
+    /// A document whose header says everything a header can.
+    fn headed(document: Document) -> Document {
+        document
+            .with_title(
+                Title::new(text("Report: A draft")).divided(text("Report"), text("A draft")),
+            )
+            .with_author(Author::new(text("Ann")).with_email(text("ann@example.org")))
+            .with_author(Author::new(text("Bob")))
+            .with_revision(
+                Revision::new()
+                    .with_label(text("Version"))
+                    .with_number(text("1.2"))
+                    .with_date(text("May"))
+                    .with_remark(text("rough")),
+            )
+            .with_block(paragraph("Intro."))
+    }
+
+    /// What is planned for the title page of `document`, line by line.
+    fn title_page(document: &Document) -> Vec<String> {
+        let plan = plan_document(document, &themes()).unwrap();
+        let Some(PlanItem::TitlePage(header)) = plan.items().first() else {
+            return Vec::new();
+        };
+        header
+            .iter()
+            .map(|item| match item {
+                PlanItem::Title(text) => format!("title {text}"),
+                PlanItem::Subtitle(text) => format!("subtitle {text}"),
+                PlanItem::Authors(text) | PlanItem::Revision(text) => text.plain_text(),
+                other => panic!("not part of a header: {other:?}"),
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_header_is_planned_beneath_the_title_in_order() {
-        let author = Author::new(text("Ann"));
-        let revision = Revision::new().with_number(text("1.2"));
-        let document = Document::new()
-            .with_title(text("Report"))
-            .with_subtitle(text("A draft"))
-            .with_author(author.clone())
-            .with_revision(revision.clone())
-            .with_block(paragraph("Intro."));
+    fn an_article_shows_its_whole_title_and_nothing_else_of_its_header() {
+        let plan = plan_document(&headed(Document::new()), &themes()).unwrap();
 
-        let plan = plan_document(&document, &themes()).unwrap();
+        assert_eq!(plan.items()[0], PlanItem::Title(text("Report: A draft")));
+        assert_eq!(plan.items().len(), 2, "got {:?}", plan.items());
+    }
 
+    #[test]
+    fn a_title_page_shows_the_header_in_order() {
+        let expected = [
+            "title Report",
+            "subtitle A draft",
+            "Ann, Bob",
+            "Version 1.2, May: rough",
+        ];
+
+        assert_eq!(title_page(&headed(book())), expected);
+        let article = headed(Document::new()).with_setting(Setting::TitlePage(TitlePage::Always));
+        assert_eq!(title_page(&article), expected);
+        assert_eq!(outline_of(&article), ["title page", "break", "(Intro.)"]);
+    }
+
+    #[test]
+    fn a_title_page_leaves_out_what_it_is_told_to() {
+        let document = headed(book())
+            .with_setting(Setting::AuthorsShown(false))
+            .with_setting(Setting::RevisionDelimiter(text(" of ")));
         assert_eq!(
-            plan.items()[..4],
+            title_page(&document),
             [
-                PlanItem::Title(text("Report")),
-                PlanItem::Subtitle(text("A draft")),
-                PlanItem::Authors(vec![author]),
-                PlanItem::Revision(revision),
+                "title Report",
+                "subtitle A draft",
+                "Version 1.2 of May: rough"
             ]
         );
-        assert_eq!(plan.items().len(), 5);
+
+        let document = document.with_setting(Setting::RevisionShown(false));
+        assert_eq!(title_page(&document), ["title Report", "subtitle A draft"]);
+    }
+
+    #[test]
+    fn a_title_that_is_all_subtitle_is_shown() {
+        let document = book().with_title(Title::new(text(": B")).divided(text(""), text("B")));
+
+        assert_eq!(title_page(&document), ["subtitle B"]);
+    }
+
+    #[test]
+    fn a_revision_is_whatever_was_given_of_it() {
+        let revision = Revision::new;
+        for (revision, expected) in [
+            (revision(), None),
+            (revision().with_label(text("Version")), None),
+            (revision().with_number(text("7")), Some("7")),
+            (revision().with_remark(text("draft")), Some("draft")),
+            (
+                revision().with_date(text("May")).with_remark(text("draft")),
+                Some("May: draft"),
+            ),
+        ] {
+            let line = revision_line(&revision, &text(", "));
+            assert_eq!(
+                line.map(|line| line.plain_text()).as_deref(),
+                expected,
+                "{revision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_book_told_to_have_no_title_page_shows_no_header() {
+        let document = headed(book()).with_setting(Setting::TitlePage(TitlePage::Never));
+        assert_eq!(outline_of(&document), ["(Intro.)"]);
+
+        let article = headed(Document::new()).with_setting(Setting::TitlePage(TitlePage::Never));
+        assert_eq!(outline_of(&article), ["title", "(Intro.)"]);
+    }
+
+    #[test]
+    fn a_document_s_settings_win_over_its_theme_s() {
+        let theme = |title_page| {
+            let theme = built_in_default_theme();
+            let settings = theme
+                .settings()
+                .clone()
+                .with(Setting::TitlePage(title_page));
+            ThemeSet::new(theme.with_settings(settings))
+        };
+        let starts_with_a_title_page = |document: &Document, themes: &ThemeSet| {
+            let plan = plan_document(document, themes).unwrap();
+            matches!(plan.items()[0], PlanItem::TitlePage(_))
+        };
+        let article = headed(Document::new());
+
+        assert!(starts_with_a_title_page(
+            &article,
+            &theme(TitlePage::Always)
+        ));
+        assert!(!starts_with_a_title_page(
+            &article
+                .clone()
+                .with_setting(Setting::TitlePage(TitlePage::Never)),
+            &theme(TitlePage::Always)
+        ));
+        assert!(starts_with_a_title_page(
+            &article.with_setting(Setting::TitlePage(TitlePage::Always)),
+            &theme(TitlePage::Never)
+        ));
+    }
+
+    #[test]
+    fn a_section_s_theme_has_no_say_in_the_document_s_settings() {
+        let quiet = built_in_default_theme();
+        let settings = quiet.settings().clone().with(Setting::FooterShown(false));
+        let themes = ThemeSet::default().with(
+            ThemeId::new("quiet").unwrap(),
+            quiet.with_settings(settings),
+        );
+        let document = Document::new().with_block(Block::Section(
+            section("One").with_theme(ThemeId::new("quiet").unwrap()),
+        ));
+
+        let plan = plan_document(&document, &themes).unwrap();
+
+        assert!(plan.pagination().footer_from.is_some());
+        assert!(transitions(&plan).is_empty());
+    }
+
+    /// The plan with the pages counted from `start`: what is on it, with `*`
+    /// where the count starts, and how many pages are skipped after that.
+    fn counted(document: Document, start: StartAt) -> (String, u32) {
+        let document = document.with_setting(Setting::PagesCountedFrom(start));
+        let plan = plan_document(&document, &themes()).unwrap();
+        let mut found = String::new();
+        for item in plan.items() {
+            match item {
+                PlanItem::TitlePage(_) => found.push('T'),
+                PlanItem::Contents { .. } => found.push('#'),
+                PlanItem::Break(_) => found.push('|'),
+                PlanItem::Paragraph { .. } => found.push('p'),
+                PlanItem::Title(_) => found.push('t'),
+                PlanItem::Mark(PageMark::Count) => found.push('*'),
+                PlanItem::Mark(PageMark::Footer) => {}
+                other => panic!("no letter for {other:?}"),
+            }
+        }
+        let start = plan.pagination().counted_from;
+        assert_eq!(start.marked, found.contains('*'), "{found}");
+        (found, start.skipped)
+    }
+
+    #[test]
+    fn pages_are_counted_from_the_place_named_or_the_next_one_there_is() {
+        let page = |number| StartAt::BodyPage(std::num::NonZeroU32::new(number).unwrap());
+        let titled = || book().with_title(text("T"));
+        let top = || titled().with_block(contents(1)).with_block(paragraph("p"));
+        let within = |document: Document| {
+            document
+                .with_block(paragraph("p"))
+                .with_block(contents(1))
+                .with_block(paragraph("p"))
+        };
+        let plain = || titled().with_block(paragraph("p"));
+        let cases = [
+            (top(), StartAt::Cover, "T|#|p"),
+            (top(), StartAt::Title, "T|#|p"),
+            (top(), StartAt::Contents, "T|*#|p"),
+            (top(), StartAt::AfterContents, "T|#|*p"),
+            (top(), StartAt::Body, "T|#|*p"),
+            (top(), page(1), "T|#|*p"),
+            (within(titled()), StartAt::Contents, "T|p|*#|p"),
+            (within(titled()), StartAt::AfterContents, "T|p|#|*p"),
+            (within(titled()), StartAt::Body, "T|*p|#|p"),
+            (within(book()), StartAt::Title, "p|*#|p"),
+            (plain(), StartAt::Contents, "T|*p"),
+            (plain(), StartAt::AfterContents, "T|*p"),
+            (book().with_block(paragraph("p")), StartAt::Title, "*p"),
+            (
+                Document::new()
+                    .with_title(text("T"))
+                    .with_block(contents(1))
+                    .with_block(paragraph("p")),
+                StartAt::AfterContents,
+                "t#p",
+            ),
+        ];
+
+        for (document, start, expected) in cases {
+            assert_eq!(
+                counted(document, start),
+                (expected.to_owned(), 0),
+                "{start:?}"
+            );
+        }
+        assert_eq!(counted(top(), page(3)), ("T|#|*p".to_owned(), 2));
+        assert_eq!(
+            counted(Document::new().with_block(paragraph("p")), page(2)),
+            ("p".to_owned(), 1)
+        );
+    }
+
+    #[test]
+    fn the_footer_starts_where_it_is_told_to_apart_from_the_count() {
+        let document = book()
+            .with_title(text("T"))
+            .with_setting(Setting::FooterFrom(StartAt::Title))
+            .with_block(paragraph("p"));
+        let start = |marked| PageStart { marked, skipped: 0 };
+
+        let plan = plan_document(&document, &themes()).unwrap();
+        assert_eq!(
+            plan.pagination(),
+            Pagination {
+                counted_from: start(true),
+                footer_from: Some(start(false)),
+            }
+        );
+
+        let document = document.with_setting(Setting::FooterShown(false));
+        let plan = plan_document(&document, &themes()).unwrap();
+        assert_eq!(plan.pagination().footer_from, None);
     }
 
     #[test]
@@ -898,7 +1333,7 @@ mod tests {
         plan.items()
             .iter()
             .filter_map(|item| match item {
-                PlanItem::Heading { text, .. } => Some(text.plain_text()),
+                PlanItem::Heading { text, .. } => Some(text.whole().plain_text()),
                 _ => None,
             })
             .collect()
@@ -927,10 +1362,12 @@ mod tests {
     }
 
     /// The plan as a list of what kind of step each is, headings by their
-    /// text, for the tests about where pages begin.
+    /// text, for the tests about where pages begin. Marks are left out: the
+    /// tests of where pages are counted from ask about those.
     fn outline(plan: &LayoutPlan) -> Vec<String> {
         plan.items()
             .iter()
+            .filter(|item| !matches!(item, PlanItem::Mark(_)))
             .map(|item| match item {
                 PlanItem::TitlePage(_) => "title page".to_owned(),
                 PlanItem::Title(_) => "title".to_owned(),
@@ -939,7 +1376,9 @@ mod tests {
                     "new geometry".to_owned()
                 }
                 PlanItem::ThemeChange { .. } => "new type".to_owned(),
-                PlanItem::Part { text, .. } | PlanItem::Heading { text, .. } => text.plain_text(),
+                PlanItem::Part { text, .. } | PlanItem::Heading { text, .. } => {
+                    text.whole().plain_text()
+                }
                 PlanItem::Paragraph { text, .. } => format!("({text})"),
                 other => format!("{other:?}"),
             })
@@ -953,8 +1392,9 @@ mod tests {
     #[test]
     fn a_book_has_a_title_page_holding_its_header_alone() {
         let document = book()
-            .with_title(text("Report"))
-            .with_subtitle(text("A draft"))
+            .with_title(
+                Title::new(text("Report: A draft")).divided(text("Report"), text("A draft")),
+            )
             .with_block(paragraph("Before the chapters."))
             .with_block(Block::Section(section("One")));
 
@@ -1120,8 +1560,13 @@ mod tests {
         let plan = plan_document(&document, &themes()).unwrap();
 
         assert_eq!(plan.items()[1], PlanItem::Break(BreakKind::Page));
-        let PlanItem::Group { children, .. } = &plan.items()[2] else {
-            panic!("expected the sidebar, got {:?}", plan.items()[2]);
+        let [
+            PlanItem::Mark(_),
+            PlanItem::Mark(_),
+            PlanItem::Group { children, .. },
+        ] = &plan.items()[2..]
+        else {
+            panic!("expected the sidebar, got {:?}", plan.items());
         };
         assert_eq!(children.len(), 1, "and not inside it: {children:?}");
     }
@@ -1176,7 +1621,7 @@ mod tests {
             .iter()
             .filter_map(|item| match item {
                 PlanItem::Part { text, listing } | PlanItem::Heading { text, listing, .. } => {
-                    Some((text.plain_text(), listing.clone()))
+                    Some((text.whole().plain_text(), listing.clone()))
                 }
                 _ => None,
             })
@@ -1312,6 +1757,7 @@ mod tests {
                 PlanItem::Paragraph { text, .. } => text.plain_text(),
                 PlanItem::Break(BreakKind::Page) => "|".to_owned(),
                 PlanItem::BlockTitle(_) => "t".to_owned(),
+                PlanItem::Mark(_) => String::new(),
                 PlanItem::Contents { .. } => "#".to_owned(),
                 PlanItem::Group { children, .. } => format!("[{}]", shape(children)),
                 other => panic!("no letter for {other:?}"),
@@ -1463,7 +1909,7 @@ mod tests {
                     presentation: ParagraphPresentation::body(),
                 },
                 PlanItem::Heading {
-                    text: text("Body"),
+                    text: text("Body").into(),
                     listing: Listing::Unasked,
                     depth: 1,
                     level: HeadingLevel::new(1).unwrap(),

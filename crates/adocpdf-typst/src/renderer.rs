@@ -1,12 +1,18 @@
 //! Laying a plan out with the embedded engine and exporting PDF bytes.
 
-use adocpdf_domain::document_plan::LayoutPlan;
+use std::str::FromStr as _;
+
+use adocpdf_domain::document_plan::{LayoutPlan, PageMark, PageStart};
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::{Date, DocumentRenderer};
 use typst::diag::{EcoVec, SourceDiagnostic};
-use typst_layout::PagedDocument;
+use typst::foundations::Label;
+use typst::introspection::Introspector as _;
+use typst::model::{Document as _, Numbering, NumberingPattern};
+use typst::utils::PicoStr;
+use typst_layout::{Page, PagedDocument};
 
-use crate::emitter::emit;
+use crate::emitter::{emit, label_of};
 use crate::fonts::EmbeddedFonts;
 use crate::world::InMemoryWorld;
 
@@ -53,6 +59,8 @@ impl DocumentRenderer for TypstRenderer {
                 reason: describe(&diagnostics),
             })?;
 
+        let document = labelled(&document, plan.pagination().counted_from);
+
         typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()).map_err(|diagnostics| {
             DomainError::LayoutFailed {
                 path: origin.to_owned(),
@@ -60,6 +68,48 @@ impl DocumentRenderer for TypstRenderer {
             }
         })
     }
+}
+
+/// Gives each page, as the label a PDF viewer shows for it, the number its
+/// footer and the table of contents give it.
+///
+/// Done to the pages rather than in the markup because the engine changes a
+/// page's numbering only where a page begins, and the count can start in the
+/// middle of text that runs on over several.
+fn labelled(document: &PagedDocument, start: PageStart) -> PagedDocument {
+    let pattern = |pattern| {
+        NumberingPattern::from_str(pattern)
+            .ok()
+            .map(Numbering::Pattern)
+    };
+    let (counted, before) = (pattern("1"), pattern("i"));
+    let first = first_page(document, start);
+
+    let pages = document.pages().iter().zip(1..).map(|(page, physical)| {
+        let (numbering, number) = match first {
+            Some(first) if physical >= first => (counted.clone(), physical - first + 1),
+            _ => (before.clone(), physical),
+        };
+        Page {
+            numbering,
+            number,
+            ..page.clone()
+        }
+    });
+    PagedDocument::new(pages.collect(), document.info().clone())
+}
+
+/// The page the count starts at, by its place in the file, if it ever does.
+fn first_page(document: &PagedDocument, start: PageStart) -> Option<u64> {
+    let place = if start.marked {
+        let introspector = document.introspector();
+        let label = Label::new(PicoStr::intern(label_of(PageMark::Count)))?;
+        let mark = introspector.query_label(label).ok()?.location()?;
+        introspector.page(mark)?.get()
+    } else {
+        1
+    };
+    Some(u64::try_from(place).ok()? + u64::from(start.skipped))
 }
 
 /// Reduces engine diagnostics to one message.

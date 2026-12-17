@@ -97,11 +97,19 @@ impl Rule {
     }
 }
 
+/// The bottom margin of every built-in theme, in points: 20 mm.
+const BOTTOM_MARGIN: f64 = 56.69;
+
 /// One laid-out page.
 #[derive(Debug, Clone)]
 pub struct Page {
     /// Every run on the page, in the order the engine emitted them.
+    ///
+    /// Not those in its footer, which is in [`Page::footer`]: a test about a
+    /// document's text has nothing to say about the page number under it.
     pub runs: Vec<Run>,
+    /// The runs at the foot of the page, in its bottom margin.
+    pub footer: Vec<Run>,
     /// Every straight rule on the page.
     pub rules: Vec<Rule>,
     /// How many shapes other than a rule are drawn on the page: the border or
@@ -175,8 +183,11 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
                 &mut rules,
                 &mut boxes,
             );
+            let foot = page.frame.height().to_pt() - BOTTOM_MARGIN;
+            let (runs, footer) = runs.into_iter().partition(|run| run.y < foot);
             Page {
                 runs,
+                footer,
                 rules,
                 boxes,
                 width: page.frame.width().to_pt(),
@@ -219,6 +230,60 @@ pub fn bookmarks(source: &str) -> Vec<(usize, String)> {
         .toc
         .into_iter()
         .map(|entry| (entry.level, entry.title))
+        .collect()
+}
+
+/// The label a PDF viewer shows for each page, in order.
+///
+/// # Panics
+///
+/// Panics if the document does not render, or if the PDF cannot be read back
+/// or has labels of a kind this does not know.
+pub fn page_labels(source: &str) -> Vec<String> {
+    let document = pdf_extract::Document::load_mem(&pdf(source)).expect("the PDF can be read back");
+    let labels = document
+        .catalog()
+        .and_then(|catalog| catalog.get(b"PageLabels"))
+        .and_then(|labels| document.dereference(labels))
+        .and_then(|(_, labels)| labels.as_dict())
+        .and_then(|labels| labels.get(b"Nums"))
+        .and_then(|ranges| ranges.as_array())
+        .expect("the PDF has page labels");
+
+    // Each range is the page it starts at and how it is numbered from there.
+    let ranges: Vec<(usize, bool, usize)> = labels
+        .chunks(2)
+        .map(|range| {
+            let (_, style) = document.dereference(&range[1]).expect("a range");
+            let style = style.as_dict().expect("a dictionary");
+            let first = style.get(b"St").and_then(pdf_extract::Object::as_i64);
+            let roman = match style.get(b"S").and_then(|kind| kind.as_name()) {
+                Ok(b"r") => true,
+                Ok(b"D") => false,
+                other => panic!("labels of an unexpected kind: {other:?}"),
+            };
+            let at = range[0].as_i64().expect("a page");
+            (
+                usize::try_from(at).expect("a page"),
+                roman,
+                usize::try_from(first.unwrap_or(1)).expect("a number"),
+            )
+        })
+        .collect();
+
+    (0..document.get_pages().len())
+        .map(|page| {
+            let (at, roman, first) = *ranges
+                .iter()
+                .rfind(|(at, ..)| *at <= page)
+                .expect("a range covers every page");
+            let number = page - at + first;
+            if roman {
+                ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii"][number - 1].to_owned()
+            } else {
+                number.to_string()
+            }
+        })
         .collect()
 }
 

@@ -20,7 +20,9 @@ pub mod header;
 pub mod length;
 pub mod numbering;
 pub mod presentation;
+pub mod settings;
 pub mod theme;
+pub mod title;
 pub mod typography;
 
 pub use document::{
@@ -37,10 +39,14 @@ pub use presentation::{
     Alignment, InvalidListStart, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart,
     ParagraphPresentation,
 };
+pub use settings::{
+    AuthorTemplate, Contact, DocumentSettings, InvalidSetting, Setting, StartAt, TitlePage,
+};
 pub use theme::{
     DEFAULT_FONT_FAMILY, InvalidThemeId, Theme, ThemeId, ThemeSet, ThemeTransition,
     built_in_default_theme,
 };
+pub use title::Title;
 pub use typography::{
     Avoidance, DEFAULT_MONOSPACE_FAMILY, FontFamily, InvalidAvoidance, InvalidFontFamily,
     InvalidLanguageTag, LanguageTag, Typography,

@@ -6,6 +6,7 @@ use std::fmt;
 
 use crate::geometry::{Margins, PageGeometry};
 use crate::length::Length;
+use crate::settings::DocumentSettings;
 use crate::typography::{FontFamily, Typography};
 
 /// The name a document uses to refer to a theme.
@@ -99,20 +100,33 @@ impl Error for InvalidThemeId {}
 /// The two halves are kept separately addressable because changing one has a
 /// consequence changing the other does not: a page-geometry change forces a
 /// page break where a typography change does not.
+///
+/// Beside them are the settings that belong to a document and not to a passage
+/// of it. Only the theme of the whole document is asked for those.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     geometry: PageGeometry,
     typography: Typography,
+    settings: DocumentSettings,
 }
 
 impl Theme {
-    /// Creates a theme from a page geometry and a typography setting.
+    /// Creates a theme from a page geometry and a typography setting, with the
+    /// default settings for a document.
     #[must_use]
     pub fn new(geometry: PageGeometry, typography: Typography) -> Self {
         Self {
             geometry,
             typography,
+            settings: DocumentSettings::default(),
         }
+    }
+
+    /// Gives the theme its own settings for a document.
+    #[must_use]
+    pub fn with_settings(mut self, settings: DocumentSettings) -> Self {
+        self.settings = settings;
+        self
     }
 
     /// How the page is shaped.
@@ -126,6 +140,12 @@ impl Theme {
     pub fn typography(&self) -> &Typography {
         &self.typography
     }
+
+    /// What the theme decides for a document as a whole.
+    #[must_use]
+    pub const fn settings(&self) -> &DocumentSettings {
+        &self.settings
+    }
 }
 
 /// What changes when the document moves from one theme to another.
@@ -138,7 +158,9 @@ impl Theme {
 /// and can be reported to an author before a render happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeTransition {
-    /// The two themes are identical. Nothing needs to be emitted at all.
+    /// The two themes set a passage alike. Nothing needs to be emitted at all.
+    ///
+    /// Their settings for a document may differ: a passage has no say in them.
     Unchanged,
     /// Only the typography differs. Text continues on the current page.
     TypographyOnly,
@@ -465,5 +487,21 @@ mod tests {
             ThemeId::new(&id),
             Err(InvalidThemeId::TooLong { .. })
         ));
+    }
+
+    #[test]
+    fn themes_that_differ_only_in_a_document_s_settings_are_alike_to_a_passage() {
+        use crate::settings::Setting;
+
+        let theme = built_in_default_theme();
+        let footless = theme
+            .clone()
+            .with_settings(theme.settings().clone().with(Setting::FooterShown(false)));
+
+        assert_ne!(theme, footless);
+        assert_eq!(
+            ThemeTransition::classify(&theme, &footless),
+            ThemeTransition::Unchanged
+        );
     }
 }

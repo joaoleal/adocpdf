@@ -290,22 +290,33 @@ later groups start from a skipped report that already names what they fix.
 
 ## 8. Settings
 
-- [ ] 8.1 Add `DocumentSettings`, `Setting` and their value objects to
+- [x] 8.1 Add `DocumentSettings`, `Setting` and their value objects to
       `adocpdf-core`, held by `Theme` with Asciidoctor PDF's defaults and
       overridden by `Document` (design D11). Verified by unit tests of the
       defaults, of each refusal and of a transition between themes that differ
       only here.
-- [ ] 8.2 Read the overrides in the mapper, reporting an invalid value, and
+      **Done:** nine settings with Asciidoctor PDF's defaults, held by
+      `Theme`; a theme that differs only in them causes no transition.
+- [x] 8.2 Read the overrides in the mapper, reporting an invalid value, and
       `notitle`. Verified by mapper tests for every attribute in D11's table.
-- [ ] 8.3 Keep the whole title beside its parts (design D6, D15), and plan the
+      **Done:** `adocpdf-asciidoc/src/settings.rs` reads the whole of D11's
+      table. An entry after the header is reported as too late, like `toc`.
+- [x] 8.3 Keep the whole title beside its parts (design D6, D15), and plan the
       header for an article and for a title page from the settings. Verified by
       planner tests and by reading the laid-out pages, with a hostile template
       in `injection.rs`.
-- [ ] 8.4 Plan where the count and the footer start, emit the footer and the
+      **Done:** an article prints its whole title and nothing else; a title
+      page prints the parts, composed in the planner. Two sources of text
+      joined the hostile-text tests: templates and delimiters.
+- [x] 8.4 Plan where the count and the footer start, emit the footer and the
       contents' page numbers from one function, and label the PDF's pages
       (design D12). Verified by planner tests of every start with and without a
       title page and contents, by layout tests of the footer's side and
       absence, and by the labels read back from the PDF.
+      **Done:** labels, footer and contents agree for every start, in a book
+      and in an article. Until the first page of the body a book's pages are
+      roman, so the recorded page numbers in two older contents tests changed
+      on purpose.
 
 ## 9. Constructs that were neither honoured nor reported
 

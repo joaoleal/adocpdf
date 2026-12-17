@@ -31,7 +31,10 @@ fn a_document_title_becomes_the_document_title() {
     let outcome = parse("= The Report\n\nOpening words.\n");
 
     assert_eq!(
-        outcome.document.title().map(InlineText::plain_text),
+        outcome
+            .document
+            .title()
+            .map(|title| title.whole().plain_text()),
         Some("The Report".to_owned())
     );
 }
@@ -282,7 +285,11 @@ fn a_formatted_document_title_carries_its_formatting_and_no_markup() {
     // output, so with the built-in HTML renderer this title reached the page
     // as `<strong>Bold</strong> Title`.
     let outcome = parse("= *Bold* Title\n\nBody.\n");
-    let title = outcome.document.title().expect("the document has a title");
+    let title = outcome
+        .document
+        .title()
+        .expect("the document has a title")
+        .whole();
 
     assert_eq!(title.plain_text(), "Bold Title");
     assert_eq!(styles_in(title), [InlineStyle::Strong]);
@@ -482,7 +489,10 @@ fn a_title_set_by_the_doctitle_attribute_is_the_document_title() {
         let outcome = parse(source);
 
         assert_eq!(
-            outcome.document.title().map(InlineText::plain_text),
+            outcome
+                .document
+                .title()
+                .map(|title| title.whole().plain_text()),
             Some(title.to_owned()),
             "for {source:?}"
         );
@@ -499,7 +509,7 @@ fn a_title_line_keeps_its_formatting() {
     let outcome = parse("= *Bold* Title\n\nBody.\n");
 
     assert_eq!(
-        outcome.document.title().map(InlineText::nodes),
+        outcome.document.title().map(|title| title.whole().nodes()),
         Some(
             [
                 InlineNode::styled(InlineStyle::Strong, vec![InlineNode::text("Bold")]),
@@ -543,7 +553,10 @@ fn a_reference_in_a_title_set_by_an_attribute_is_the_character_it_names() {
     let outcome = parse(":doctitle: Ann &#167; Bob\n\nText.\n");
 
     assert_eq!(
-        outcome.document.title().map(InlineText::plain_text),
+        outcome
+            .document
+            .title()
+            .map(|title| title.whole().plain_text()),
         Some("Ann \u{a7} Bob".to_owned())
     );
 }
@@ -726,7 +739,10 @@ fn an_attribute_reference_gives_its_character_in_the_document_title() {
     let outcome = parse(":co: &#167;\n= X{co}{rsquo}Y\n\nBody.\n");
 
     assert_eq!(
-        outcome.document.title().map(InlineText::plain_text),
+        outcome
+            .document
+            .title()
+            .map(|title| title.whole().plain_text()),
         Some("X\u{a7}\u{2019}Y".to_owned())
     );
 }

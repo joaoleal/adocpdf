@@ -22,12 +22,13 @@ fn document(source: &str) -> Document {
     outcome.document
 }
 
-/// The title and the subtitle, as a reader would see them.
+/// The main title and the subtitle, as a reader would see them.
 fn titles(source: &str) -> (String, Option<String>) {
     let document = document(source);
+    let title = document.title().unwrap();
     (
-        document.title().unwrap().plain_text(),
-        document.subtitle().map(InlineText::plain_text),
+        title.main().plain_text(),
+        title.subtitle().map(InlineText::plain_text),
     )
 }
 
@@ -41,6 +42,22 @@ fn a_subtitle_is_split_from_the_title_without_the_separator() {
         titles("= Main Title: The Subtitle\n"),
         ("Main Title".to_owned(), Some("The Subtitle".to_owned()))
     );
+}
+
+#[test]
+fn the_whole_title_is_kept_beside_its_parts() {
+    for title in ["Main *Title*: The Subtitle", ": Sub", "One: Two: Three"] {
+        let document = document(&format!("= {title}\n"));
+        assert_eq!(
+            document.title().unwrap().whole().plain_text(),
+            title.replace('*', "")
+        );
+    }
+}
+
+#[test]
+fn a_title_with_nothing_before_the_separator_keeps_what_follows_it() {
+    assert_eq!(titles("= : Sub\n"), (String::new(), Some("Sub".to_owned())));
 }
 
 #[test]
@@ -66,11 +83,11 @@ fn formatting_survives_on_both_sides_of_the_separator() {
     let bold = InlineNode::styled(InlineStyle::Strong, vec![InlineNode::text("Bold")]);
     let italic = InlineNode::styled(InlineStyle::Emphasis, vec![InlineNode::text("italic")]);
     assert_eq!(
-        document.title().unwrap().nodes(),
+        document.title().unwrap().main().nodes(),
         [InlineNode::text("A "), bold, InlineNode::text(" Title")]
     );
     assert_eq!(
-        document.subtitle().unwrap().nodes(),
+        document.title().unwrap().subtitle().unwrap().nodes(),
         [InlineNode::text("An "), italic, InlineNode::text(" one")]
     );
 }
@@ -80,7 +97,7 @@ fn a_subtitle_may_begin_with_formatting() {
     let document = document("= Title: *Bold*\n");
 
     assert_eq!(
-        document.subtitle().unwrap().nodes(),
+        document.title().unwrap().subtitle().unwrap().nodes(),
         [InlineNode::styled(
             InlineStyle::Strong,
             vec![InlineNode::text("Bold")]
@@ -120,13 +137,35 @@ fn a_character_reference_in_a_title_does_not_cost_it_its_formatting() {
     let document = document("= Ann &#167; *Bob*: Sub\n");
 
     assert_eq!(
-        document.title().unwrap().nodes(),
+        document.title().unwrap().main().nodes(),
         [
             InlineNode::text("Ann \u{a7} "),
             InlineNode::styled(InlineStyle::Strong, vec![InlineNode::text("Bob")]),
         ]
     );
-    assert_eq!(document.subtitle(), Some(&text("Sub")));
+    assert_eq!(document.title().unwrap().subtitle(), Some(&text("Sub")));
+}
+
+#[test]
+fn a_character_reference_beside_a_span_holding_the_separator_is_resolved() {
+    assert_eq!(
+        titles("= Ann &#167; *Bob: Sub*\n"),
+        ("Ann \u{a7} Bob".to_owned(), Some("Sub".to_owned()))
+    );
+}
+
+#[test]
+fn character_references_in_the_rest_of_the_header_are_resolved() {
+    let document = document(
+        "= T\n:author: Ann &#167; Co\n:version-label: N&#176;\n:revnumber: 1&#189;\n\
+         :revremark: a&#8212;b\n",
+    );
+
+    assert_eq!(document.authors()[0].name(), &text("Ann \u{a7} Co"));
+    let revision = document.revision();
+    assert_eq!(revision.label(), Some(&text("N\u{b0}")));
+    assert_eq!(revision.number(), Some(&text("1\u{bd}")));
+    assert_eq!(revision.remark(), Some(&text("a\u{2014}b")));
 }
 
 #[test]
@@ -207,7 +246,7 @@ fn a_revision_may_be_given_by_attributes() {
 fn a_header_with_only_a_title_says_nothing_more() {
     let document = document("= T\n\nBody.\n");
 
-    assert_eq!(document.subtitle(), None);
+    assert_eq!(document.title().unwrap().subtitle(), None);
     assert!(document.authors().is_empty());
     assert!(document.revision().is_empty());
 }

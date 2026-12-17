@@ -25,4 +25,5 @@ mod attributes;
 pub mod inline;
 mod numbering;
 pub mod parser;
+mod settings;
 mod substitutions;

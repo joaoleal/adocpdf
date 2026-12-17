@@ -11,7 +11,9 @@ use std::fmt;
 use crate::header::{Author, Revision};
 use crate::numbering::{PartNumber, SectionNumber};
 use crate::presentation::{ListPresentation, ParagraphPresentation};
+use crate::settings::Setting;
 use crate::theme::ThemeId;
+use crate::title::Title;
 
 /// A presentation applied to a run of inline content.
 ///
@@ -291,7 +293,7 @@ impl Paragraph {
 /// describes. Theme resolution then needs no separate notion of scope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
-    heading: InlineText,
+    title: Title,
     level: HeadingLevel,
     number: Option<SectionNumber>,
     signifier: Option<InlineText>,
@@ -303,9 +305,9 @@ pub struct Section {
 impl Section {
     /// Creates a section with no theme override and no content.
     #[must_use]
-    pub fn new(heading: InlineText, level: HeadingLevel) -> Self {
+    pub fn new(title: impl Into<Title>, level: HeadingLevel) -> Self {
         Self {
-            heading,
+            title: title.into(),
             level,
             number: None,
             signifier: None,
@@ -355,8 +357,14 @@ impl Section {
 
     /// The section's heading text.
     #[must_use]
-    pub fn heading(&self) -> &InlineText {
-        &self.heading
+    pub const fn heading(&self) -> &InlineText {
+        self.title.whole()
+    }
+
+    /// The heading with whatever subtitle it has.
+    #[must_use]
+    pub const fn title(&self) -> &Title {
+        &self.title
     }
 
     /// How deeply the heading is nested.
@@ -406,7 +414,7 @@ impl Section {
 /// everywhere a section is handled.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
-    heading: InlineText,
+    title: Title,
     number: Option<PartNumber>,
     signifier: Option<InlineText>,
     theme: Option<ThemeId>,
@@ -416,9 +424,9 @@ pub struct Part {
 impl Part {
     /// Creates an unnumbered part with no theme override and no content.
     #[must_use]
-    pub const fn new(heading: InlineText) -> Self {
+    pub fn new(title: impl Into<Title>) -> Self {
         Self {
-            heading,
+            title: title.into(),
             number: None,
             signifier: None,
             theme: None,
@@ -459,7 +467,13 @@ impl Part {
     /// The part's heading text.
     #[must_use]
     pub const fn heading(&self) -> &InlineText {
-        &self.heading
+        self.title.whole()
+    }
+
+    /// The heading with whatever subtitle it has.
+    #[must_use]
+    pub const fn title(&self) -> &Title {
+        &self.title
     }
 
     /// The part's number, if it has one.
@@ -974,10 +988,10 @@ pub enum Doctype {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
     doctype: Doctype,
-    title: Option<InlineText>,
-    subtitle: Option<InlineText>,
+    title: Option<Title>,
     authors: Vec<Author>,
     revision: Revision,
+    settings: Vec<Setting>,
     body: Vec<Block>,
 }
 
@@ -997,15 +1011,8 @@ impl Document {
 
     /// Sets the document title.
     #[must_use]
-    pub fn with_title(mut self, title: InlineText) -> Self {
-        self.title = Some(title);
-        self
-    }
-
-    /// Sets the subtitle, the part of the title set apart from the rest.
-    #[must_use]
-    pub fn with_subtitle(mut self, subtitle: InlineText) -> Self {
-        self.subtitle = Some(subtitle);
+    pub fn with_title(mut self, title: impl Into<Title>) -> Self {
+        self.title = Some(title.into());
         self
     }
 
@@ -1020,6 +1027,14 @@ impl Document {
     #[must_use]
     pub fn with_revision(mut self, revision: Revision) -> Self {
         self.revision = revision;
+        self
+    }
+
+    /// Chooses a setting over the one its theme has, and over the same one
+    /// chosen before.
+    #[must_use]
+    pub fn with_setting(mut self, setting: Setting) -> Self {
+        self.settings.push(setting);
         self
     }
 
@@ -1038,14 +1053,8 @@ impl Document {
 
     /// The document title, if it has one.
     #[must_use]
-    pub fn title(&self) -> Option<&InlineText> {
+    pub const fn title(&self) -> Option<&Title> {
         self.title.as_ref()
-    }
-
-    /// The subtitle, if the document has one.
-    #[must_use]
-    pub const fn subtitle(&self) -> Option<&InlineText> {
-        self.subtitle.as_ref()
     }
 
     /// The document's authors, in the order the source names them.
@@ -1060,6 +1069,12 @@ impl Document {
         &self.revision
     }
 
+    /// The settings the document chooses for itself, in order.
+    #[must_use]
+    pub fn settings(&self) -> &[Setting] {
+        &self.settings
+    }
+
     /// The document's top-level content.
     #[must_use]
     pub fn body(&self) -> &[Block] {
@@ -1070,7 +1085,6 @@ impl Document {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.title.is_none()
-            && self.subtitle.is_none()
             && self.authors.is_empty()
             && self.revision.is_empty()
             && self.body.is_empty()
@@ -1097,7 +1111,7 @@ mod tests {
             .with_title(text("Report"))
             .with_block(Block::Paragraph(Paragraph::new(text("Opening words."))));
 
-        assert_eq!(document.title().unwrap().plain_text(), "Report");
+        assert_eq!(document.title().unwrap().whole().plain_text(), "Report");
         assert_eq!(document.body().len(), 1);
     }
 
@@ -1109,13 +1123,14 @@ mod tests {
     #[test]
     fn a_document_carries_the_rest_of_its_header() {
         let document = Document::new()
-            .with_title(text("Report"))
-            .with_subtitle(text("A draft"))
+            .with_title(
+                Title::new(text("Report: A draft")).divided(text("Report"), text("A draft")),
+            )
             .with_author(Author::new(text("Ann")))
             .with_author(Author::new(text("Bob")))
             .with_revision(Revision::new().with_number(text("1.2")));
 
-        assert_eq!(document.subtitle(), Some(&text("A draft")));
+        assert_eq!(document.title().unwrap().subtitle(), Some(&text("A draft")));
         let names: Vec<String> = document
             .authors()
             .iter()
@@ -1129,7 +1144,7 @@ mod tests {
     fn a_header_is_nothing_more_than_its_title_unless_told() {
         let document = Document::new().with_title(text("Report"));
 
-        assert_eq!(document.subtitle(), None);
+        assert_eq!(document.title().unwrap().subtitle(), None);
         assert!(document.authors().is_empty());
         assert!(document.revision().is_empty());
     }
@@ -1138,7 +1153,6 @@ mod tests {
     fn a_document_with_any_part_of_a_header_is_not_empty() {
         for document in [
             Document::new().with_title(text("T")),
-            Document::new().with_subtitle(text("S")),
             Document::new().with_author(Author::new(text("A"))),
             Document::new().with_revision(Revision::new().with_date(text("D"))),
         ] {
