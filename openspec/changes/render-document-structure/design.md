@@ -134,9 +134,9 @@ selector defaulting to headings; `heading` takes `level: NonZeroUsize`,
 
 - Carrying IDs into the model. They are reported, not stored (proposal,
   Non-goals).
-- Theme settings for the header, title page or table of contents. Sizes and
-  spacing are emitter constants beside the existing `TITLE_SCALE`, as heading
-  sizes are today.
+- Theme settings for how the header, title page or table of contents *look*.
+  Sizes and spacing are emitter constants beside the existing `TITLE_SCALE`, as
+  heading sizes are today. What they *contain* is a setting (D11).
 
 ## Decisions
 
@@ -248,10 +248,17 @@ What the parser produces for a level-0 heading in an article is
 **unverified**; the existing clamping covers whatever it is. A part also
 carries an optional number and signifier (D10).
 
-The engine has no level 0, so a part is at outline depth 1 and the planner gives
-every heading **inside a part** an outline depth one greater than its level. The
-depth is on the plan item, computed in the domain, so the emitter does not have
-to know whether the document has parts.
+The engine has no level 0, so a part is at outline depth 1 and a heading's
+outline depth is one more than that of the heading it is under. The depth is on
+the plan item, computed in the domain, so the emitter does not have to know
+whether the document has parts.
+
+A second version added one to the level inside a part instead. That left a hole
+wherever the source skips a level, and the engine fills a hole by moving the
+heading under whatever came before it: a `===` opening the document went inside
+the table of contents' title. Nesting has no holes, and it also sets the
+sections of an article under the level-0 heading they follow, as Asciidoctor
+PDF does.
 
 The first version of this design shifted every heading in a document with
 parts. A preface or an appendix beside the parts would then have been nested
@@ -288,10 +295,17 @@ read with `map_plain_text`, as the attribution and the `:doctitle:` title are.
 The parser's strings are already unescaped, because the registered
 `PlainTextRenderer` writes characters rather than entities, so
 `Author::name()` is used as it is (a test with `&` pins it). The revision is
-read from the `revnumber`, `revdate` and `revremark` attributes, which the
-revision line sets and an author may set directly. Its label (`Version`) is
+read from the revision line and the header's `revnumber`, `revdate` and
+`revremark` entries, whichever is later. Its label (`Version`) is
 the `version-label` attribute, content again. None of this is set without a
 title, as in Asciidoctor PDF.
+
+**What is printed follows Asciidoctor PDF** (revised after review; the first
+version set the whole header under an article's title). Without a title page it
+prints the title as written, subtitle and separator included, and nothing else.
+So the model keeps the whole title and, beside it, the two parts; the planner
+picks. Nothing is reported for the authors and revision an article leaves out:
+it is the documented behaviour, and `:title-page:` shows them.
 
 **The subtitle is split from the title's tree, not taken from the string.**
 Taking `main_title()` would throw away formatting the title path currently
@@ -353,9 +367,8 @@ have one, and the emitter marks the latter `outlined: false, bookmarked: true`.
 The engine's `outline` is given no depth: it counts outline depths, and those
 are one more than the level only inside a part (D4), so no one number would be
 right for a document with chapters both in parts and beside them. The engine
-computes page numbers. Under `book`, the contents sit on their own page(s)
-after the title page (D5), unless the macro is inside another block, where the
-engine allows no page to begin.
+computes page numbers. Under `book`, and after a title page, the contents sit on
+their own page(s) (D5).
 
 The contents' title is a heading of its own, in the PDF outline and not in the
 contents, as in Asciidoctor PDF, and set at the size of a first-level section.
@@ -420,11 +433,15 @@ and relies on it having landed (tasks.md, 1.2).
 
 `numbered` is not an option (Context), so no `%numbered` exemption is needed.
 
-**Known gap:** an anchor embedded at the end of a section title
-(`== Title [[id]]`) is stored by the parser in the same field as a generated ID,
-and the accessor that distinguishes them is `#[cfg(test)]`. It is not reported.
-Reading the title's source span for `]]` would be reconstructing structure from
-text, which this project does not do.
+**An anchor at the end of a section title** (`== Title [[id]]`) is stored by the
+parser in the same field as a generated ID. The parser has already cut it from
+the title, so what follows the title on its line, if it opens with `[[`, is an
+anchor the parser recognised: the decision is the parser's and only the name is
+read from the source, for the report.
+
+**Known gap:** of what stands above the document title the parser exposes one
+ID and the roles. A second ID and every option are lost before this renderer
+sees them, and the inventory says so.
 
 ### D10 — Chapter and part signifiers, as Asciidoctor PDF prints them
 
@@ -460,6 +477,126 @@ defines it.** That was this design's first answer. It prints a heading
 Asciidoctor PDF does not, and the label is a document attribute rather than a
 theme setting, so the document already says what it is.
 
+### D11 — Document settings belong to the theme, and a document overrides them
+
+`adocpdf-core` gains `settings.rs`. `DocumentSettings` is a field of `Theme`
+with a default for each setting, and `Setting` is one override. `Document`
+carries the overrides it makes, and the planner applies them, in order, to the
+settings of the **default** theme, which is the document's own. A section's
+theme has settings too, since it is a `Theme`, and they are never read:
+`ThemeTransition` compares geometry and typography only, so they cannot cause a
+page break either.
+
+| Theme setting (Asciidoctor PDF's key) | Attribute | Default |
+|---|---|---|
+| `title_page` | `title-page` | a book has one |
+| `title_page_authors_display` | `title-page-authors-display` | shown |
+| `title_page_authors_content` (`name_only`, `with_email`, `with_url`) | `title-page-authors-content`, and the same with `-name-only`, `-with-email`, `-with-url` | `{author}` for each |
+| `title_page_authors_delimiter` | `title-page-authors-delimiter` | `, ` |
+| `title_page_revision_display` | `title-page-revision-display` | shown |
+| `title_page_revision_delimiter` | `title-page-revision-delimiter` | `, ` |
+| `page_numbering_start_at` | `page-numbering-start-at` | `body` |
+| `running_content_start_at` | `running-content-start-at` | `body` |
+| the footer | `nofooter`, `pagenums` | shown |
+
+`title-page`, `notitle`, `nofooter` and `pagenums` are Asciidoctor's own
+attributes; the rest are its theme keys with hyphens.
+
+- **Precedence:** document attribute, then the document's theme, then the
+  default. An invalid value is reported at its entry and the theme's stands.
+- **`:title-page:`** with any value asks for a title page, as in Asciidoctor
+  PDF, except `false`, which turns a book's off: Asciidoctor PDF's theme key
+  takes that value and its attribute has no way to say it. A book without its
+  title page prints no title, as there. `:title-page!:` does nothing there, in a
+  book; here it is reported in one.
+- **Author templates** are text with `{author}`, `{email}` and `{url}`, parsed
+  into a closed set of pieces by a value object. Anything else in braces, and a
+  template that names nothing of the author, is refused. The document writes
+  `\{author}`, because AsciiDoc replaces an unescaped `{author}` with the first
+  author before this renderer sees it, and the refusal of a template naming
+  nothing catches exactly that mistake. Asciidoctor PDF's link macros in a
+  template wait for tier 3: until links exist the template is refused and
+  reported.
+- The text in a template or a delimiter is content, joined to the author's name
+  as inline text in the planner, and reaches the markup like any other text.
+
+**Alternative rejected: settings on the plan's items.** The emitter would then
+decide what an author line says, which is not a typesetting question.
+
+### D12 — One page count, marked in the plan and computed once
+
+`StartAt` is `cover`, `title`, `toc`, `after-toc`, `body` or a page of the body
+counted from 1. The planner, which knows whether there is a title page and
+where the contents are, turns it into a **place**: the first page, or a mark in
+the flow after the break that is owed there, plus a number of pages to skip.
+The fallbacks are Asciidoctor PDF's, checked by rendering each value with and
+without a title page and with the contents at the top and at a macro: `cover`
+is `title` (there are no covers); `title` without a title page is `toc`; `toc`
+without contents, and `after-toc` with the contents at the top, are `body`; and
+a macro's contents count only in a document with a title page, because
+elsewhere they have no page of their own.
+
+Pages from the mark on count 1, 2, 3; pages before it carry their physical
+number in roman. The emitter writes one function, `folio`, that gives a page's
+number from the mark's position, and the footer and the contents both call it.
+
+**The PDF's page labels** come from the engine's page `numbering`, which can
+only change at a page break and so cannot follow a mark that is *n* pages into
+the body. The renderer sets them on the laid-out document instead: it asks the
+introspector where the mark landed and gives each page the number `folio` gives
+it. The labels exist whether or not there is a footer.
+
+**The footer** is the engine's page footer, set once in the size and face of
+the document's theme, so a section that changes typography does not change it.
+It shows the same number, right on an odd one and left on an even one, from its
+own mark on. Only `nofooter` and `pagenums` turn it off, there being nothing
+else in it.
+
+### D13 — The header is read from the header
+
+The parser answers questions about a document's attributes with their state at
+the *end* of the document, so an entry in the body rewrote the header, the
+contents and the doctype. The mapper now folds the header's own entries into
+`Attributes`, and everything fixed by the header is read from there: doctype,
+the contents' mode and depth, the revision, `notitle`, `preface-title` and the
+settings of D11. The mode is worked out from `toc`, `toc2`, `toc-placement` and
+`toc-position` by the rule the parser itself applies.
+
+A second `Attributes` starts as a copy and takes each body entry as the walk
+passes it. What Asciidoctor PDF reads where a heading stands is read from that
+one: `sectnums`, `partnums`, the two signifiers, `appendix-caption` and
+`title-separator`. `toc-title` is what the document says last, as there.
+
+An entry in the body that sets something only the header can is reported
+(`attribute "toc" after the header`). Asciidoctor PDF does read `nofooter` and
+`pagenums` at the end of the document; here they follow the same rule as every
+other setting, and are reported. Names are compared without case, as the
+parser does.
+
+### D14 — Appendix letters are counted here
+
+The parser's letters stop at the first appendix it does not recognise, and
+counting from A afterwards repeated some. The counter now lives in the mapper's
+numbering: it starts after `appendix-number` and goes on from the last letter
+issued, whoever issued it.
+
+### D15 — A heading keeps its whole title and, beside it, its parts
+
+`Title` in `adocpdf-core` is the whole inline text with an optional division
+into main and subtitle. The document's title, a part's heading and a section's
+all are one, and the split of D6 serves all three. A section's is divided only
+where `[separator=…]` or `title-separator` names a separator, as in Asciidoctor
+PDF. The engine's heading holds the whole title, which is what the outline
+shows, and a show rule scoped to that one heading draws the two lines.
+
+### D16 — Long sequences are grouped, not chained
+
+Inline nodes are joined with `+`, which the engine parses as a tree as deep as
+the sequence is long. Some 11,000 spans overflowed the stack and took the
+process with them. Sequences longer than a fixed number are now joined in
+groups of that number, recursively, so the depth grows with the logarithm of
+the length. Shorter ones are written as before.
+
 ### Dependency direction and the guard
 
 New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
@@ -468,7 +605,8 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
 
 ### Boundaries this change touches
 
-- **Injection.** Subtitle, author names and emails, revision fields, the
+- **Injection.** The author templates, the delimiters, a preface title and a
+  section's subtitle join this list with D11 and D15. Subtitle, author names and emails, revision fields, the
   appendix caption and letter, the chapter and part signifiers (the default
   words included), the contents title, the formatted section and part numbers
   and each heading's table-of-contents form are all source-derived or
@@ -529,7 +667,9 @@ inventory honest (tasks.md).
 
 ## Open Questions
 
-None. The four questions this design first raised — special-section
+Whether the three section numbers D2 prints differently from Asciidoctor should
+follow it after all is with the user, and nothing here depends on it. The four
+questions this design first raised — special-section
 numbering, reporting explicit IDs, the `manpage` and `inline` doctypes, and
 the chapter signifier — are decided in D2, D9, D8 and D10, each by the rule
 that the page matches Asciidoctor PDF.

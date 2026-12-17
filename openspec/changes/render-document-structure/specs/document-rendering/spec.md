@@ -1,46 +1,110 @@
 ## ADDED Requirements
 
-### Requirement: The document header is set beneath the title
+### Requirement: The document header is set as Asciidoctor PDF sets it
 
-The system SHALL set the document header's subtitle, authors and revision with
-the title: the subtitle set apart from the main title, each author's name and
-any email as text, and the revision's number, date and remark as given.
+In an article the system SHALL set the document's title alone at the top of the
+first page, as the source wrote it, with any subtitle and separator in it. Its
+authors and revision SHALL NOT be set.
 
-Header text SHALL be content only, under the same rule as all other source
-text. A header with none of these SHALL render exactly as it does today.
+A document that says its title is not to be shown SHALL have no header. Header
+text SHALL be content only, under the same rule as all other source text.
 
-#### Scenario: A subtitle is set apart from the main title
+#### Scenario: An article prints its title alone
 
-- **WHEN** a document title contains the subtitle separator, as in
-  `= Main Title: The Subtitle`
-- **THEN** the main title and the subtitle both appear on the page
-- **AND** the subtitle is set distinctly from the main title
-- **AND** the separator itself does not appear between them
-
-#### Scenario: Formatting in the main title survives a subtitle
-
-- **WHEN** a title reads `= A *Bold* Title: Subtitle`
-- **THEN** the word "Bold" in the main title is set bold
-
-#### Scenario: Authors and revision appear beneath the title
-
-- **WHEN** the header has an author line naming two authors with emails, and a
-  revision line with a number, a date and a remark
-- **THEN** both names, both emails, the number, the date and the remark appear
-  beneath the title
+- **WHEN** an article's header has a title, two authors with emails and a
+  revision
+- **THEN** the title is set at the top of the first page
+- **AND** no author, email or revision appears on the page
 - **AND** none of them is named in the skipped report
+
+#### Scenario: An article's title keeps its subtitle
+
+- **WHEN** an article's title reads `= Main Title: The Subtitle`
+- **THEN** "Main Title: The Subtitle" is set as one title
+
+#### Scenario: A title that is not to be shown
+
+- **WHEN** a document sets `notitle`
+- **THEN** neither a title nor a title page is set
+- **AND** the body is unchanged
 
 #### Scenario: Header text cannot become an instruction
 
-- **WHEN** an author name or a revision remark contains text resembling a
-  rendering directive
+- **WHEN** an author name, a revision remark or an author template contains
+  text resembling a rendering directive
 - **THEN** it appears as literal text
 - **AND** the layout is unchanged by its presence
 
-#### Scenario: A header without these lines is unchanged
+### Requirement: A title page carries the whole header
 
-- **WHEN** a document has a title and no subtitle, author or revision
-- **THEN** it renders exactly as it did before this behaviour existed
+On a title page the system SHALL set the main title, the subtitle apart from
+it without the separator, the authors and the revision. A book SHALL have a
+title page, and an article SHALL have one when the document or its theme asks.
+No text of the title SHALL be lost: where there is nothing before the
+separator, what follows it SHALL be set.
+
+#### Scenario: A book's title page
+
+- **WHEN** a book's header has a title with a subtitle, two authors with
+  emails, and a revision with a number, a date and a remark
+- **THEN** its first page shows the main title, the subtitle set apart from it
+  without the separator, "Ann Author, Bob Builder", and
+  "Version 1.2, 2026-01-02: First draft"
+- **AND** no email appears
+
+#### Scenario: An article asks for a title page
+
+- **WHEN** an article sets the `title-page` attribute
+- **THEN** its header is set on a page of its own, as a book's is
+- **AND** its sections do not begin on new pages
+
+#### Scenario: Formatting in the title survives
+
+- **WHEN** a title reads `= A *Bold* Title: Subtitle`
+- **THEN** the word "Bold" is set bold, in an article and on a title page
+
+### Requirement: A theme and a document configure the title page
+
+The theme SHALL say whether a document has a title page, whether it shows the
+authors and the revision, what is set for each author, and what stands between
+two authors and between the parts of the revision. What is set for an author
+SHALL be a template naming the author's name, email and URL, one template each
+for an author with a name only, with an email and with a URL. Every template
+SHALL default to the name.
+
+#### Scenario: Names alone by default
+
+- **WHEN** neither the theme nor the document says what is set for an author
+- **THEN** a title page shows each author's name and no email or URL
+
+#### Scenario: A document asks for emails
+
+- **WHEN** a book sets the template for an author with an email to the name
+  and the email, and has one author with an email and one without
+- **THEN** the first is set with the email and the second by name alone
+
+#### Scenario: A document hides the authors
+
+- **WHEN** a book sets the display of its title page's authors to `none`
+- **THEN** its title page has the title and the revision and no author
+
+### Requirement: A document overrides its theme
+
+A document attribute SHALL override the setting of the document's theme that it
+names. A value that is not valid SHALL be named in the skipped report, and the
+theme's used.
+
+#### Scenario: An invalid template is reported
+
+- **WHEN** a document's author template names something an author does not have
+- **THEN** the attribute is named in the skipped report, with its location
+- **AND** the authors are set as the theme sets them
+
+#### Scenario: A document asks for what its theme leaves out
+
+- **WHEN** the document's theme turns the title page off and an article asks
+  for one
+- **THEN** it has one
 
 ### Requirement: Sections are numbered when the document asks
 
@@ -76,6 +140,16 @@ numbering off part-way SHALL leave the sections after that point unnumbered.
 - **WHEN** a numbered document contains a discrete heading between two sections
 - **THEN** the discrete heading carries no number
 - **AND** the second section's number is the one it would have had without it
+
+### Requirement: A heading is numbered by what holds where it stands
+
+Whether parts are numbered, and the words set before a chapter's, a part's and
+an appendix's number, SHALL be what the document says at that heading.
+
+#### Scenario: Part numbering stops part-way
+
+- **WHEN** a numbered book turns part numbering off between its two parts
+- **THEN** the first part is numbered and the second is not
 
 ### Requirement: Special sections are unnumbered unless every section is numbered
 
@@ -141,6 +215,12 @@ content.
 
 - **WHEN** a document sets the appendix caption to "Annex"
 - **THEN** its first appendix heading begins "Annex A:"
+
+#### Scenario: Letters never repeat
+
+- **WHEN** a document says its appendices start after C, and has three of them,
+  one written beside a book's parts
+- **THEN** they are lettered D, E and F in order
 
 #### Scenario: An unset caption leaves the letter
 
@@ -284,8 +364,6 @@ manual-page header attributes it sets — its name, purpose and volume — SHALL
 also be named in the skipped report, since the section Asciidoctor PDF
 generates from them is not set.
 
-A level-0 heading in a document that is not a book SHALL render as a heading no
-less prominent than a level-1 section, and SHALL NOT be reported as a part.
 
 #### Scenario: A manual page renders as an article
 
@@ -302,6 +380,19 @@ less prominent than a level-1 section, and SHALL NOT be reported as a part.
 - **THEN** the render succeeds and its content is laid out as in an article
 - **AND** the doctype is named in the skipped report
 
+### Requirement: A level-0 heading in an article heads the sections under it
+
+A level-0 heading in a document that is not a book SHALL render as a heading no
+less prominent than a level-1 section, and SHALL NOT be reported as a part. The
+sections under it SHALL be nested under it in the document outline and the
+table of contents.
+
+#### Scenario: Sections nest under a level-0 heading
+
+- **WHEN** an article has a level-0 heading with a level-1 section under it
+- **THEN** the document outline and the table of contents show the section
+  beneath the heading
+
 ### Requirement: A table of contents lists the sections
 
 When a document asks for a table of contents, the system SHALL set one listing
@@ -309,6 +400,12 @@ each section heading to the depth the document sets, with its number or caption
 if it has one and the page it begins on, under the title the document gives.
 
 A discrete heading SHALL NOT appear in it. Text in it SHALL be content only.
+
+#### Scenario: A heading that skips a level is not swallowed
+
+- **WHEN** a document with a table of contents opens with a level-2 section
+- **THEN** that section is beside the table's title in the document outline,
+  not inside it
 
 #### Scenario: Sections appear with their pages
 
@@ -332,12 +429,27 @@ A discrete heading SHALL NOT appear in it. Text in it SHALL be content only.
 - **WHEN** a document does not ask for a table of contents
 - **THEN** none is set
 
+### Requirement: What the header settles holds for the whole document
+
+What the header says about the doctype, the table of contents, the title and
+the page settings SHALL hold for the whole document. An attribute entry in the
+body SHALL NOT change it, and SHALL be named in the skipped report. The title
+of the table of contents alone SHALL be what the document says last.
+
+#### Scenario: The body cannot take the contents away
+
+- **WHEN** a document asks for a table of contents and turns `toc` off after
+  its first section
+- **THEN** the table of contents is set and lists every section
+- **AND** the entry in the body is named in the skipped report
+
 ### Requirement: A table of contents is placed where the document asks
 
 The system SHALL place an automatic table of contents after the document header,
 one placed at the preamble after the preamble, and one placed by macro where the
 macro appears. A placement that names a side column SHALL be treated as
-automatic. In a book the table of contents SHALL have pages of its own.
+automatic. In a book, and after a title page, the table of contents SHALL have
+pages of its own.
 
 #### Scenario: In a book it has its own page
 
@@ -389,10 +501,20 @@ named in the skipped report and SHALL NOT produce a table of contents.
 An explicit ID on a block or section, a role on a block or section that the
 renderer does not honour, and an option that nothing in the renderer acts on
 SHALL each be named in the skipped report with its location, and the content
-carrying it SHALL render unchanged. Each explicit ID SHALL be reported in an
-entry of its own.
+carrying it SHALL render unchanged. Each explicit ID SHALL have its own entry.
 
 An ID the parser generated rather than the author wrote SHALL NOT be reported.
+
+#### Scenario: A list item's attributes are reported
+
+- **WHEN** an item of a list carries an ID, a role and an option
+- **THEN** each is named in the skipped report and the item renders
+
+#### Scenario: An ID at the end of a title is reported
+
+- **WHEN** a section's title ends in an anchor, as in `== Title [[here]]`
+- **THEN** the title is set without it
+- **AND** the ID is named in the skipped report
 
 #### Scenario: An explicit section ID is reported
 
@@ -421,3 +543,122 @@ An ID the parser generated rather than the author wrote SHALL NOT be reported.
 - **WHEN** a block carries an option the renderer does not act on
 - **THEN** the block renders
 - **AND** the option is named in the skipped report
+
+### Requirement: Pages are numbered as the document asks
+
+The system SHALL number pages from 1 at the first page of the body, after a
+title page and a table of contents with pages of their own, and SHALL number
+the pages before it in lowercase roman numerals. The table of contents, the
+running footer and the page labels a PDF viewer shows SHALL give the same
+number for the same page.
+
+#### Scenario: A book counts from its body
+
+- **WHEN** a book has a title page, one page of contents and a chapter
+- **THEN** its pages are labelled i, ii and 1
+- **AND** the contents lists the chapter on page 1
+
+### Requirement: A document chooses where its page count starts
+
+The theme, or the document over it, SHALL be able to start the page count at
+the cover, the title page, the table of contents, the page after it, the body,
+or a given page of the body. Where the named place does not exist the count
+SHALL start at the next one that does.
+
+#### Scenario: A document counts from its title page
+
+- **WHEN** a book with a title page, one page of contents and a chapter sets
+  `page-numbering-start-at` to `title`
+- **THEN** its pages are labelled 1, 2 and 3
+- **AND** the contents lists the chapter on page 3
+
+#### Scenario: A document counts from a later page of its body
+
+- **WHEN** an article of three pages sets `page-numbering-start-at` to 2
+- **THEN** its pages are labelled i, 1 and 2
+
+#### Scenario: An unknown place is reported
+
+- **WHEN** a document sets `page-numbering-start-at` to a word that names no
+  place
+- **THEN** the attribute is named in the skipped report, with its location
+- **AND** the pages are numbered as the theme numbers them
+
+### Requirement: A running footer shows the page number
+
+The system SHALL set each page's number at the foot of the page, on the right
+of an odd page and on the left of an even one, from the first page of the body.
+The theme, or the document over it, SHALL be able to start it at any place the
+count can start at, and to leave it out. `nofooter`, and unsetting `pagenums`,
+SHALL leave it out.
+
+#### Scenario: The number alternates sides
+
+- **WHEN** an article has two pages
+- **THEN** the first has "1" at the foot of the page on the right
+- **AND** the second has "2" at the foot of the page on the left
+
+#### Scenario: Front matter carries no footer
+
+- **WHEN** a book has a title page and a table of contents
+- **THEN** neither has a footer, and the first page of its body has "1"
+
+#### Scenario: A document leaves the footer out
+
+- **WHEN** a document sets `nofooter`
+- **THEN** no page has a footer
+- **AND** the table of contents still shows page numbers
+
+### Requirement: A book's preamble may have a heading
+
+In a book, where the document names a preface title, the preamble SHALL be set
+as a chapter under that title, unnumbered and listed in the table of contents.
+A preface title nothing is headed by SHALL be named in the skipped report.
+
+#### Scenario: A preamble becomes a preface
+
+- **WHEN** a book sets `preface-title` to "Foreword" and has a preamble
+- **THEN** the preamble begins a page under the heading "Foreword"
+- **AND** the table of contents lists it
+
+#### Scenario: An article's preface title is reported
+
+- **WHEN** an article sets `preface-title`
+- **THEN** its preamble is unchanged
+- **AND** the attribute is named in the skipped report
+
+### Requirement: A section title may hold a subtitle
+
+Where the document or a section names a title separator, the part of a section's
+title after the last one SHALL be set apart beneath the rest, without the
+separator. The table of contents and the document outline SHALL show the whole
+title. Without one named, a section title SHALL be set whole.
+
+#### Scenario: A named separator divides a section title
+
+- **WHEN** a document sets `title-separator` to `:` and has a section titled
+  "Storms: A history"
+- **THEN** "A history" is set beneath "Storms", smaller than it
+- **AND** the document outline shows "Storms: A history"
+
+### Requirement: Presentation attributes nothing acts on are reported
+
+A document attribute that asks Asciidoctor PDF for something about the title
+page, the outline, the page or the theme that this system does not do SHALL be
+named in the skipped report, with its location.
+
+#### Scenario: A page size is reported
+
+- **WHEN** a document sets `pdf-page-size`
+- **THEN** it renders under its theme's page size
+- **AND** the attribute is named in the skipped report
+
+### Requirement: Long inline content always renders
+
+The number of authors a document has, and the number of formatted spans in a
+paragraph, SHALL NOT limit what the system can render.
+
+#### Scenario: Thousands of spans in one paragraph
+
+- **WHEN** a paragraph holds 20,000 formatted words
+- **THEN** it renders

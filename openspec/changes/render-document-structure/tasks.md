@@ -244,6 +244,71 @@ later groups start from a skipped report that already names what they fix.
       lowering it. Verified by a green gate across all eighteen jobs.
       **Done:** all eighteen jobs green, 97.16% line coverage.
 
+## 7. The header and the page count, from the review
+
+- [ ] 7.1 Read what the header fixes from the header's own entries and what a
+      heading depends on where it stands, report a body entry that can no
+      longer act, and compare names without case (design D13). Verified by
+      mapper tests with each attribute set again in the body, `:Toc: macro`,
+      `toc-title` set in the body, and `partnums`, a signifier and
+      `appendix-caption` changed between two headings.
+- [ ] 7.2 Count appendix letters on from the last one issued (design D14).
+      Verified by a book with `appendix-number` and an appendix beside its
+      parts, lettered D, E, F.
+- [ ] 7.3 Take `toclevels` as Asciidoctor PDF does (`abc` is 1), and judge
+      whether there is a part to list by the level a section really has.
+      Verified by mapper tests.
+- [ ] 7.4 Report the ID, roles and options of a list item, in every kind of
+      list, and the anchor at the end of a section's title; correct the
+      inventory about the document title (design D9). Verified by mapper tests.
+- [ ] 7.5 Give a heading the outline depth its nesting says (design D4).
+      Verified by the PDF outline of a document opening with a skipped level
+      and of an article with a level-0 heading.
+- [ ] 7.6 Join long sequences in groups (design D16). Verified by rendering
+      20,000 spans and 5,000 authors.
+- [ ] 7.7 Cover the raised section's siblings, with and without a theme, and
+      tighten the inventory's tier rule.
+
+## 8. Settings
+
+- [ ] 8.1 Add `DocumentSettings`, `Setting` and their value objects to
+      `adocpdf-core`, held by `Theme` with Asciidoctor PDF's defaults and
+      overridden by `Document` (design D11). Verified by unit tests of the
+      defaults, of each refusal and of a transition between themes that differ
+      only here.
+- [ ] 8.2 Read the overrides in the mapper, reporting an invalid value, and
+      `notitle`. Verified by mapper tests for every attribute in D11's table.
+- [ ] 8.3 Keep the whole title beside its parts (design D6, D15), and plan the
+      header for an article and for a title page from the settings. Verified by
+      planner tests and by reading the laid-out pages, with a hostile template
+      in `injection.rs`.
+- [ ] 8.4 Plan where the count and the footer start, emit the footer and the
+      contents' page numbers from one function, and label the PDF's pages
+      (design D12). Verified by planner tests of every start with and without a
+      title page and contents, by layout tests of the footer's side and
+      absence, and by the labels read back from the PDF.
+
+## 9. Constructs that were neither honoured nor reported
+
+- [ ] 9.1 Set a book's preamble as a preface under `preface-title`, and report
+      one that heads nothing. Verified by mapper and layout tests.
+- [ ] 9.2 Divide a section's title where a separator is named (design D15).
+      Verified by mapper tests and a layout test of both lines and the outline.
+- [ ] 9.3 Report the presentation attributes in this area that nothing acts on.
+      Verified by a mapper test of each.
+
+## 10. Integration of the review
+
+- [ ] 10.1 List the attributes and their defaults in
+      `docs/asciidoc-support.md`, saying that a theme file will expose the
+      theme side once there is one; update `README.md` and the architecture
+      model. Verified by green `support_inventory.rs` and
+      `make -C docs/architecture architecture-validate`.
+- [ ] 10.2 Render the sample book and an article using the new settings here
+      and with Asciidoctor PDF, and compare the pages.
+- [ ] 10.3 Run `scripts/ci/gate.sh`, and the enforced mutation check if an
+      enforced file changed.
+
 ## Workflow follow-up
 
 - Hand the upstream issue drafted in 3.6 to the user; posting it is their
