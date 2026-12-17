@@ -75,8 +75,8 @@ context: |
     business rules so the wasm layer can serialize a request without linking
     them.
   - `adocpdf-adapters` is the interface-adapter ring: the DTO mapping and the
-    calendar arithmetic both engines share. It names no engine and no
-    filesystem.
+    calendar arithmetic the AsciiDoc adapter and the host clock share. It names
+    no engine and no filesystem.
   - `adocpdf-asciidoc`, `adocpdf-typst` and `adocpdf-host` are the frameworks
     ring: they implement domain ports, catch external errors at the boundary and
     map them to typed domain errors. Each external technology lives in exactly

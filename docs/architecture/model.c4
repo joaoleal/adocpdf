@@ -28,8 +28,8 @@ model {
     technology 'Rust crates'
     description '''
       Typesets a document and produces PDF bytes. Confined to adocpdf-typst in
-      production; the layout tests in adocpdf-cli read engine frames, so the
-      guard permits it there too.
+      production; the layout tests in adocpdf-cli may name typst and
+      typst-layout.
     '''
   }
 
@@ -66,7 +66,7 @@ model {
         description 'Themes and theme sets, including the built-in default.'
       }
       typography = module 'typography, geometry, length' {
-        description 'Page geometry and type scale, as validated value objects.'
+        description 'Page geometry, type settings and lengths, as validated value objects.'
       }
     }
 
@@ -161,9 +161,9 @@ model {
       #interface-adapters
       technology 'Rust crate'
       description '''
-        Translation, and nothing else. Its allow-list in architecture.toml is
-        empty, so "the adapter ring names no engine" is a checked fact rather
-        than an intention.
+        Translation, and nothing else. Its external allow-list in
+        architecture.toml is empty, so "the adapter ring names no engine" is a
+        checked fact rather than an intention.
       '''
 
       dto = module 'dto' {
@@ -173,9 +173,9 @@ model {
       calendar = module 'calendar' {
         #determinism
         description '''
-          Civil dates to Unix day counts and back. Policy, not host: it belongs
-          inward of the clock that reads the machine, and both engines get the
-          same answer for what day it is because there is one implementation.
+          Civil dates to Unix timestamps, and Unix day counts back. Policy,
+          not host: it belongs inward of the clock that reads the machine. The
+          host clock and the parser adapter each use one direction.
         '''
       }
     }
@@ -185,7 +185,7 @@ model {
     host = layer 'adocpdf-host' {
       #frameworks
       technology 'Rust crate'
-      description 'The three adapters whose technology is the operating system. The only crate that names std::fs.'
+      description 'The three adapters whose technology is the operating system. The only crate that names std::fs in production.'
 
       systemClock = adapter 'SystemClock, FixedClock' {
         #determinism
@@ -210,18 +210,19 @@ model {
 
       asciidocAdapter = adapter 'AsciidocParser' {
         description '''
-          Wraps asciidoc-parser, maps its warnings to SkippedConstruct, refuses
-          input that could forge structure, and contains a panic rather than
-          letting it escape.
+          Wraps asciidoc-parser, maps its blocks into the document model,
+          reports what it could not honour as SkippedConstruct, and contains a
+          panic rather than letting it escape. No input is refused before
+          parsing.
         '''
       }
 
       inline = module 'inline' {
         description '''
-          Gets inline structure out of the parser and back into the model.
-          Upstream exposes no inline syntax tree, so structure crosses as
-          characters in a string — and both range predicates that decide what
-          may be forged are defined here, once, and imported by the adapter.
+          Walks the parser's InlineNode tree and builds the model's own, node
+          by node. Structure never crosses as characters in a string. What has
+          no tree upstream, such as a quote's attribution, is read as plain
+          text.
         '''
       }
     }
@@ -232,8 +233,8 @@ model {
       #frameworks
       technology 'Rust crate'
       description '''
-        The only crate permitted to name Typst — which puts the injection
-        boundary and the engine behind one wall.
+        The only crate that names Typst in production — which puts the
+        injection boundary and the engine behind one wall.
       '''
 
       typstRenderer = adapter 'TypstRenderer' {
@@ -286,8 +287,8 @@ model {
       technology 'Rust binary'
       description 'A composition root. Parses arguments, wires adapters to ports, maps errors to exit codes. No business logic.'
 
-      command = module 'cli, exit' {
-        description 'The argument surface and the exit-code mapping.'
+      command = module 'main, cli, exit' {
+        description 'The argument surface, the wiring of adapters into the use case, and the exit-code mapping.'
       }
 
       presenter = module 'presenter' {
@@ -302,7 +303,7 @@ model {
     wasm = layer 'adocpdf-wasm' {
       #stub
       #frameworks
-      technology 'Rust cdylib'
+      technology 'Rust crate, empty'
       description '''
         The WASM/WASI delivery surface. Deliberately empty: it exists so the
         architecture guard constrains it from the first commit rather than
@@ -365,8 +366,8 @@ model {
   adocpdf.adapters.dto -> adocpdf.shared.renderDto 'maps to and from'
   adocpdf.cli.presenter -> adocpdf.shared.renderDto 'formats'
   adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.adapters.calendar 'converts the date to a timestamp'
-  adocpdf.host.systemClock -> adocpdf.adapters.calendar 'converts the timestamp to a date'
-  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.inline 'recovers inline structure'
+  adocpdf.host.systemClock -> adocpdf.adapters.calendar 'converts the day count to a date'
+  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.inline 'maps inline content with'
 
   // --------------------------------------------------- the outside world --
 
@@ -376,11 +377,12 @@ model {
   wasmHost -> adocpdf.wasm 'will call'
 
   adocpdf.cli.command -> adocpdf.domain.renderDocument 'executes'
+  adocpdf.cli.command -> adocpdf.adapters.dto 'converts the request and the report with'
   adocpdf.cli.command -> adocpdf.cli.presenter 'hands the report to'
   adocpdf.cli -> clap 'parses the command line with'
 
   adocpdf.asciidocLayer.asciidocAdapter -> asciidoc 'parses with'
-  adocpdf.asciidocLayer.inline -> asciidoc 'renders inline content with'
+  adocpdf.asciidocLayer.inline -> asciidoc 'walks the inline tree of'
   adocpdf.typstLayer.typstRenderer -> typst 'typesets and writes PDF with'
   adocpdf.typstLayer.world -> typst 'satisfies the engine World trait for'
   adocpdf.typstLayer.fonts -> typst 'builds the engine font book for'

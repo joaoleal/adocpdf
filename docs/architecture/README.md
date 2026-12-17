@@ -54,15 +54,15 @@ The dashed edge is worth its own kind because the guard cannot see the distincti
 
 ## What the outer ring is for
 
-The three outermost crates are each named for the one technology they may name, and `architecture.toml` is what makes that true rather than customary:
+Three of the outer ring's five crates hold adapters, and each is named for the one technology it wraps. For the two engines, `architecture.toml` is what makes that true rather than customary; the guard reads manifests, which do not mention the operating system, so for `adocpdf-host` it is a convention:
 
 | Crate | May name |
 | --- | --- |
 | `adocpdf-asciidoc` | `asciidoc-parser` |
 | `adocpdf-typst` | `typst`, `typst-layout`, `typst-pdf` |
-| `adocpdf-host` | the operating system — it is the only crate naming `std::fs` |
+| `adocpdf-host` | the operating system — it is the only crate naming `std::fs` in production |
 
-There is one exception, and the model draws it rather than hiding it: `adocpdf-cli` may name Typst in tests, because the layout tests read the frames the engine produced.
+There is one exception, and the model draws it rather than hiding it: `adocpdf-cli` may name `typst` and `typst-layout` in tests, because the layout tests read the frames the engine produced.
 
 ## Keeping it true
 

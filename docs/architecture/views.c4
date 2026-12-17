@@ -16,6 +16,11 @@ views {
       clap,
       wasmHost
 
+    // Merged from production and test edges, and amber is the test colour.
+    include adocpdf -> typst with {
+      color gray
+    }
+
     style wasmHost {
       opacity 20%
     }
@@ -54,9 +59,10 @@ views {
       Entities innermost, then use cases, interface adapters, and frameworks and
       drivers outermost. Source dependencies point inward only; control reaches
       outward at runtime through the ports the domain owns. Each of the three
-      outermost crates is named for the one technology it is permitted to
-      name — which is what makes the ring boundary something the guard fails a
-      build over, rather than a convention held by review.
+      adapter crates in the outer ring is named for the one technology it
+      wraps. For the two engines the guard fails a build over that boundary;
+      the operating system is no manifest dependency, so for adocpdf-host it is
+      a convention held by review.
     '''
 
     include *
@@ -116,10 +122,10 @@ views {
   view asciidoc of adocpdf.asciidocLayer {
     title 'Level 3 — Components of adocpdf-asciidoc'
     description '''
-      The parser adapter and the inline recovery it depends on. Upstream
-      exposes no inline syntax tree, so structure crosses as characters in a
-      string; the two predicates deciding which characters may be forged are
-      defined once, in inline, and imported by the adapter.
+      The parser adapter and the inline mapping it depends on. Upstream hands
+      inline content over as a tree, and inline::map_inlines walks it node by
+      node, so structure never travels as characters in a string and nothing a
+      document types can forge it.
     '''
 
     include *
@@ -135,8 +141,8 @@ views {
     title 'Level 3 — Components of adocpdf-host'
     description '''
       The three adapters whose technology is the operating system. This is the
-      only crate that names std::fs, which makes "no filesystem call happens
-      outside the sandbox" a claim about one small crate.
+      only crate that names std::fs in production, which makes "no filesystem
+      call happens outside the sandbox" a claim about one small crate.
     '''
 
     include *
@@ -160,11 +166,12 @@ views {
 
     adocpdf.domain.renderDocument -> adocpdf.domain.resolverPort 'confines root, input and output'
     adocpdf.domain.renderDocument -> adocpdf.domain.clockPort 'asks for today'
-    adocpdf.domain.renderDocument -> adocpdf.domain.sourceStorePort 'reads source, writes PDF last'
+    adocpdf.domain.renderDocument -> adocpdf.domain.sourceStorePort 'reads source'
     adocpdf.domain.renderDocument -> adocpdf.domain.parserPort 'parses source'
     adocpdf.domain.renderDocument -> adocpdf.domain.themeRepositoryPort 'loads themes'
     adocpdf.domain.renderDocument -> adocpdf.domain.plan 'plans the document'
     adocpdf.domain.renderDocument -> adocpdf.domain.rendererPort 'renders the plan'
+    adocpdf.domain.renderDocument -> adocpdf.domain.sourceStorePort 'writes the PDF, last'
     adocpdf.cli.command -> adocpdf.cli.presenter 'prints what was written, and what was skipped'
 
     // The crate boundaries the steps cross, kept as faint context. Including an

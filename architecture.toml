@@ -57,9 +57,9 @@ external = [  ]
 
 [crates.adocpdf-asciidoc]
 workspace = [ "adocpdf-core", "adocpdf-domain", "adocpdf-adapters" ]
-# `proptest` is test-only, as in `adocpdf-domain` above: the inline decoder's
-# marker range is a structure-forgery boundary, and a boundary that only holds
-# for the examples in a test file is not a boundary.
+# `proptest` is test-only, as in `adocpdf-domain` above: no source text
+# may create inline structure the author did not write, and a boundary that only
+# holds for the examples in a test file is not a boundary.
 external = [ "asciidoc-parser", "proptest" ]
 
 [crates.adocpdf-typst]

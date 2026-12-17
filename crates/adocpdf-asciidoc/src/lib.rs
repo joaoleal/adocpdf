@@ -7,9 +7,10 @@
 //! domain errors at the boundary, so a foreign error type never travels
 //! inward.
 //!
-//! [`parser`] turns a document into the model; [`inline`] turns the parser's
-//! inline substitutions into styled runs, and owns both predicates that refuse
-//! source which could forge that structure.
+//! [`parser`] turns a document into the model; [`inline`] walks the parser's
+//! inline tree and builds the model's own. No string carries structure between
+//! them, so nothing a document types can forge any and no source is refused
+//! for it.
 #![cfg_attr(
     test,
     allow(
