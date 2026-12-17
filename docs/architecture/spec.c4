@@ -6,7 +6,33 @@
 
 specification {
 
+  // One per layer, outermost first. The hues are the ones Clean Architecture's
+  // own diagram uses, with the outer ring split in two.
+  color delivery #0369A1
+  color engines #4338CA
+  color translation #15803D
+  color rules #BE3A4F
+  color entity #A16207
+
+  // Lines in the `layers` view, by the crate they leave. Mid-tones, so that
+  // they read on a light page and on a dark one.
+  color fromCli #0284C7
+  color fromWasm #94A3B8
+  color fromAsciidoc #9333EA
+  color fromHost #EA580C
+  color fromTypst #DB2777
+  color fromAdapters #16A34A
+  color fromShared #0D9488
+  color fromDomain #DC2626
+
+  // Dark enough for small white text, which LikeC4's own greys are not.
+  color quiet #475569
+
+  // A stub is drawn as a ghost of the crate it will be.
+  color ghost #94A3B8
+
   element actor {
+    notation 'Person'
     style {
       shape person
       color secondary
@@ -14,6 +40,7 @@ specification {
   }
 
   element system {
+    notation 'System'
     style {
       shape rectangle
     }
@@ -22,6 +49,7 @@ specification {
   // A crate under `crates/`, subject to the inward dependency rule stated in
   // `architecture.toml` and enforced by `xtask/tests/architecture.rs`.
   element layer {
+    notation 'Crate'
     style {
       shape rectangle
       color primary
@@ -30,34 +58,38 @@ specification {
 
   // A trait the domain owns and an adapter implements.
   element port {
+    notation 'Port: a trait the domain owns'
     style {
       shape rectangle
-      color green
+      color rules
     }
   }
 
   // An implementation of a port. Each lives in the outer ring, in the crate
   // named for the technology it uses.
   element adapter {
+    notation 'Adapter: implements a port'
     style {
       shape component
-      color amber
+      color engines
     }
   }
 
   // An application service: the orchestration a delivery crate calls.
   element usecase {
+    notation 'Use case'
     style {
       shape rectangle
-      color indigo
+      color rules
     }
   }
 
   // A module inside a crate that is neither a port nor an adapter.
   element module {
+    notation 'Module'
     style {
       shape rectangle
-      color muted
+      color quiet
     }
   }
 
@@ -66,9 +98,10 @@ specification {
   // to one crate rather than to a layer. A host facility is not a dependency a
   // manifest declares, so the guard cannot see one.
   element external {
+    notation 'Outside this repository'
     style {
       shape rectangle
-      color slate
+      color gray
     }
   }
 
@@ -85,10 +118,18 @@ specification {
 
   // Which of Clean Architecture's four rings a crate belongs to. Every crate
   // now carries exactly one.
-  tag entities
-  tag use-cases
-  tag interface-adapters
-  tag frameworks
+  tag entities {
+    color #A16207
+  }
+  tag use-cases {
+    color #BE3A4F
+  }
+  tag interface-adapters {
+    color #15803D
+  }
+  tag frameworks {
+    color #4338CA
+  }
 
   relationship implements {
     color green
@@ -96,7 +137,6 @@ specification {
   }
 
   // A dependency a manifest under `crates/` declares in `[dependencies]`.
-  // `solid` is stated because LikeC4 draws a relationship dashed by default.
   relationship depends {
     color muted
     line solid
@@ -112,7 +152,7 @@ specification {
   }
 
   // A dependency `architecture.toml` permits and no manifest declares. That
-  // file sets a ceiling; this is the headroom under it.
+  // file sets a ceiling, and this is the room left under it.
   relationship permitted {
     color muted
     line dotted

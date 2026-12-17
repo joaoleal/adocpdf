@@ -14,14 +14,14 @@
 # does not accept output that varies with the day it was built. Override it to
 # try a newer one:
 #
-#     make architecture LIKEC4_VERSION=1.60.0
+#     make architecture LIKEC4_VERSION=1.63.0
 #
 # Output goes to `build/` beside the sources, ignored by `.gitignore`.
 #
 # This file is not part of the gate. `scripts/ci/gate.sh` is what decides
 # whether a change is sound; these targets only produce documentation.
 
-LIKEC4_VERSION ?= 1.59.2
+LIKEC4_VERSION ?= 1.62.0
 LIKEC4 := npx --yes likec4@$(LIKEC4_VERSION)
 
 MODEL := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
@@ -32,7 +32,7 @@ MODEL := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 OUT := $(MODEL)/build
 PAGE := $(OUT)/index.html
 SITE := $(OUT)/site
-SOURCES := $(wildcard $(MODEL)/*.c4)
+SOURCES := $(wildcard $(MODEL)/*.c4 $(MODEL)/likec4.config.json $(MODEL)/.likec4/*.snap)
 
 .DEFAULT_GOAL := help
 

@@ -1,6 +1,19 @@
 // What the model is worth looking at through.
+//
+// Every view has to be readable at the zoom it opens at, in an ordinary browser
+// window. That is what limits how much one may show, and why the denser ones
+// set `size small`. A card shows an element's `summary`; opening the card shows
+// its `description`.
 
 views {
+
+  // One colour per layer, in every view. Ports, adapters and the use case have
+  // their layer's colour from spec.c4, and other modules are grey.
+  style adocpdf.cli, adocpdf.cli.* { color delivery }
+  style adocpdf.typstLayer, adocpdf.asciidocLayer, adocpdf.host { color engines }
+  style adocpdf.adapters, adocpdf.shared { color translation }
+  style adocpdf.domain { color rules }
+  style adocpdf.core { color entity }
 
   // C4 level 1.
   view index {
@@ -16,13 +29,20 @@ views {
       clap,
       wasmHost
 
-    // Merged from production and test edges, and amber is the test colour.
-    include adocpdf -> typst with {
-      color gray
+    // Each of these merges several relations, which LikeC4 labels `[...]`
+    // unless told otherwise.
+    include adocpdf -> filesystem with {
+      title 'reads and writes'
     }
-
-    style wasmHost {
-      opacity 20%
+    include adocpdf -> asciidoc with {
+      title 'parses the source with'
+    }
+    // One of the relations merged here is test-only, and a dashed amber line
+    // would say all of them are.
+    include adocpdf -> typst with {
+      title 'typesets and writes PDF with'
+      color gray
+      line solid
     }
 
     autoLayout TopBottom
@@ -31,56 +51,89 @@ views {
   // C4 level 2. A crate is this system's unit of containment: separately
   // compiled, separately depended on, and the thing the architecture guard
   // reasons about.
+  //
+  // One band per layer, outermost at the top. The outer two are one ring,
+  // `frameworks` in architecture.toml, drawn apart because nothing may depend
+  // on a delivery crate.
   view layers of adocpdf {
-    title 'Level 2 — Containers (crates), and the dependency rule'
+    title 'Level 2 — The nine crates, in layers'
     description '''
-      The nine crates, the sixteen dependencies their manifests declare
-      (solid), the one declared for tests alone (dashed), and the five more
-      architecture.toml permits that nothing has taken up (dotted).
-      Dependencies flow strictly inward: a crate must never appear in the
-      allowed set of a crate it depends on, and nothing may depend on a
-      delivery crate.
+      Every crate and every dependency between them, in layers: outermost at the
+      top, entities at the bottom. A line points at the crate that is depended
+      on, down or sideways and never up.
+
+      **Line style** says what kind of dependency it is:
+
+      - solid: the crate uses it (sixteen)
+      - dashed: only the crate's tests use it (one)
+      - dotted: the rules allow it, but the crate does not use it yet (five)
+
+      **Line colour** says which crate it leaves: cli blue, wasm grey, asciidoc
+      purple, host orange, typst pink, adapters green, shared teal, domain red.
+      This many lines cannot all avoid each other, so a few cross, always at a
+      right angle and always in different colours.
+
+      The two frameworks bands are one ring of Clean Architecture's four, split
+      because nothing may depend on a delivery crate.
     '''
 
-    include *
-
-    style adocpdf.wasm {
-      opacity 20%
+    group 'Frameworks · delivery' {
+      color delivery
+      opacity 15%
+      border solid
+      include adocpdf.cli with {
+        navigateTo render
+      }
+      include adocpdf.wasm
+    }
+    group 'Frameworks · engines, host' {
+      color engines
+      opacity 15%
+      border solid
+      include adocpdf.typstLayer, adocpdf.asciidocLayer, adocpdf.host
+    }
+    group 'Interface adapters' {
+      color translation
+      opacity 15%
+      border solid
+      include adocpdf.adapters, adocpdf.shared
+    }
+    group 'Use cases' {
+      color rules
+      opacity 15%
+      border solid
+      include adocpdf.domain
+    }
+    group 'Entities' {
+      color entity
+      opacity 15%
+      border solid
+      include adocpdf.core
     }
 
-    autoLayout BottomTop
-  }
+    // One colour per source crate, so that a line can be followed past the few
+    // it has to cross. The relationship kind still decides the line style.
+    include adocpdf.cli -> adocpdf.* with { color fromCli }
+    include adocpdf.wasm -> adocpdf.* with { color fromWasm }
+    include adocpdf.asciidocLayer -> adocpdf.* with { color fromAsciidoc }
+    include adocpdf.host -> adocpdf.* with { color fromHost }
+    include adocpdf.typstLayer -> adocpdf.* with { color fromTypst }
+    include adocpdf.adapters -> adocpdf.* with { color fromAdapters }
+    include adocpdf.shared -> adocpdf.* with { color fromShared }
+    include adocpdf.domain -> adocpdf.* with { color fromDomain }
 
-  // Which of Clean Architecture's four rings each crate sits in. Colour is the
-  // ring, and every crate now carries exactly one.
-  view rings of adocpdf {
-    title 'The four rings, as this workspace realises them'
-    description '''
-      Entities innermost, then use cases, interface adapters, and frameworks and
-      drivers outermost. Source dependencies point inward only; control reaches
-      outward at runtime through the ports the domain owns. Each of the three
-      adapter crates in the outer ring is named for the one technology it
-      wraps. For the two engines the guard fails a build over that boundary;
-      the operating system is no manifest dependency, so for adocpdf-host it is
-      a convention held by review.
-    '''
+    // Dependencies only. What one component does with another is level 3.
+    exclude * -> * where kind is not depends and kind is not test and kind is not permitted
 
-    include *
+    // One band is one row. Without these, auto-layout drops a crate below its
+    // neighbour as soon as one of the two depends on the other. Positions and
+    // connectors are then pinned in `.likec4/`; README.md says how to update
+    // them.
+    rank same { adocpdf.cli, adocpdf.wasm }
+    rank same { adocpdf.typstLayer, adocpdf.asciidocLayer, adocpdf.host }
+    rank same { adocpdf.adapters, adocpdf.shared }
 
-    style element.tag = #entities {
-      color green
-    }
-    style element.tag = #use-cases {
-      color indigo
-    }
-    style element.tag = #interface-adapters {
-      color amber
-    }
-    style element.tag = #frameworks {
-      color slate
-    }
-
-    autoLayout BottomTop
+    autoLayout TopBottom 90 60
   }
 
   // C4 level 3.
@@ -88,15 +141,70 @@ views {
     title 'Level 3 — Components of adocpdf-domain'
     description '''
       Six ports the domain owns, and the one use case that orchestrates them.
-      Nothing here names a technology.
+      Nothing here names a technology. The adapters behind the ports are in
+      their own view.
     '''
 
-    include *
+    include adocpdf.cli, adocpdf.domain, adocpdf.domain.*
+    include adocpdf.domain.renderDocument with {
+      navigateTo render
+    }
+    // One by one, because a wildcard cannot carry a link.
+    include adocpdf.domain.resolverPort with { navigateTo ports }
+    include adocpdf.domain.clockPort with { navigateTo ports }
+    include adocpdf.domain.sourceStorePort with { navigateTo ports }
+    include adocpdf.domain.parserPort with { navigateTo ports }
+    include adocpdf.domain.themeRepositoryPort with { navigateTo ports }
+    include adocpdf.domain.rendererPort with { navigateTo ports }
+
+    style * {
+      size small
+      textSize medium
+    }
+
+    autoLayout TopBottom 120 30
+  }
+
+  // C4 level 3.
+  view ports {
+    title 'Level 3 — The six ports, and the adapter behind each'
+    description '''
+      The domain owns every port and depends on no adapter. The adapters live in
+      the three crates named for what they wrap, and a composition root injects
+      them.
+    '''
+
+    include adocpdf.domain, adocpdf.host, adocpdf.asciidocLayer, adocpdf.typstLayer
     include adocpdf.host.* -> adocpdf.domain.*
     include adocpdf.asciidocLayer.* -> adocpdf.domain.*
     include adocpdf.typstLayer.* -> adocpdf.domain.*
+    exclude adocpdf
 
-    autoLayout LeftRight
+    // Medium, because the longest adapter names do not fit a small card.
+    style * {
+      textSize medium
+    }
+
+    autoLayout LeftRight 260 24
+  }
+
+  // C4 level 3.
+  view asciidoc of adocpdf.asciidocLayer {
+    title 'Level 3 — Components of adocpdf-asciidoc'
+    description '''
+      The parser adapter and the two modules it depends on. Upstream hands
+      inline content over as a tree, and inline walks it node by node, so
+      structure never travels as characters in a string and nothing a document
+      types can forge it.
+    '''
+
+    include *
+    include asciidoc
+    include adocpdf.asciidocLayer.* -> adocpdf.domain.*
+    include adocpdf.asciidocLayer.* -> adocpdf.adapters.*
+    exclude adocpdf.cli
+
+    autoLayout LeftRight 200 40
   }
 
   // C4 level 3.
@@ -108,32 +216,21 @@ views {
       injection-boundary are where that is enforced, and they are in one crate
       because they are one boundary. BuiltInThemes is here rather than in the
       adapter ring because loading a theme checks its font families against the
-      embedded book.
+      embedded book. The amber edge is the one exception to the wall: layout
+      tests in adocpdf-cli read the engine's frames.
     '''
 
     include *
     include typst
     include adocpdf.typstLayer.* -> adocpdf.domain.*
+    include adocpdf.cli -> typst
 
-    autoLayout LeftRight
-  }
+    style * {
+      size small
+      textSize medium
+    }
 
-  // C4 level 3.
-  view asciidoc of adocpdf.asciidocLayer {
-    title 'Level 3 — Components of adocpdf-asciidoc'
-    description '''
-      The parser adapter and the inline mapping it depends on. Upstream hands
-      inline content over as a tree, and inline::map_inlines walks it node by
-      node, so structure never travels as characters in a string and nothing a
-      document types can forge it.
-    '''
-
-    include *
-    include asciidoc
-    include adocpdf.asciidocLayer.* -> adocpdf.domain.*
-    include adocpdf.asciidocLayer.* -> adocpdf.adapters.*
-
-    autoLayout LeftRight
+    autoLayout LeftRight 170 40
   }
 
   // C4 level 3.
@@ -145,21 +242,30 @@ views {
       call happens outside the sandbox" a claim about one small crate.
     '''
 
-    include *
-    include filesystem
+    // The order decides the placement, and this one leaves no edge crossing.
+    include adocpdf.host, adocpdf.domain, adocpdf.adapters
+    include adocpdf.host.systemClock
     include adocpdf.host.* -> adocpdf.domain.*
+    include adocpdf.host.filesystemResolver
     include adocpdf.host.* -> adocpdf.adapters.*
+    include adocpdf.host.filesystemStore
+    include filesystem
+    exclude adocpdf.cli
+    include adocpdf.adapters -> adocpdf.domain with {
+      title 'depends on'
+    }
 
-    autoLayout LeftRight
+    autoLayout TopBottom 140 80
   }
 
   dynamic view render {
-    title 'Rendering a document'
+    title 'One render, step by step'
     description '''
       One run of `adocpdf`. The order is load bearing: paths are confined
       before they are touched, and the output is written last, so a failed
       render leaves no output file.
     '''
+    variant sequence
 
     author -> adocpdf.cli.command 'adocpdf <input> <output> --date YYYY-MM-DD'
     adocpdf.cli.command -> adocpdf.domain.renderDocument 'executes'
@@ -174,15 +280,15 @@ views {
     adocpdf.domain.renderDocument -> adocpdf.domain.sourceStorePort 'writes the PDF, last'
     adocpdf.cli.command -> adocpdf.cli.presenter 'prints what was written, and what was skipped'
 
-    // The crate boundaries the steps cross, kept as faint context. Including an
-    // ancestor is fine; addressing a step to one is not, because LikeC4's
-    // sequence layout refuses a participant that contains another participant.
-    // That is why the first step names `cli.command` and not `cli`.
-    include adocpdf, adocpdf.cli, adocpdf.domain
-
-    style adocpdf {
-      color muted
-      opacity 0%
+    // Titles only. Eleven participants share the width, and every card is
+    // described where it lives.
+    //
+    // A step cannot be addressed to an ancestor of another participant, because
+    // LikeC4's sequence layout refuses a participant that contains one. That is
+    // why the first step names `cli.command` and not `cli`.
+    style * {
+      size xsmall
+      textSize small
     }
   }
 }
