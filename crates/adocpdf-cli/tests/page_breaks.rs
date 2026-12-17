@@ -79,20 +79,139 @@ fn a_page_break_that_ends_an_item_moves_the_item_after_it() {
     }
 }
 
-#[test]
-fn a_page_break_that_opens_a_block_moves_the_block_and_its_title() {
-    let pages = pages("Before.\n\n.Its title\n====\n<<<\n\nInside.\n====\n");
-
-    assert_eq!(pages, ["Before.", "Its title Inside."]);
+/// A page for each entry: its text, and whether a block is drawn on it.
+fn pages_and_boxes(source: &str) -> Vec<(String, bool)> {
+    layout::render(source)
+        .iter()
+        .map(|page| (page.line_texts().join(" "), page.boxes > 0))
+        .collect()
 }
 
 #[test]
-fn a_page_break_on_the_edge_of_a_block_leaves_no_empty_piece_of_it() {
-    let laid_out = layout::render("Before.\n\n====\n<<<\n\nInside.\n\n<<<\n====\n\nAfter.\n");
+fn a_page_break_that_opens_a_block_moves_it_and_then_divides_it() {
+    for (title, left_behind) in [("", ""), (".Title\n", "Title")] {
+        for delimiter in ["====", "****"] {
+            let source = format!(
+                "Before.\n\n{title}{delimiter}\n<<<\n\nInside.\n\n<<<\n{delimiter}\n\nAfter.\n"
+            );
+            assert_eq!(
+                pages_and_boxes(&source),
+                [
+                    ("Before.".to_owned(), false),
+                    (left_behind.to_owned(), true),
+                    ("Inside.".to_owned(), true),
+                    ("After.".to_owned(), false),
+                ],
+                "{source:?}"
+            );
+        }
+    }
+    assert_eq!(
+        pages("Before.\n\n--\n<<<\n\nInside.\n--\n"),
+        ["Before.", "Inside."],
+        "an open block draws nothing to leave behind"
+    );
+}
 
-    assert_eq!(laid_out.len(), 3);
-    let boxes: Vec<bool> = laid_out.iter().map(|page| page.boxes > 0).collect();
-    assert_eq!(boxes, [false, true, false]);
+#[test]
+fn a_block_holding_only_a_page_break_has_a_page_to_itself() {
+    for (block, drawn) in [
+        ("====\n<<<\n====", ("", true)),
+        ("****\n<<<\n****", ("", true)),
+        ("____\n<<<\n____", ("", false)),
+        ("[NOTE]\n====\n<<<\n====", ("NOTE", true)),
+        (".Title\n====\n<<<\n====", ("Title", true)),
+        (".Title\n****\n<<<\n****", ("Title", true)),
+        (".Title\n--\n<<<\n--", ("Title", false)),
+        (".Title\n____\n<<<\n____", ("Title", false)),
+    ] {
+        let alone = (drawn.0.to_owned(), drawn.1);
+        let page = |text: &str| (text.to_owned(), false);
+
+        let between = format!("Before.\n\n{block}\n\nAfter.\n");
+        assert_eq!(
+            pages_and_boxes(&between),
+            [page("Before."), alone.clone(), page("After.")],
+            "{block:?}"
+        );
+        let last = format!("Before.\n\n{block}\n");
+        assert_eq!(
+            pages_and_boxes(&last),
+            [page("Before."), alone.clone()],
+            "{block:?}"
+        );
+        let first = format!("= T\n:title-page:\n\n{block}\n\nAfter.\n");
+        assert_eq!(
+            pages_and_boxes(&first),
+            [page("T"), alone, page("After.")],
+            "{block:?}"
+        );
+        assert_eq!(layout::page_labels(&first), ["i", "1", "2"]);
+    }
+}
+
+#[test]
+fn an_open_block_holding_only_a_page_break_is_that_break() {
+    assert_eq!(
+        pages("Before.\n\n--\n<<<\n--\n\nAfter.\n"),
+        ["Before.", "After."]
+    );
+    assert_eq!(pages("Before.\n\n--\n<<<\n--\n"), ["Before."]);
+    assert_eq!(
+        pages("= T\n:title-page:\n\n--\n<<<\n--\n\nAfter.\n"),
+        ["T", "After."]
+    );
+}
+
+#[test]
+fn an_admonition_with_a_title_stays_where_it_is() {
+    for (body, rest) in [("<<<", "After."), ("<<<\n\nInside.", "Inside. After.")] {
+        let source = format!("Before.\n\n.Title\n[NOTE]\n====\n{body}\n====\n\nAfter.\n");
+        assert_eq!(pages(&source), ["Before. Title NOTE", rest]);
+    }
+}
+
+#[test]
+fn who_a_quotation_is_from_goes_after_the_break_that_ends_it() {
+    assert_eq!(
+        pages("[quote,Ann]\n____\nSaid.\n\n<<<\n____\n\nAfter.\n"),
+        ["Said.", "\u{2014} Ann After."]
+    );
+}
+
+#[test]
+fn a_marker_stays_where_it_is_when_its_item_begins_with_a_page_break() {
+    for (form, first, second, marker) in [
+        ("", "* ", "* ", "\u{2022}"),
+        ("", ". ", ". ", "1."),
+        ("", "a:: ", "b:: ", "a"),
+        ("[horizontal]\n", "a:: ", "b:: ", "a"),
+        ("[qanda]\n", "a:: ", "b:: ", "1.a"),
+        ("", "* [x] ", "* [ ] ", "\u{2611}"),
+    ] {
+        let item =
+            |held: &str| format!("Before.\n\n{form}{first}{{empty}}\n+\n{held}\n{second}Last.\n");
+        let text = |source: &str| -> Vec<String> {
+            pages(source)
+                .iter()
+                .map(|page| page.trim().to_owned())
+                .collect()
+        };
+
+        let divided = text(&item("<<<\n+\nInside."));
+        assert_eq!(divided.len(), 2, "{form}{first}: {divided:?}");
+        assert_eq!(divided[0], format!("Before. {marker}"));
+        assert!(divided[1].starts_with("Inside."), "{divided:?}");
+
+        let ended = text(&item("<<<"));
+        assert_eq!(ended.len(), 2, "{form}{first}: {ended:?}");
+        assert_eq!(ended[0], format!("Before. {marker}"));
+
+        let boxed = text(&item("====\n<<<\n===="));
+        assert_eq!(boxed.len(), 3, "{form}{first}: {boxed:?}");
+        assert_eq!(boxed[0], format!("Before. {marker}"));
+        assert_eq!(boxed[1], "");
+    }
 }
 
 #[test]
@@ -100,6 +219,26 @@ fn a_divided_block_is_drawn_on_both_pages() {
     let laid_out = layout::render("****\nOne.\n\n<<<\n\nTwo.\n****\n");
 
     assert!(laid_out.iter().all(|page| page.boxes > 0));
+}
+
+#[test]
+fn a_divided_block_is_drawn_down_to_the_foot_of_the_page() {
+    for source in [
+        "****\nOne.\n\n<<<\n\nTwo.\n****\n",
+        "****\n<<<\n\nTwo.\n****\n",
+        "****\n* One.\n+\n--\nMore.\n\n<<<\n\nTwo.\n--\n****\n",
+    ] {
+        let laid_out = layout::render(source);
+        let page = &laid_out[0];
+
+        assert!(
+            page.boxes_end > page.height * 0.9,
+            "{source:?}: {} of {}",
+            page.boxes_end,
+            page.height
+        );
+        assert!(laid_out[1].boxes_end < page.height * 0.2, "{source:?}");
+    }
 }
 
 #[test]
@@ -111,13 +250,13 @@ fn a_page_break_that_closes_a_block_moves_what_follows_it() {
 }
 
 #[test]
-fn a_page_break_with_nothing_on_one_side_of_it_makes_no_blank_page() {
+fn a_page_break_with_nothing_to_divide_makes_no_blank_page() {
     for source in [
-        "====\n<<<\n\nOnly.\n====\n",
         "====\nOnly.\n\n<<<\n====\n",
-        "====\n<<<\n====\n\nOnly.\n",
+        "--\n<<<\n\nOnly.\n--\n",
+        "--\n<<<\n--\n\nOnly.\n",
         "* Only.\n+\n<<<\n",
-        "<<<\n\n====\n****\n<<<\n\nOnly.\n\n<<<\n****\n<<<\n====\n\n<<<\n",
+        "<<<\n\n--\n====\nOnly.\n\n<<<\n====\n\n<<<\n--\n\n<<<\n",
     ] {
         let pages = pages(source);
         assert!(
@@ -134,8 +273,12 @@ fn a_page_break_with_nothing_on_one_side_of_it_makes_no_blank_page() {
 #[test]
 fn breaks_in_a_row_are_one_wherever_they_are_written() {
     assert_eq!(
-        pages("One.\n\n====\n<<<\n\n****\n<<<\n\nTwo.\n\n<<<\n\n<<<\n\nThree.\n****\n====\n"),
+        pages("One.\n\n--\n<<<\n\n<<<\n\nTwo.\n\n<<<\n\n<<<\n--\n\n<<<\n\nThree.\n"),
         ["One.", "Two.", "Three."]
+    );
+    assert_eq!(
+        pages("One.\n\n====\n<<<\n\n<<<\n\nTwo.\n\n<<<\n\n<<<\n====\n\n<<<\n\nThree.\n"),
+        ["One.", "", "Two.", "Three."]
     );
 }
 

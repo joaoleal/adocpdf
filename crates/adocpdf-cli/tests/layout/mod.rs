@@ -115,6 +115,8 @@ pub struct Page {
     /// How many shapes other than a rule are drawn on the page: the border or
     /// the background of a block, or of the piece of one that is here.
     pub boxes: usize,
+    /// How far down the page the lowest of them reaches, in points.
+    pub boxes_end: f64,
     /// The page's width in points.
     pub width: f64,
     /// The page's height in points.
@@ -175,7 +177,7 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
         .map(|page| {
             let mut runs = Vec::new();
             let mut rules = Vec::new();
-            let mut boxes = 0;
+            let mut boxes = Vec::new();
             collect(
                 &page.frame,
                 Point::zero(),
@@ -189,7 +191,8 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
                 runs,
                 footer,
                 rules,
-                boxes,
+                boxes: boxes.len(),
+                boxes_end: boxes.into_iter().fold(0.0, f64::max),
                 width: page.frame.width().to_pt(),
                 height: page.frame.height().to_pt(),
             }
@@ -298,7 +301,7 @@ fn collect(
     origin: Point,
     runs: &mut Vec<Run>,
     rules: &mut Vec<Rule>,
-    boxes: &mut usize,
+    boxes: &mut Vec<f64>,
 ) {
     for (offset, item) in frame.items() {
         let at = origin + *offset;
@@ -322,7 +325,12 @@ fn collect(
                         width: end.x.to_pt(),
                     });
                 } else {
-                    *boxes += 1;
+                    let height = match &shape.geometry {
+                        Geometry::Line(end) => end.y,
+                        Geometry::Rect(size) => size.y,
+                        Geometry::Curve(curve) => curve.bbox(None).max.y,
+                    };
+                    boxes.push((at.y + height).to_pt());
                 }
             }
             FrameItem::Group(group) => collect(&group.frame, at, runs, rules, boxes),

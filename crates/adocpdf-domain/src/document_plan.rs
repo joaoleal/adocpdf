@@ -385,8 +385,8 @@ struct GroupState {
 /// A group's content, planned but not yet placed.
 struct Planned {
     children: Vec<PlanItem>,
-    /// Whether a page break opened it, which is for whatever holds the group
-    /// to make: the engine makes none before the first item of a container.
+    /// Whether a page break opened it, which is for whatever places the group
+    /// to make.
     opened_by_break: bool,
     /// What it left owed to whatever follows it.
     owed: Owed,
@@ -596,26 +596,58 @@ impl Planner {
         Ok(())
     }
 
-    /// Plans a group, with a page break at either edge of it outside it.
+    /// Plans a group, with a page break at either edge of it.
+    ///
+    /// A break that closes a group is made after it. One that opens a group is
+    /// made twice, as Asciidoctor PDF does: nothing of the group fits before
+    /// it, so the group begins a new page, and there it is divided, which
+    /// leaves a box with nothing in it. A break that is all there is does both.
     fn walk_group(
         &mut self,
         kind: GroupKind,
         body: &[Block],
         themes: &ThemeSet,
     ) -> Result<(), DomainError> {
-        let planned = self.group(body, themes)?;
-        let only_a_break = planned.children.is_empty() && planned.owed.page;
-        if only_a_break && matches!(kind, GroupKind::Container(_)) && self.owed.lead.is_empty() {
-            // An empty box beside the break would be all there was of it.
-            self.owed.page = true;
-            return Ok(());
+        let Planned {
+            mut children,
+            opened_by_break,
+            mut owed,
+        } = self.group(body, themes)?;
+        let only_a_break = children.is_empty() && owed.page;
+        let moved = opened_by_break || only_a_break;
+        let titled = (self.owed.lead.iter()).any(|item| matches!(item, PlanItem::BlockTitle(_)));
+
+        match &kind {
+            // It draws nothing, so a break inside it is as good as beside it.
+            GroupKind::Container(ContainerKind::Open) if !titled => {
+                self.owed.page |= moved;
+                if only_a_break {
+                    return Ok(());
+                }
+            }
+            _ => {
+                if opened_by_break {
+                    children.insert(0, PlanItem::Break(BreakKind::Page));
+                }
+                // Asciidoctor PDF sets an admonition's title inside its box,
+                // where it is content enough to keep the box where it is.
+                self.owed.page |= moved && !(titled && matches!(kind, GroupKind::Admonition(_)));
+            }
         }
-        self.owed.page |= planned.opened_by_break;
-        self.push(PlanItem::Group {
-            kind,
-            children: planned.children,
-        });
-        self.owed = planned.owed;
+        // Who a quotation is from follows what it says, break and all.
+        if let GroupKind::Quotation {
+            attribution,
+            citation,
+            ..
+        } = &kind
+            && (attribution.is_some() || citation.is_some())
+            && std::mem::take(&mut owed.page)
+        {
+            children.push(PlanItem::Break(BreakKind::Page));
+        }
+
+        self.push(PlanItem::Group { kind, children });
+        self.owed = owed;
         Ok(())
     }
 
@@ -625,8 +657,10 @@ impl Planner {
     /// declared, rather than left to the layout engine to infer from the text
     /// it was handed.
     ///
-    /// A page break between two items goes at the end of the first of them,
-    /// there being no place between them to put one.
+    /// A page break is made where it is in an item, whose marker or term stays
+    /// on the page before if there is nothing else between. One between two
+    /// items goes at the end of the first of them, there being no place between
+    /// them to put one.
     fn walk_list(&mut self, list: &List, themes: &ThemeSet) -> Result<(), DomainError> {
         let start = list.presentation().start();
         let mut items: Vec<PlanItem> = Vec::new();
@@ -635,22 +669,23 @@ impl Planner {
         for (index, item) in list.items().iter().enumerate() {
             let planned = self.group(item.body(), themes)?;
 
-            if between.page || planned.opened_by_break {
-                match items.last_mut() {
-                    Some(PlanItem::Group { children, .. }) => {
-                        children.push(PlanItem::Break(BreakKind::Page));
-                    }
-                    _ => self.owed.page = true,
-                }
+            if between.page
+                && let Some(PlanItem::Group { children, .. }) = items.last_mut()
+            {
+                children.push(PlanItem::Break(BreakKind::Page));
             }
-            between.lead.extend(planned.children);
+            let mut children = between.lead;
+            if planned.opened_by_break {
+                children.push(PlanItem::Break(BreakKind::Page));
+            }
+            children.extend(planned.children);
             items.push(PlanItem::Group {
                 kind: GroupKind::ListItem {
                     term: item.term().cloned(),
                     position: start.position_of(index),
                     checkbox: item.checkbox(),
                 },
-                children: between.lead,
+                children,
             });
             between = planned.owed;
         }
@@ -845,6 +880,7 @@ fn spaced<'a>(runs: impl IntoIterator<Item = Option<&'a InlineText>>) -> InlineT
 #[cfg(test)]
 mod tests {
     use adocpdf_core::document::Paragraph;
+    use adocpdf_core::document::Quotation;
     use adocpdf_core::document::TableOfContents;
     use adocpdf_core::geometry::{Margins, PageGeometry};
     use adocpdf_core::header::Author;
@@ -1809,27 +1845,44 @@ mod tests {
 
     const PAGE: Block = Block::Break(BreakKind::Page);
 
+    fn titled(block: Block) -> Block {
+        Block::Titled {
+            title: text("Title"),
+            block: Box::new(block),
+        }
+    }
+
+    fn open(body: Vec<Block>) -> Block {
+        use adocpdf_core::document::Container;
+        Block::Container(Container::new(ContainerKind::Open, body))
+    }
+
+    fn note(body: Vec<Block>) -> Block {
+        use adocpdf_core::document::Admonition;
+        Block::Admonition(Admonition::new(AdmonitionKind::Note, body))
+    }
+
+    fn quote(body: Vec<Block>) -> Quotation {
+        Quotation::new(QuotationKind::Quote, body)
+    }
+
     #[test]
     fn a_page_break_goes_where_the_engine_can_make_it() {
         let a = || paragraph("A");
         let b = || paragraph("B");
-        let titled = |block| Block::Titled {
-            title: text("Title"),
-            block: Box::new(block),
-        };
         let cases = [
             (vec![a(), PAGE, b()], "A|B"),
             (vec![PAGE, a(), PAGE], "A"),
             (vec![a(), PAGE, PAGE, b()], "A|B"),
             (vec![sidebar(vec![a(), PAGE, b()])], "[A|B]"),
-            (vec![a(), sidebar(vec![PAGE, b()])], "A|[B]"),
+            (vec![a(), sidebar(vec![PAGE, b()])], "A|[|B]"),
             (vec![sidebar(vec![a(), PAGE]), b()], "[A]|B"),
-            (vec![a(), sidebar(vec![PAGE]), b()], "A|B"),
-            (vec![a(), titled(sidebar(vec![PAGE, b()]))], "A|t[B]"),
+            (vec![a(), sidebar(vec![PAGE, PAGE, b()])], "A|[|B]"),
+            (vec![a(), titled(sidebar(vec![PAGE, b()]))], "A|t[|B]"),
             (vec![a(), PAGE, titled(b())], "A|tB"),
             (
                 vec![a(), sidebar(vec![sidebar(vec![PAGE, b()])])],
-                "A|[[B]]",
+                "A|[|[|B]]",
             ),
             (
                 vec![sidebar(vec![sidebar(vec![a(), PAGE])]), b()],
@@ -1837,7 +1890,7 @@ mod tests {
             ),
             (
                 vec![sidebar(vec![a(), sidebar(vec![PAGE, b()])])],
-                "[A|[B]]",
+                "[A|[|B]]",
             ),
         ];
 
@@ -1847,7 +1900,83 @@ mod tests {
     }
 
     #[test]
-    fn a_page_break_between_two_items_ends_the_first() {
+    fn a_group_holding_only_a_page_break_has_a_page_to_itself() {
+        for (group, expected) in [
+            (sidebar(vec![PAGE]), "A|[]|B"),
+            (sidebar(vec![PAGE, PAGE]), "A|[]|B"),
+            (titled(sidebar(vec![PAGE])), "A|t[]|B"),
+            (Block::Quotation(quote(vec![PAGE])), "A|[]|B"),
+            (note(vec![PAGE]), "A|[]|B"),
+            (sidebar(vec![sidebar(vec![PAGE])]), "A|[|[]]|B"),
+            (
+                sidebar(vec![paragraph("C"), sidebar(vec![PAGE])]),
+                "A[C|[]]|B",
+            ),
+        ] {
+            let blocks = vec![paragraph("A"), group.clone(), paragraph("B")];
+            assert_eq!(shape_of(Document::new(), blocks), expected, "{group:?}");
+
+            // Nothing follows it, so nothing is moved by it.
+            let last = expected.trim_end_matches("|B");
+            let blocks = vec![paragraph("A"), group];
+            assert_eq!(shape_of(Document::new(), blocks), last);
+        }
+    }
+
+    #[test]
+    fn an_open_block_draws_nothing_a_page_break_could_leave_behind() {
+        for (group, expected) in [
+            (open(vec![PAGE]), "A|B"),
+            (open(vec![PAGE, paragraph("C")]), "A|[C]B"),
+            (sidebar(vec![open(vec![PAGE])]), "A|[]|B"),
+            (titled(open(vec![PAGE])), "A|t[]|B"),
+            (titled(open(vec![PAGE, paragraph("C")])), "A|t[|C]B"),
+        ] {
+            let blocks = vec![paragraph("A"), group.clone(), paragraph("B")];
+            assert_eq!(shape_of(Document::new(), blocks), expected, "{group:?}");
+        }
+    }
+
+    #[test]
+    fn a_title_keeps_an_admonition_where_it_is() {
+        for (body, expected) in [
+            (vec![PAGE], "At[]|B"),
+            (vec![PAGE, paragraph("C")], "At[|C]B"),
+        ] {
+            let blocks = vec![paragraph("A"), titled(note(body)), paragraph("B")];
+            assert_eq!(shape_of(Document::new(), blocks), expected);
+        }
+    }
+
+    #[test]
+    fn who_a_quotation_is_from_goes_after_the_break_that_ends_it() {
+        for quote in [
+            quote(vec![paragraph("A"), PAGE]).with_attribution(text("Ann")),
+            quote(vec![paragraph("A"), PAGE]).with_citation(text("Work")),
+        ] {
+            let blocks = vec![Block::Quotation(quote), paragraph("B")];
+            assert_eq!(shape_of(Document::new(), blocks), "[A|]B");
+        }
+    }
+
+    #[test]
+    fn a_count_that_starts_at_the_body_starts_at_the_group_that_opens_it() {
+        let start = |blocks: Vec<Block>| {
+            let document = blocks
+                .into_iter()
+                .fold(book().with_title(text("T")), Document::with_block);
+            let plan = plan_document(&document, &themes()).unwrap();
+            let marks = |item: &PlanItem| matches!(item, PlanItem::Mark(PageMark::Count));
+            let at = plan.items().iter().position(marks).unwrap();
+            shape(&plan.items()[at + 1..])
+        };
+
+        assert_eq!(start(vec![sidebar(vec![PAGE]), paragraph("B")]), "[]|B");
+        assert_eq!(start(vec![open(vec![PAGE]), paragraph("B")]), "B");
+    }
+
+    #[test]
+    fn a_page_break_in_a_list_is_made_in_the_item_it_is_in() {
         use adocpdf_core::document::ListItem;
 
         let list = |items: Vec<Vec<Block>>| {
@@ -1860,9 +1989,14 @@ mod tests {
         let b = || paragraph("B");
         let cases = [
             (vec![list(vec![vec![a(), PAGE], vec![b()]])], "[[A|][B]]"),
-            (vec![list(vec![vec![a()], vec![PAGE, b()]])], "[[A|][B]]"),
+            (vec![list(vec![vec![a()], vec![PAGE, b()]])], "[[A][|B]]"),
+            (vec![list(vec![vec![PAGE], vec![b()]])], "[[|][B]]"),
             (vec![list(vec![vec![a(), PAGE, b()]])], "[[A|B]]"),
-            (vec![a(), list(vec![vec![PAGE, b()]])], "A|[[B]]"),
+            (vec![a(), list(vec![vec![PAGE, b()]])], "A[[|B]]"),
+            (
+                vec![a(), list(vec![vec![sidebar(vec![PAGE])], vec![b()]])],
+                "A[[|[]|][B]]",
+            ),
             (vec![list(vec![vec![a(), PAGE]]), b()], "[[A]]|B"),
             (
                 vec![sidebar(vec![list(vec![vec![a(), PAGE]])]), b()],
@@ -1885,7 +2019,7 @@ mod tests {
         );
         assert_eq!(
             shape_of(book(), vec![a(), sidebar(vec![contents(1)]), b()]),
-            "A|[#]|B"
+            "A|[|#]|B"
         );
         assert_eq!(
             shape_of(Document::new(), vec![sidebar(vec![a(), contents(1), b()])]),

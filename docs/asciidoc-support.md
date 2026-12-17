@@ -157,10 +157,17 @@ verse block, put a line ending on the page.
 
 **A page break inside a block** (`<<<` in an example, a sidebar, a quote, an
 open block, an admonition or a list item) divides the block, which goes on on
-the next page. A break that opens a block moves the whole block, and one that
-closes it moves what follows. Two details differ from Asciidoctor PDF: the
-border or background of the first piece ends with its text, not at the foot of
-the page, and an admonition's label stays with its text.
+the next page. A border or a background is drawn down to the foot of the first.
+A break that closes a block moves what follows it.
+
+A break that **opens** a block is made twice, as in Asciidoctor PDF: the block
+begins on a new page, where only its title and an empty box are, and its
+content is on the page after. A block holding nothing but a break has a nearly
+empty page to itself in the same way. Put the break before the block to avoid
+both. Three things stay where they are, with the content on the next page: a
+list item's marker, an admonition with a title, and everything around an open
+block without a title, which draws nothing. The attribution of a quote that
+ends with a break goes after the break.
 
 ## Lists
 

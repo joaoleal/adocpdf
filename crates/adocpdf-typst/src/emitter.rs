@@ -394,7 +394,7 @@ impl Emitter {
             // The engine refuses a page break inside a container, and allows a
             // column break there. A page has one column, so the next is on the
             // next page.
-            BreakKind::Page if self.depth > 0 => writeln!(self.out, "#colbreak(weak: true)"),
+            BreakKind::Page if self.depth > 0 => writeln!(self.out, "#v(1fr)#colbreak(weak: true)"),
             BreakKind::Page => writeln!(self.out, "#pagebreak(weak: true)"),
             BreakKind::Thematic => writeln!(
                 self.out,
@@ -403,6 +403,15 @@ impl Emitter {
                 points(self.body_size_points),
             ),
         };
+    }
+
+    /// Emits a page break that nothing comes before in its container.
+    ///
+    /// The engine drops a weak one there. It also moves a container whose first
+    /// piece is empty to the next page, so that piece is given something that
+    /// cannot be seen.
+    fn opening_break(&mut self) {
+        let _ = writeln!(self.out, "#box()#v(1fr)#colbreak()");
     }
 
     /// Emits a group and everything inside it.
@@ -607,9 +616,7 @@ impl Emitter {
                 term.map_or_else(|| string_literal(""), |text| self.inline(text))
             );
             let _ = writeln!(self.out, "#parbreak()");
-            for child in children {
-                self.item(child);
-            }
+            self.children(children);
             let _ = writeln!(self.out, "]),");
         }
 
@@ -716,6 +723,9 @@ impl Emitter {
         }
 
         let _ = writeln!(self.out, "[");
+        if matches!(children, [PlanItem::Break(BreakKind::Page), ..]) {
+            self.opening_break();
+        }
         for (index, child) in children.iter().enumerate() {
             // The item's own first paragraph belongs beside the marker; a later
             // one is a continuation and is a paragraph in its own right.
@@ -729,6 +739,7 @@ impl Emitter {
                     // ` + b`.
                     let _ = writeln!(self.out, "#({})", self.inline(text));
                 }
+                (0, PlanItem::Break(BreakKind::Page)) => {}
                 _ => self.item(child),
             }
         }
@@ -764,6 +775,11 @@ impl Emitter {
 
     /// Emits a group's contents.
     fn children(&mut self, children: &[PlanItem]) {
+        let mut children = children;
+        if let [PlanItem::Break(BreakKind::Page), rest @ ..] = children {
+            self.opening_break();
+            children = rest;
+        }
         for child in children {
             self.item(child);
         }

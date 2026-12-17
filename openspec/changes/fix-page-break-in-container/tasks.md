@@ -22,8 +22,25 @@
 
 - [x] 2.1 Compare a document with a break in each kind of block with
       Asciidoctor PDF, page by page.
-      **Done:** every paragraph is on the same page, but for an admonition
-      whose first line is the break: Asciidoctor PDF leaves its label alone on
-      a page, and here the label goes with the text.
+      **Done:** every paragraph is on the same page. What differed around an
+      empty piece of a block is settled in group 3.
 - [x] 2.2 Run `scripts/ci/gate.sh`.
       **Done:** green, together with the rest of the branch.
+
+## 3. Empty pieces, as Asciidoctor PDF leaves them
+
+- [x] 3.1 Make a break that opens a block before it and in it, and give a block
+      holding only a break a page to itself (design D2). Verified by planner
+      tests of every kind of group, with and without a title, and by layout
+      tests of the pages, the boxes on them and the page numbers, after a title
+      page, between two paragraphs and at the end.
+      **Done:** the 30 combinations tried have the pages Asciidoctor PDF gives
+      them. The tests that held the old rule, under which no empty piece was
+      ever left, changed because the user changed the requirement.
+- [x] 3.2 Draw a divided block down to the foot of the page (design D3).
+      Verified by a layout test of how far the box reaches.
+      **Done:** in nested blocks too.
+- [x] 3.3 Keep a list item's marker and a titled admonition where they are, and
+      put a quote's attribution after the break that ends it. Verified by
+      layout tests of each kind of list, the admonition and the quote.
+      **Done.**
