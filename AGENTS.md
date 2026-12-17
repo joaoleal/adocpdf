@@ -292,7 +292,8 @@ regenerates it, and it is not edited by hand.
 | Editor defaults, mirroring the formatters | `.editorconfig` |
 | Commit-message rules, and every departure from the tool's defaults | `committed.toml` |
 | Changelog grouping and templates | `cliff.toml` |
-| Mutation-testing exclusions, each with a reason | `.cargo/mutants.toml` |
+| Mutation-testing scope (the enforced files) and proptest seed | `.github/workflows/mutants.yml` |
+| Mutation-testing exclusions | none; the first would go in `.cargo/mutants.toml`, with a proof that the mutant is equivalent |
 | Fuzz targets, and the crate deliberately outside the workspace | `fuzz/` |
 | What CI runs, and the SHA every action is pinned to | `.github/workflows/ci.yml` |
 | Dependency update schedule | `.github/dependabot.yml` |
