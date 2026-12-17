@@ -62,8 +62,9 @@ specification {
   }
 
   // A third-party crate or a host facility. `architecture.toml` names, per
-  // crate, which of these may be reached — so each engine is confined to one
-  // crate rather than to a layer.
+  // crate, which third-party crates may be reached — so each engine is confined
+  // to one crate rather than to a layer. A host facility is not a dependency a
+  // manifest declares, so the guard cannot see one.
   element external {
     style {
       shape rectangle
@@ -95,8 +96,10 @@ specification {
   }
 
   // A dependency a manifest under `crates/` declares in `[dependencies]`.
+  // `solid` is stated because LikeC4 draws a relationship dashed by default.
   relationship depends {
     color muted
+    line solid
   }
 
   // A dependency declared only in `[dev-dependencies]`. Drawn apart because
