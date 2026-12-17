@@ -43,6 +43,17 @@ it until cross-references are honoured in tier 3. An option (`[%o]#x#`,
 these reaches the page as text. The same holds for a passthrough with an
 attribute list in front of it, such as `[#here]++x++`.
 
+A block's attribute list is treated the same way, sections and the document
+title included: each explicit ID is reported in an entry of its own, however
+it is spelled (`[#here]`, `[[here]]`, `[id=here]`), and so is every role and
+option this renderer does not act on. An ID the parser generated for a section
+is not, because no author wrote it. `%hardbreaks` is acted on where the parser
+applies it, on a paragraph and on an admonition, quote or verse written as one
+paragraph under its attribute list, and reported anywhere else. One spelling is missed:
+an anchor embedded at the end of a section title (`== Title [[here]]`) reaches
+this renderer looking exactly like a generated ID, so it is neither honoured
+nor reported.
+
 Skipping is never silent: an unsupported construct is reported by name and
 source location. An unsupported construct used *inline* keeps its text, so a
 sentence never loses a phrase. An unsupported *block* is reported and left out
@@ -137,7 +148,7 @@ verse block, put a line ending on the page.
 | Markdown heading | `#` … `######` | yes | honoured | 1 | `== A heading\n\nBody.` |
 | Markdown blockquote | `> quote` | yes | honoured | 1 | `> A quoted line.` |
 | Collapsible block | `[%collapsible]` | yes | scheduled | 4 | — |
-| Roles, IDs, options | `[#id.role]` | yes | scheduled | 2 | — |
+| Roles, IDs, options | `[#id.role]` | yes | scheduled | 3 | — |
 | Paragraph alignment | `[.text-left]` | yes | honoured | 1 | `[.text-center]\nCentred words` |
 | Lead paragraph | `[.lead]` | yes | honoured | 1 | `[.lead]\nThe opening.\n\nBody text.` |
 | Source highlighting | `:source-highlighter:` | yes | scheduled | 5 | — |
@@ -167,7 +178,7 @@ verse block, put a line ending on the page.
 | Attribute entry | `:name: value` | yes | honoured | 1 | `:name: value\n\nText.` |
 | Preamble | (implicit) | yes | honoured | 1 | `= Title\n\nPreamble text.\n\n== Section\n\nBody.` |
 | Discrete heading | `[discrete]` | yes | honoured | 1 | `[discrete]\n== An aside\n\nBody.` |
-| Auto and custom IDs | `[#id]` | yes | scheduled | 2 | — |
+| Auto and custom IDs | `[#id]` | yes | scheduled | 3 | — |
 | Section numbering | `:sectnums:` | yes | scheduled | 2 | — |
 | Parts and chapters | `:doctype: book` | yes | scheduled | 2 | — |
 | Special sections | `[appendix]` `[glossary]` | yes | scheduled | 2 | — |

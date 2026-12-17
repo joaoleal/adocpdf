@@ -1,0 +1,190 @@
+//! What a block's attribute list asked for and the page does not show.
+//!
+//! An ID, a role or an option that nothing here acts on is dropped from the
+//! page, so it has to be named in the report: the omission is never silent.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use adocpdf_asciidoc::parser::AsciidocParser;
+use adocpdf_core::document::{Block, Document, InlineNode};
+use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
+
+fn parse(source: &str) -> ParseOutcome {
+    AsciidocParser::new()
+        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .expect("the source parses")
+}
+
+fn skipped(source: &str) -> Vec<String> {
+    parse(source)
+        .skipped
+        .into_iter()
+        .map(|skipped| skipped.construct)
+        .collect()
+}
+
+fn document(source: &str) -> Document {
+    parse(source).document
+}
+
+#[test]
+fn an_explicit_section_id_is_reported_and_changes_nothing() {
+    let outcome = parse("= T\n\n[#here]\n== One\n\nBody.\n");
+
+    assert_eq!(outcome.skipped.len(), 1, "got: {:?}", outcome.skipped);
+    assert_eq!(outcome.skipped[0].construct, r#"id "here""#);
+    assert_eq!(outcome.skipped[0].location.line, 3);
+    assert_eq!(outcome.document, document("= T\n\n== One\n\nBody.\n"));
+}
+
+#[test]
+fn every_spelling_of_a_block_id_is_reported() {
+    for source in [
+        "[#x]\nText.\n",
+        "[[x]]\nText.\n",
+        "[id=x]\nText.\n",
+        "[[x]]\n== Section\n",
+        "[discrete#x]\n== Aside\n",
+        "[#x]\n----\ncode\n----\n",
+        "[#x]\n'''\n",
+        "[#x]\n|===\n|a table\n|===\n",
+    ] {
+        let reported = skipped(source);
+        assert!(
+            reported.contains(&r#"id "x""#.to_owned()),
+            "{source:?} reported {reported:?}"
+        );
+    }
+}
+
+#[test]
+fn each_explicit_id_has_an_entry_of_its_own() {
+    assert_eq!(
+        skipped("[#one]\nFirst.\n\n[#two]\nSecond.\n"),
+        [r#"id "one""#, r#"id "two""#]
+    );
+    assert_eq!(
+        skipped("[[one]]\n[#two,id=three]\nText.\n"),
+        [r#"id "one""#, r#"id "two""#, r#"id "three""#],
+        "three ids on one block are still three ids"
+    );
+}
+
+#[test]
+fn a_generated_section_id_is_not_reported() {
+    assert!(skipped("= T\n\n== One\n\nBody.\n\n=== Two\n\nMore.\n").is_empty());
+}
+
+#[test]
+fn the_document_s_own_id_and_role_are_reported() {
+    assert_eq!(
+        skipped("[#top.wide]\n= T\n\nBody.\n"),
+        [r#"id "top""#, r#"role "wide""#]
+    );
+}
+
+#[test]
+fn a_role_on_a_container_is_reported_and_its_content_kept() {
+    let outcome = parse("[.fancy]\n====\nInside.\n====\n");
+
+    assert_eq!(outcome.skipped.len(), 1, "got: {:?}", outcome.skipped);
+    assert_eq!(outcome.skipped[0].construct, r#"role "fancy""#);
+    assert_eq!(outcome.skipped[0].location.line, 1);
+    assert_eq!(outcome.document, document("====\nInside.\n====\n"));
+}
+
+#[test]
+fn a_role_is_reported_on_every_kind_of_block_that_does_not_honour_it() {
+    for source in [
+        "[.lead]\n== Section\n",
+        "[.lead]\n----\ncode\n----\n",
+        "[.lead]\n  indented\n",
+        "[.lead]\n* item\n",
+        "[NOTE.lead]\nText.\n",
+        "[quote.lead]\nText.\n",
+    ] {
+        assert_eq!(
+            skipped(source),
+            [r#"role "lead""#],
+            "only a paragraph can be a lead paragraph: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn the_paragraph_roles_that_are_honoured_are_not_reported() {
+    assert!(skipped("[.lead.text-center]\nText.\n").is_empty());
+}
+
+#[test]
+fn an_option_nothing_acts_on_is_reported_and_its_block_kept() {
+    let outcome = parse("[%unbreakable]\nText.\n");
+
+    assert_eq!(outcome.skipped.len(), 1, "got: {:?}", outcome.skipped);
+    assert_eq!(outcome.skipped[0].construct, r#"option "unbreakable""#);
+    assert_eq!(outcome.document, document("Text.\n"));
+}
+
+#[test]
+fn an_option_is_reported_on_sections_and_containers_alike() {
+    assert_eq!(skipped("[%notitle]\n== S\n"), [r#"option "notitle""#]);
+    assert_eq!(
+        skipped("[opts=\"a,b\"]\n====\nx\n====\n"),
+        [r#"option "a""#, r#"option "b""#]
+    );
+}
+
+#[test]
+fn hard_breaks_are_applied_by_the_parser_and_so_not_reported() {
+    for source in [
+        "[%hardbreaks]\none\ntwo\n",
+        "[NOTE%hardbreaks]\none\ntwo\n",
+        "[quote%hardbreaks]\none\ntwo\n",
+    ] {
+        let outcome = parse(source);
+        assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
+
+        let paragraph = match &outcome.document.body()[0] {
+            Block::Paragraph(paragraph) => paragraph,
+            Block::Admonition(admonition) => only_paragraph(admonition.body()),
+            Block::Quotation(quotation) => only_paragraph(quotation.body()),
+            other => panic!("expected a paragraph, got {other:?}"),
+        };
+        assert!(
+            paragraph.text().nodes().contains(&InlineNode::LineBreak),
+            "the exemption is only honest if the break is there: {source:?}"
+        );
+    }
+}
+
+fn only_paragraph(blocks: &[Block]) -> &adocpdf_core::document::Paragraph {
+    let [Block::Paragraph(paragraph)] = blocks else {
+        panic!("expected one paragraph, got {blocks:?}");
+    };
+    paragraph
+}
+
+#[test]
+fn hard_breaks_are_reported_where_the_parser_does_not_apply_them() {
+    for source in [
+        "[%hardbreaks]\n====\none\ntwo\n====\n",
+        "[NOTE%hardbreaks]\n====\none\ntwo\n====\n",
+        "[%hardbreaks]\nTIP: one\ntwo\n",
+        "[%hardbreaks]\n* one\ntwo\n",
+        "[%hardbreaks]\n----\none\ntwo\n----\n",
+    ] {
+        assert_eq!(skipped(source), [r#"option "hardbreaks""#], "{source:?}");
+    }
+}
+
+#[test]
+fn a_comment_s_attributes_go_unreported_with_the_comment() {
+    assert!(
+        skipped("[comment#x.y%z]\n--\nhidden\n--\n\nText.\n").is_empty(),
+        "leaving a comment out is doing what the author asked"
+    );
+}

@@ -3,7 +3,7 @@
 Comes first so the inventory is true before anything new is honoured, and so
 later groups start from a skipped report that already names what they fix.
 
-- [ ] 1.1 Report an explicit ID (`attrlist().id()` or `anchor()`, never
+- [x] 1.1 Report an explicit ID (`attrlist().id()` or `anchor()`, never
       `IsBlock::id()`), every role other than the honoured paragraph roles, and
       every option on any block or section, in `adocpdf-asciidoc`'s mapper
       (design D9). Verified by mapper tests that an explicit section ID, a role
@@ -13,19 +13,26 @@ later groups start from a skipped report that already names what they fix.
       generated section IDs reports nothing about IDs. Any
       option exempted as already applied by the parser is exempted only with a
       test proving the parser applied it.
-- [ ] 1.2 Confirm that the separate change `report-span-ids-and-options`,
+      **Done:** `tests/unhonoured_attributes.rs`. `%hardbreaks` is the one
+      exempt option, on single-paragraph blocks only; a list, a container and
+      a `TIP:` paragraph keep their line endings, so it is reported there. The
+      document title's own ID and roles are reported too.
+- [x] 1.2 Confirm that the separate change `report-span-ids-and-options`,
       which reports an inline span's ID and options, has merged, and rebase
       onto it; do not re-implement it here (design D9). Verified by an
       existing `inline.rs` test showing `[#x]#text#` renders `text` and
       reports `id "x"`. If that change has not merged when this task is
       reached, stop and ask rather than duplicating it.
-- [ ] 1.3 Move the "Roles, IDs, options" and "Auto and custom IDs" rows in
+      **Done:** merged as #46 and in the base; `inline.rs` already tests it.
+- [x] 1.3 Move the "Roles, IDs, options" and "Auto and custom IDs" rows in
       `docs/asciidoc-support.md` to tier 3, and record in its prose that IDs,
       unhonoured roles and options are reported, and the embedded-anchor gap
       (design D9). Accept any changed characterisation expected files by hand,
       in the same commit, saying why. Verified by green
       `crates/adocpdf-cli/tests/support_inventory.rs` and
       `characterisation.rs`.
+      **Done:** one expected file changed (`xrefs`, a paragraph's `[[target]]`
+      is now reported).
 
 ## 2. The document header
 

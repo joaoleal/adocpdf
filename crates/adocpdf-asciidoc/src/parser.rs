@@ -109,6 +109,13 @@ impl DocumentParser for AsciidocParser {
             skipped: Vec::new(),
         };
 
+        if let Some(id) = parsed.header().id() {
+            mapper.skip_at(format!("id {id:?}"), SourceLocation::START);
+        }
+        for role in parsed.header().roles() {
+            mapper.skip_at(format!("role {role:?}"), SourceLocation::START);
+        }
+
         let mut document = Document::new();
         if let Some(title) = parsed.header().title_inlines() {
             // The document title is inline content like any other. It used to
@@ -207,6 +214,8 @@ impl Mapper {
     /// dropping the second keeps them out of the skipped list, where they would
     /// wrongly suggest something was lost.
     fn blocks(&mut self, block: &SourceBlock<'_>) -> Vec<Block> {
+        self.report_unhonoured(block);
+
         match block {
             SourceBlock::Simple(simple) => self.simple(simple, block),
 
@@ -310,7 +319,7 @@ impl Mapper {
             return Vec::new();
         }
 
-        let presentation = self.paragraph_presentation(block);
+        let presentation = Self::paragraph_presentation(block);
         self.titled(
             block,
             Block::Paragraph(Paragraph::new(text).with_presentation(presentation)),
@@ -319,10 +328,9 @@ impl Mapper {
 
     /// Reads a paragraph's attribute list for how it asked to be set.
     ///
-    /// A role this renderer has no meaning for is reported and its paragraph
-    /// still rendered, which is the same promise the inline path makes: the
-    /// omission is never silent and no content is lost to it.
-    fn paragraph_presentation(&mut self, block: &SourceBlock<'_>) -> ParagraphPresentation {
+    /// A role this renderer has no meaning for is passed over here;
+    /// [`Self::report_unhonoured`] has already named it.
+    fn paragraph_presentation(block: &SourceBlock<'_>) -> ParagraphPresentation {
         let mut presentation = ParagraphPresentation::body();
 
         for role in block.roles() {
@@ -330,12 +338,40 @@ impl Mapper {
                 presentation = presentation.as_lead();
             } else if let Some(alignment) = Alignment::from_role(role) {
                 presentation = presentation.with_alignment(alignment);
-            } else {
-                self.skip(format!("role {role:?}"), block.span());
             }
         }
 
         presentation
+    }
+
+    /// Reports what a block's attribute list asked for and nothing acts on:
+    /// each explicit ID, each role with no meaning here, each option.
+    ///
+    /// The block renders the same either way. Naming what was dropped is the
+    /// promise the inline path makes about a span's attributes, kept for
+    /// blocks: the omission is never silent.
+    fn report_unhonoured(&mut self, block: &SourceBlock<'_>) {
+        // The author asked for a comment to be left out, its attributes with
+        // it.
+        if matches!(block, SourceBlock::RawDelimited(raw)
+            if raw.resolved_context().as_ref() == COMMENT_CONTEXT)
+        {
+            return;
+        }
+
+        for id in explicit_ids(block) {
+            self.skip(format!("id {id:?}"), block.span());
+        }
+        for role in block.roles() {
+            if !is_honoured_role(block, role) {
+                self.skip(format!("role {role:?}"), block.span());
+            }
+        }
+        for option in block.options() {
+            if !is_applied_option(block, option) {
+                self.skip(format!("option {option:?}"), block.span());
+            }
+        }
     }
 
     /// Maps a section and everything nested inside it.
@@ -477,7 +513,7 @@ impl Mapper {
     /// renderer doing exactly what was asked.
     fn verbatim(raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Vec<Block> {
         let context = raw.resolved_context().to_string();
-        if context == "comment" {
+        if context == COMMENT_CONTEXT {
             return Vec::new();
         }
 
@@ -595,10 +631,6 @@ impl Mapper {
             }
         }
 
-        for role in block.roles() {
-            self.skip(format!("role {role:?}"), block.span());
-        }
-
         presentation
     }
 
@@ -661,15 +693,91 @@ impl Mapper {
     }
 
     fn skip(&mut self, construct: String, span: Span<'_>) {
+        self.skip_at(construct, location_of(span));
+    }
+
+    fn skip_at(&mut self, construct: String, location: SourceLocation) {
         self.skipped.push(SkippedConstruct {
             construct,
-            location: location_of(span),
+            location,
         });
     }
 }
 
 /// The context the parser gives a heading that opens no section.
 const FLOATING_TITLE_CONTEXT: &str = "floating_title";
+
+/// The context the parser gives a comment block.
+const COMMENT_CONTEXT: &str = "comment";
+
+/// The option that turns every line ending in a paragraph into a break.
+const HARD_BREAKS_OPTION: &str = "hardbreaks";
+
+/// The IDs the author gave a block, each once, in the order they were written.
+///
+/// Read from the anchor and the attribute list, never from `IsBlock::id`: for
+/// a section that falls back to the ID the parser generated, which no author
+/// wrote and nobody should be told about.
+fn explicit_ids<'src>(block: &'src SourceBlock<'src>) -> Vec<&'src str> {
+    let mut ids = Vec::new();
+    let mut add = |id: &'src str| {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    };
+
+    if let Some(anchor) = block.anchor() {
+        add(anchor.data());
+    }
+    if let Some(attrlist) = block.attrlist() {
+        if let Some(anchor) = attrlist.anchor() {
+            add(anchor);
+        }
+        if let Some(first) = attrlist.nth_attribute(1) {
+            for item in first.shorthand_items() {
+                if let Some(id) = item.strip_prefix('#') {
+                    add(id);
+                }
+            }
+        }
+        if let Some(named) = attrlist.named_attribute("id") {
+            add(named.value());
+        }
+    }
+
+    ids
+}
+
+/// Whether `role` means something on this block.
+///
+/// Only a paragraph has roles the language gives a typographic meaning;
+/// anywhere else a role is a stylesheet class with no stylesheet to define it.
+fn is_honoured_role(block: &SourceBlock<'_>, role: &str) -> bool {
+    matches!(block, SourceBlock::Simple(simple) if simple.style() == SimpleBlockStyle::Paragraph)
+        && (role == LEAD_ROLE || Alignment::from_role(role).is_some())
+}
+
+/// Whether the parser has already done what `option` asks of this block.
+///
+/// Only `hardbreaks`, and only on a block whose own text the attribute list
+/// governs: a paragraph, or one an attribute list turned into an admonition,
+/// a quote or a verse. On a container, a list or a `NOTE:` paragraph the
+/// parser leaves the line endings alone, so there it is reported.
+fn is_applied_option(block: &SourceBlock<'_>, option: &str) -> bool {
+    let styled = || {
+        block
+            .attrlist()
+            .is_some_and(|attrlist| attrlist.block_style().is_some())
+    };
+
+    option == HARD_BREAKS_OPTION
+        && match block {
+            SourceBlock::Simple(simple) => simple.style() == SimpleBlockStyle::Paragraph,
+            SourceBlock::Admonition(admonition) => admonition.content().is_some() && styled(),
+            SourceBlock::Quote(quote) => quote.content().is_some() && styled(),
+            _ => false,
+        }
+}
 
 /// Names a block the way an author would recognise it.
 fn describe(block: &SourceBlock<'_>) -> String {
