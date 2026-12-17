@@ -185,23 +185,29 @@ what it misses:
   committed.
 - **Fuzzing** (`cargo-fuzz`, weekly, **needs nightly**) — throws arbitrary
   bytes at the parse → plan → emit path looking for a panic or a hang. Every
-  defect it has found so far has been in `asciidoc-parser` 0.29.19 rather than
-  here: three non-terminating inputs — a vertical tab or form feed, and a
-  carriage return followed by whitespace that is not a line feed, both of which
-  hang even on a document with real content — and two panics, one of them an
-  inline `image:` or `icon:` macro written with no target, which an author
-  reaches by forgetting a filename. The hangs are refused before parsing; the
-  panics cannot be predicted from the source text, so they are contained at the
-  parse call and reported as errors. Every reproducer is a permanent test, and
-  documents with Windows line endings are unaffected.
+  defect it has found so far has been in `asciidoc-parser` rather than here.
+  Under 0.29 it found three non-terminating inputs — a vertical tab or form
+  feed, and a carriage return followed by whitespace that is not a line feed —
+  and two panics, one of them an inline `image:` or `icon:` macro written with
+  no target. All five are fixed in 0.31.3, which this workspace pins, and their
+  reproducers stay as permanent tests that the documents render. Panic
+  containment at the parse call stays too, for whatever upstream fails on next.
 
-  The job does not fail on those two, and the reason is worth knowing:
-  `libfuzzer-sys` aborts before unwinding, so the guard that contains them never
-  runs under the fuzzer. `fuzz/known-crashes.toml` records each one with its
-  reason, `scripts/ci/known-crashes.sh` fails only on a reproducer that is not
-  recorded — matching by exact bytes and printing what it tolerated — and a test
-  on the pinned toolchain asserts every entry is still refused, so an entry
-  cannot outlive the defect it names.
+  The job tolerates what that containment already covers, and the reason is
+  worth knowing: `libfuzzer-sys` aborts before unwinding, so the guard that
+  contains a panic never runs under the fuzzer. `fuzz/known-crashes.toml`
+  records each tolerated defect with its reason — today one `debug_assert!` in
+  0.31.3, which a release build compiles out — and
+  `scripts/ci/known-crashes.sh` fails on any crash not recorded there, matching
+  by the location the panic reports rather than by input bytes. A test on the
+  pinned toolchain asserts every entry is still refused, so an entry cannot
+  outlive the defect it names.
+
+  `fuzz/` is not part of the workspace — the root manifest excludes it — so it
+  runs from the nightly toolchain on its own:
+  `cargo +nightly fuzz run parse_plan_emit -- -max_total_time=300 -timeout=10`.
+  Pass `-timeout`: libFuzzer's default per-input limit is twenty minutes, so a
+  hang otherwise looks like slow progress.
 - **Mutation testing** (`cargo-mutants`, weekly) — breaks the code on purpose
   and checks a test notices. Enforced on the injection boundary, the inline
   decoder and the sandbox rule; reported without a threshold everywhere else.

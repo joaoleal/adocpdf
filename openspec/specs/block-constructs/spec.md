@@ -166,7 +166,12 @@ list item rather than ending the list.
 ### Requirement: Breaks are honoured
 
 The system SHALL render a thematic break as a visible division in the flow of
-the text, and SHALL start a new page where the source asks for a page break.
+the text, and SHALL start a new page where the source asks for a page break,
+inside another block as well as between blocks.
+
+A page break SHALL NOT make the render fail or lose content. A page SHALL be
+left without text only where a block begins with a page break, which is made
+both before the block and inside it.
 
 #### Scenario: A page break starts a new page
 
@@ -178,6 +183,71 @@ the text, and SHALL start a new page where the source asks for a page break.
 - **WHEN** a document contains a thematic break between two paragraphs
 - **THEN** a visible division appears between them
 - **AND** no page break results
+
+#### Scenario: A page break inside a block divides it
+
+- **WHEN** an example, a sidebar, an open block, a quote, an admonition or a
+  list item contains a page break between two paragraphs
+- **THEN** the render succeeds
+- **AND** the second paragraph is on the page after the first, still set as
+  part of the block
+- **AND** what the block draws reaches the foot of the first page
+
+#### Scenario: A page break that opens a block is made twice
+
+- **WHEN** a titled example or sidebar begins with a page break and then has a
+  paragraph
+- **THEN** its title and an empty box are on the next page
+- **AND** the paragraph is on the page after that, still set as part of the
+  block
+
+#### Scenario: A block holding only a page break has a page to itself
+
+- **WHEN** an example holding nothing but a page break stands between two
+  paragraphs
+- **THEN** the first paragraph, the empty box and the second paragraph are each
+  on a page of their own
+- **AND** the page with the empty box is numbered like any other
+
+#### Scenario: An open block leaves nothing behind
+
+- **WHEN** an open block without a title holds nothing but a page break
+- **THEN** the document has the pages it would have with the page break alone
+
+#### Scenario: A titled admonition stays where it is
+
+- **WHEN** an admonition with a title begins with a page break
+- **THEN** its title and its label are on the page they would be on without it
+- **AND** its text is on the next page
+
+#### Scenario: A titled abstract stays where it is
+
+- **WHEN** an abstract block with a title begins with a page break
+- **THEN** its title is on the page it would be on without it
+- **AND** its text is on the next page
+
+#### Scenario: A list item keeps its marker
+
+- **WHEN** a list item begins with a page break
+- **THEN** its marker is on the page it would be on without it
+- **AND** its text is on the next page
+
+#### Scenario: A page break that closes a block moves what follows
+
+- **WHEN** a block ends with a page break and a paragraph follows it
+- **THEN** the paragraph is on the next page and the block is not divided
+
+#### Scenario: A quote's attribution follows the break that ends the quote
+
+- **WHEN** a quote that says who it is from ends with a page break
+- **THEN** the attribution is on the next page
+
+#### Scenario: A break in nested blocks
+
+- **WHEN** a page break is inside a list item inside an example inside a
+  sidebar
+- **THEN** the render succeeds and no content is lost
+
 ### Requirement: A block title is rendered with its block
 
 Where the source gives a block a title, the system SHALL render that title with
@@ -288,3 +358,210 @@ set.
 
 - **WHEN** a paragraph is declared a lead paragraph
 - **THEN** it is set distinctly from the body text around it
+
+### Requirement: A glossary list is set as a description list
+
+A description list declared as a glossary SHALL be set with each term and its
+definition, as a description list is, and its glossary style SHALL NOT be
+reported as unhonoured.
+
+#### Scenario: A glossary list renders without a report
+
+- **WHEN** a description list is declared a glossary
+- **THEN** each term is set with its definition, as in a description list
+- **AND** the glossary style is not named in the skipped report
+
+#### Scenario: Other list styles are still reported
+
+- **WHEN** a list declares a style this renderer does not honour, such as
+  bibliography
+- **THEN** every item still renders
+- **AND** the style is named in the skipped report
+
+### Requirement: A title or attributes after a blank line begin a list
+
+Where a block title or an attribute list stands after a blank line and before a
+list item, the item SHALL begin a new list, with that title, marker and
+starting number, whatever the item before it ends with. What the attribute list
+asks for that is not honoured SHALL be named in the skipped report.
+
+#### Scenario: A numbered list after a page break
+
+- **WHEN** an item of a numbered list ends with an attached page break, and
+  after a blank line `.Steps` and `[start=4]` stand before the next item
+- **THEN** the next item begins a list titled "Steps" and is numbered 4
+
+#### Scenario: No blank line
+
+- **WHEN** nothing but an attribute list, with no blank line before it, stands
+  between an attached page break and the next item
+- **THEN** the item belongs to the same list and takes the next number
+
+### Requirement: An indented paragraph in a list item is read before items are
+
+An indented paragraph in an item of a bulleted or numbered list SHALL go on to
+the next blank line or `+` line. What stands after an attribute list in those
+lines SHALL be set as blocks of that item, with the title and the attributes
+they declare.
+
+#### Scenario: Items after an attribute list
+
+- **WHEN** an item has an indented paragraph attached, and `[square]` and two
+  more items follow with no blank line
+- **THEN** the two items are a list with square markers inside the first item
+
+#### Scenario: A numbered list with a title
+
+- **WHEN** an item of a numbered list has an indented paragraph attached, and
+  `[start=4]`, `.Steps` and more items follow with no blank line
+- **THEN** they are a list inside the item, titled "Steps" and numbered from 4
+
+#### Scenario: Items with nothing before them
+
+- **WHEN** items follow the indented paragraph with no attribute list and no
+  blank line
+- **THEN** their lines are part of the paragraph
+
+### Requirement: A paragraph declared as code ends at the next item
+
+A paragraph in a list item that is declared as source, listing or literal, and
+is not indented, SHALL end at the next item of any list it is in, and that item
+SHALL belong to its list. Attribute lists and titles before that item SHALL be
+set as part of the code.
+
+#### Scenario: Attributes before the next item
+
+- **WHEN** an item has a `[source]` paragraph attached, and `[square]` and two
+  more items follow with no blank line
+- **THEN** `[square]` is the last line of the code, and the two items go on with
+  the same list
+
+### Requirement: A description list goes on after an indented paragraph
+
+An indented paragraph in an item of a description list SHALL end at the next
+term, and the term SHALL belong to the same list, also where an attribute list,
+an anchor or a title stands before it.
+
+#### Scenario: Attributes before the next term
+
+- **WHEN** an item of a description list has an indented paragraph attached, and
+  `[horizontal]` and another term follow
+- **THEN** both terms are in one description list
+
+#### Scenario: Attributes after code
+
+- **WHEN** the attached paragraph is declared as source instead
+- **THEN** the term after `[horizontal]` begins a list of its own
+
+#### Scenario: A comment in code that looks like a term
+
+- **WHEN** a paragraph declared as source in a description list holds the line
+  `// std:: vector`
+- **THEN** that line and those after it are part of the code
+
+### Requirement: No text of a list is lost
+
+Every word in the source of a list, and of what its items hold, SHALL be set
+once or be in the skipped report. Comments, attribute entries, what declares a
+block and what this renderer adds to the source SHALL NOT be set. A report SHALL
+name the line of the source it is about, also after conditionals. Reading a
+document SHALL always end.
+
+#### Scenario: Blocks inside too many lists
+
+- **WHEN** a block is inside more lists than it can be set in the right place in
+- **THEN** its text is set
+- **AND** the report names the block and its line
+
+#### Scenario: Something declared about no block
+
+- **WHEN** an item ends with an attribute list, a title or an attribute entry
+  and no block follows it in the item
+- **THEN** it has no effect
+- **AND** the report names it and its line
+
+#### Scenario: A verse inside a quotation
+
+- **WHEN** a quotation holds a list item with an attached verse paragraph, and
+  text after it
+- **THEN** all of it is set, inside the quotation
+
+#### Scenario: Lines of nothing but colons or semicolons
+
+- **WHEN** a document has a line such as `:::`, `;;;` or `a::::: x`
+- **THEN** the document is read to its end
+- **AND** the line is text
+
+#### Scenario: A report after conditionals
+
+- **WHEN** something is reported that stands after an `ifdef` whose content is
+  left out
+- **THEN** the report names the line it has in the source
+
+### Requirement: A comment ends where Asciidoctor ends it
+
+A paragraph declared a comment SHALL end at a blank line, at an attribute list
+and at the beginning of a delimited block, and what follows SHALL be set. A
+comment line in a paragraph SHALL NOT be set, except in an indented paragraph
+without a style that follows directly on the text of a description list's term
+or on a block in its item, where it is text.
+
+#### Scenario: A note directly under a comment
+
+- **WHEN** a `[comment]` paragraph is followed on the next line by `[NOTE]` and
+  its text
+- **THEN** the note is set and the comment is not
+
+#### Scenario: A comment line under the text of a term
+
+- **WHEN** a term with text on its line is followed by an indented line and then
+  by a line that begins with `// `
+- **THEN** the comment line is set as text
+
+#### Scenario: A comment line in any other paragraph
+
+- **WHEN** a line that begins with `// ` stands in a paragraph of a bulleted
+  item, or in one that is not indented
+- **THEN** it is not set
+
+### Requirement: What a document counts and defines holds in every list
+
+Counters and footnote numbers SHALL go on, and attributes, those of the document
+itself included, SHALL have their values, wherever in a list a block stands and
+whatever block is attached before it.
+
+#### Scenario: Counters after an attached paragraph
+
+- **WHEN** a counter is used in an item, in an item after an attached literal or
+  code paragraph, and in a paragraph after the list
+- **THEN** the three print 1, 2 and 3
+
+#### Scenario: Footnotes after an attached paragraph
+
+- **WHEN** a footnote stands in an item after an attached code paragraph, and
+  another after the list
+- **THEN** they are numbered 1 and 2
+
+#### Scenario: The author
+
+- **WHEN** `{author}` stands in an item after an attached paragraph
+- **THEN** the author's name is printed
+- **AND** nothing is reported
+
+### Requirement: A block style that nothing acts on is reported
+
+A style on a paragraph or a block that this renderer does not act on SHALL be
+named in the skipped report with its location, and the text of the block SHALL
+be set. A section styled as an abstract SHALL NOT be reported for its style.
+
+#### Scenario: An abstract paragraph
+
+- **WHEN** a paragraph is declared an abstract
+- **THEN** its text is set
+- **AND** the report names `block style "abstract"` and its line
+
+#### Scenario: A style that is not known
+
+- **WHEN** a paragraph is declared with a style of the author's own
+- **THEN** its text is set
+- **AND** the report names the style
