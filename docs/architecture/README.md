@@ -47,6 +47,30 @@ Then three that are not levels:
 
 Each layer has one colour, the same in every view. Ports, adapters and the use case take their layer's colour, and an adapter also has its own shape. Supporting modules are dark grey, things outside the repository light grey, and a stub pale. The question mark in the corner of a view opens its key.
 
+## Rules for the diagrams
+
+Follow these in every view, whenever you change one.
+
+- Draw connectors at right angles.
+- Keep connectors from crossing.
+- Keep the crate graph in one diagram, `layers`. It has more edges than can be drawn without a crossing, so give each source crate its own line colour, keep the crossings as few as you can, and let lines cross only at a right angle and in different colours.
+- Connectors to the same element may merge next to that element. Connectors from the same element may merge next to it.
+- Connectors with both different sources and different targets never overlap.
+- Never run a connector through a card, and never put a label on another connector.
+- Draw layers as stacked bands in their real order, outermost at the top, with dependencies pointing inward.
+- If any other view cannot meet these rules, rearrange it first, then split it. Never drop a true relationship silently.
+- Draw what is not built yet differently from what exists, and say so in words.
+- Bundle every logo. The page loads nothing from the network.
+- Pin LikeC4 to an exact version.
+
+In the sequence view, a message may cross the lifeline of a participant it does not concern. That is how the notation works.
+
+Nothing checks these rules for you. After an edit:
+
+1. Run `architecture-validate`. It fails if a saved layout no longer matches the model, and knows nothing about crossings.
+2. If it reports a layout drift, update that layout as described below.
+3. Build, and look at every view in light and in dark. An edit can move things in a view you did not touch.
+
 ## Saved layouts
 
 Automatic layout cannot always avoid a crossing, so three views have their positions and connectors saved in `.likec4/<view>.likec4.snap`: `layers`, `asciidoc` and `typst`. Titles, descriptions and colours still come from the sources. The other views are laid out automatically.

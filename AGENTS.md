@@ -110,6 +110,9 @@ Typst, but nothing would report it if something did.
   depend on wall-clock time, locale, ambient machine state, or map iteration
   order. The date is injected through the `Clock` port.
 - Conventional Commits (`feat(domain): ...`).
+- Anyone changing `docs/architecture` **MUST** follow *Rules for the diagrams*
+  in `docs/architecture/README.md`. A change to a crate, port, adapter or CI
+  step that makes the model untrue **MUST** update the model with it.
 
 ## Two rules that are easy to break
 
