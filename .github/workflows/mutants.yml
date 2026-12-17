@@ -5,13 +5,18 @@
 # does not answer. It is not a gate job because it re-runs the test suite once
 # per mutant and takes far longer than a merge should wait on.
 #
-# The failure condition is deliberately narrow. Only two files are enforced:
-# the injection boundary and the sandbox rule. Both are security properties,
-# both now have property tests, and a surviving mutant in either means the
-# property does not actually constrain the code it claims to. Everywhere else
-# the report is published as information — a number to look at, not a threshold
-# to satisfy, because chasing a workspace-wide mutation score produces tests
-# written to kill mutants rather than to describe behaviour.
+# The failure condition is deliberately narrow. Only three files are enforced:
+# the injection boundary, the inline mapper and the sandbox rule. Each decides
+# what a document may do, each has property tests, and a surviving mutant in
+# any of them means the tests do not actually constrain the code they claim to.
+# Everywhere else the report is published as information — a number to look at,
+# not a threshold to satisfy, because chasing a workspace-wide mutation score
+# produces tests written to kill mutants rather than to describe behaviour.
+#
+# A timeout fails the enforced job exactly as a survivor does (cargo-mutants
+# exits 3). It cannot tell a mutant that hangs from one that survives slowly, so
+# do not accept that exit status: change the code so that it still terminates
+# when mutated, and a test can fail instead.
 
 name: mutants
 
@@ -25,13 +30,23 @@ on:
 permissions:
   contents: read
 
+# One fixed seed, so the property tests generate the same inputs for the
+# baseline and for every mutant. With a random seed, a run once met an input
+# that fails on unmutated code partway through; proptest saved it, every later
+# mutant replayed it, and 21 survivors were reported as caught. Now a defect
+# among the generated inputs fails the baseline, and stops the run. The value
+# means nothing; if the baseline fails, fix the defect rather than change it.
+# Searching for new inputs is the gate's job and the fuzzer's, not this one's.
+env:
+  PROPTEST_RNG_SEED: "1"
+
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
 jobs:
   enforced:
-    name: no survivors in the two enforced files
+    name: no survivors in the three enforced files
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
