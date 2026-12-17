@@ -132,3 +132,41 @@ default.
 - **THEN** rendering fails with an error naming the file, the line and the
   section
 - **AND** no output file is produced
+
+### Requirement: A page-geometry change forces a page break
+
+When a theme transition changes page geometry or the page's colour, the system
+SHALL begin the newly themed content on a new page. When a theme transition
+changes neither, the system SHALL NOT force a page break, and the newly themed
+content SHALL continue on the current page.
+
+The system SHALL be able to report, for any theme transition, whether it forces
+a page break — so an author can predict the effect before rendering.
+
+#### Scenario: Changing page size breaks the page
+
+- **WHEN** a section declares a theme whose page geometry differs from the
+  theme in effect immediately before it
+- **THEN** that section's content starts on a new page
+
+#### Scenario: Changing only the page's colour breaks the page
+
+- **WHEN** a section declares a theme that differs from the theme in effect only
+  in `page: background-color`
+- **THEN** that section's content starts on a new page of that colour
+- **AND** what follows the section starts on a new page of the colour before
+
+#### Scenario: Changing only the font does not break the page
+
+- **WHEN** a section declares a theme that differs from the previous theme only
+  in typography
+- **THEN** that section's content continues on the same page
+- **AND** the new typography applies from that section onward
+
+#### Scenario: A transition between identical themes changes nothing
+
+- **WHEN** a section declares a theme whose settings all equal those of the
+  theme already in effect
+- **THEN** no page break occurs
+- **AND** the rendered output is identical to the same document without the
+  redundant declaration

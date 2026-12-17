@@ -12,8 +12,8 @@ mod layout;
 
 use adocpdf_core::look::HeadingRank;
 use adocpdf_core::style::{Color, InlineLook, LetterCase, TextChange};
-use adocpdf_core::theme::ThemeSet;
-use layout::{Page, Run};
+use adocpdf_core::theme::ThemeId;
+use layout::{Page, Run, changed};
 
 /// The runs of each line on `page`, the uppermost line first.
 fn runs_by_line(page: &Page) -> Vec<Vec<&Run>> {
@@ -151,15 +151,6 @@ fn characters_the_theme_s_typeface_lacks_come_from_the_last_resort() {
     assert!(text.contains('★') && text.contains('😀'), "got: {text}");
 }
 
-/// The default theme with changes made to its look.
-fn changed(change: impl FnOnce(&mut adocpdf_core::look::Look)) -> ThemeSet {
-    let themes = layout::built_in_themes();
-    let default = themes.default_theme().clone();
-    let mut look = default.look().clone();
-    change(&mut look);
-    ThemeSet::new(default.with_look(look)).with_fonts(themes.fonts().clone())
-}
-
 #[test]
 fn a_role_a_theme_styles_sets_the_text_that_has_it() {
     let red = Color::rgb(0xFF, 0, 0);
@@ -216,4 +207,29 @@ fn the_ranks_of_headings_are_set_one_by_one() {
         .collect();
     assert_eq!(sizes.len(), 6);
     assert!(sizes.windows(2).all(|pair| pair[0] != pair[1]), "{sizes:?}");
+}
+
+#[test]
+fn a_section_whose_theme_only_colours_the_page_has_pages_of_that_colour() {
+    let themes = layout::built_in_themes();
+    let blue = Color::rgb(0xDD, 0xEE, 0xFF);
+    let coloured = themes.default_theme().clone().with_background(Some(blue));
+    let themes = themes.with(ThemeId::new("blue").unwrap(), coloured);
+    let pages = layout::render_with(
+        "== Before\n\nOne.\n\n[theme=blue]\n== Apart\n\nTwo.\n\n== After\n\nThree.\n",
+        &themes,
+    );
+
+    let found: Vec<_> = pages
+        .iter()
+        .map(|page| (page.line_texts().join(" "), page.background.as_deref()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("Before One.".to_owned(), None),
+            ("Apart Two.".to_owned(), Some("DDEEFF")),
+            ("After Three.".to_owned(), None),
+        ]
+    );
 }

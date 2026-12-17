@@ -17,9 +17,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use adocpdf_core::document::{
-    AdmonitionKind, BreakKind, ContainerKind, InlineNode, InlineText, Verbatim,
-};
+use adocpdf_core::block_look::BoxLook;
+use adocpdf_core::document::{BreakKind, ContainerKind, InlineNode, InlineText};
 use adocpdf_core::look::{AbstractLook, FirstLineLook, HeadingLook, HeadingRank, TitlePagePart};
 use adocpdf_core::presentation::{Alignment, ParagraphPresentation};
 use adocpdf_core::style::{Distance, FontStyle, Place, TextChange, TextStyle};
@@ -63,6 +62,12 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
         depth: 0,
         owed: Owed::default(),
         opens: false,
+        nested: 0,
+        boxes: 0,
+        gutter: None,
+        padded: false,
+        title_inside: None,
+        followed: None,
     };
 
     emitter.out.push_str(BLOCKS_STAND_APART_AS_TOLD);
@@ -78,14 +83,17 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
 }
 
 /// The engine's own idea of the space between blocks, turned off: every space
-/// on a page is one this file writes.
-const BLOCKS_STAND_APART_AS_TOLD: &str = "#set block(above: 0pt, below: 0pt)\n";
+/// on a page is one this crate writes. So is its idea of what is bold.
+const BLOCKS_STAND_APART_AS_TOLD: &str =
+    "#set block(above: 0pt, below: 0pt)\n#set strong(delta: 0)\n";
 
 /// How the text around a block is set.
 #[derive(Debug, Clone, PartialEq)]
-struct Surroundings {
-    style: TextStyle,
-    alignment: Alignment,
+pub(crate) struct Surroundings {
+    pub(crate) style: TextStyle,
+    pub(crate) alignment: Alignment,
+    /// Whether the first line of a paragraph can be set in.
+    pub(crate) indented: bool,
 }
 
 impl Surroundings {
@@ -93,6 +101,7 @@ impl Surroundings {
         Self {
             style: theme.typography().text.clone(),
             alignment: theme.typography().alignment,
+            indented: true,
         }
     }
 }
@@ -123,7 +132,7 @@ pub(crate) struct Owed {
 /// resolved styles for every item.
 pub(crate) struct Emitter<'a> {
     pub(crate) out: String,
-    styles: &'a Styles<'a>,
+    pub(crate) styles: &'a Styles<'a>,
     /// The theme in effect.
     pub(crate) theme: Theme,
     /// The text around what is being written, the nearest last.
@@ -136,12 +145,31 @@ pub(crate) struct Emitter<'a> {
     /// Whether what comes next is the first thing in a container, where a space
     /// above it is kept. At the top of a page it is not.
     pub(crate) opens: bool,
+    /// Roughly how many elements the engine has opened around what comes next.
+    pub(crate) nested: usize,
+    /// How many boxes with something to draw at a page's end there are so far.
+    pub(crate) boxes: usize,
+    /// The space below the box whose last paragraph comes next, which is kept
+    /// on the page of that paragraph's last line.
+    pub(crate) gutter: Option<f64>,
+    /// Whether the last paragraph has that space already.
+    pub(crate) padded: bool,
+    /// The title of the block that comes next, where it stands inside it.
+    pub(crate) title_inside: Option<InlineText>,
+    /// Where a list that comes next is directly in an item of another: whether
+    /// something comes after that item.
+    pub(crate) followed: Option<bool>,
 }
 
 impl Emitter<'_> {
     pub(crate) fn items(&mut self, items: &[PlanItem]) {
+        let gutter = self.gutter.take();
         for (index, item) in items.iter().enumerate() {
-            self.item(item, items.get(index + 1));
+            let next = items.get(index + 1);
+            if next.is_none() {
+                self.gutter = gutter;
+            }
+            self.item(item, next);
         }
     }
 
@@ -201,6 +229,10 @@ impl Emitter<'_> {
             }
             PlanItem::Verbatim(verbatim) => self.verbatim(verbatim),
             PlanItem::Break(kind) => self.block_break(*kind),
+            PlanItem::Fill => {
+                self.owed = Owed::default();
+                let _ = writeln!(self.out, "#v(1fr)");
+            }
             PlanItem::BlockTitle(text) => self.block_title(text, next),
             PlanItem::Group { kind, children } => self.group(kind, children),
             PlanItem::ThemeChange { theme, transition } => self.theme_change(theme, *transition),
@@ -219,10 +251,6 @@ impl Emitter<'_> {
             || self.theme.typography().alignment,
             |around| around.alignment,
         )
-    }
-
-    pub(crate) fn size(&self) -> f64 {
-        self.style().size.points()
     }
 
     /// The text as it is, with its formatting and nothing from a theme's block
@@ -266,7 +294,7 @@ impl Emitter<'_> {
     }
 
     /// A block of text as an expression, saying only what is not so around it.
-    fn text_expression(&self, block: &TextBlock<'_>) -> String {
+    pub(crate) fn text_expression(&self, block: &TextBlock<'_>) -> String {
         let around = self.style();
         let mut paragraph = Vec::new();
         if (half_leading(block.style) - half_leading(around)).abs() > f64::EPSILON {
@@ -285,6 +313,7 @@ impl Emitter<'_> {
         let changed = self.changes(&Surroundings {
             style: block.style.clone(),
             alignment: block.alignment,
+            indented: true,
         });
         let content = if changed.is_empty() {
             block.content.to_owned()
@@ -519,16 +548,30 @@ impl Emitter<'_> {
             style = style.changed(&lead.text);
         }
         let alignment = presentation.alignment().unwrap_or_else(|| self.alignment());
+        let indented = self
+            .surroundings
+            .last()
+            .is_none_or(|around| around.indented);
         self.space(0.0);
-        let content = self.inline(text, &style, Formatting::Replaces);
+        let mut content = self.inline(text, &style, Formatting::Replaces);
+        // Below a line the source ends there would be an empty one.
+        if let Some(bottom) = self.gutter.take()
+            && !ends_in_a_break(text)
+        {
+            let room = self
+                .styles
+                .room_below(&style, half_leading(&style) + bottom);
+            content = format!("{content} + {room}");
+            self.padded = true;
+        }
         self.text_block(&TextBlock {
             content: &content,
             style: &style,
             alignment,
             // Only lines that begin at the margin can be set in from it.
             indent: match alignment {
-                Alignment::Left | Alignment::Justify => indent,
-                Alignment::Center | Alignment::Right => Distance::ZERO,
+                Alignment::Left | Alignment::Justify if indented => indent,
+                _ => Distance::ZERO,
             },
         });
     }
@@ -543,7 +586,22 @@ impl Emitter<'_> {
     }
 
     /// Emits the title of the block that follows.
+    ///
+    /// That of a sidebar or of an admonition is inside it, so it waits.
     fn block_title(&mut self, text: &InlineText, next: Option<&PlanItem>) {
+        if let Some(PlanItem::Group {
+            kind: GroupKind::Container(ContainerKind::Sidebar) | GroupKind::Admonition(_),
+            ..
+        }) = next
+        {
+            self.title_inside = Some(text.clone());
+        } else {
+            self.caption(text, next);
+        }
+    }
+
+    /// Emits the title of a block as a line above it.
+    pub(crate) fn caption(&mut self, text: &InlineText, next: Option<&PlanItem>) {
         let look = self.theme.look();
         let of_an_abstract = matches!(
             next,
@@ -578,51 +636,13 @@ impl Emitter<'_> {
         let (change, alignment) = (change.clone(), *alignment);
         let (above, below) = (above.points(), below.points());
         let style = self.style().changed(&change);
-        self.space(above);
-        let content = self.inline(text, &style, Formatting::Replaces);
-        let expression = self.text_expression(&TextBlock {
-            content: &content,
-            style: &style,
-            alignment: alignment.unwrap_or_else(|| self.alignment()),
-            indent: Distance::ZERO,
-        });
-        let _ = writeln!(self.out, "#block(width: 100%, sticky: true, {expression})");
-        self.owed = Owed {
-            leading: half_leading(&style),
-            margin: below,
-        };
+        let alignment = alignment.unwrap_or_else(|| self.alignment());
+        self.owed.margin += above;
+        self.line_kept_with_the_next(text, &style, alignment, Formatting::Replaces);
+        self.owed.margin = below;
     }
 
-    /// Emits content that must reach the page exactly as written.
-    ///
-    /// `raw` is the engine's own verbatim element: it keeps every space and
-    /// line break, and it does not reflow. The text still goes through
-    /// [`string_literal`], so the escaping story is unchanged — what differs is
-    /// that the engine is told not to interpret the result.
-    ///
-    /// The face comes from a show rule: `raw` carries a rule of its own that
-    /// names a family and a size, and that beats an enclosing `text(font: …)`.
-    fn verbatim(&mut self, verbatim: &Verbatim) {
-        let style = self.style().changed(&self.theme.look().code);
-        let half = half_leading(&style);
-        let padding = self.size() * 0.5;
-        self.space(0.0);
-        let _ = writeln!(
-            self.out,
-            "#{{\n  show raw: set text({})\n  set par(leading: {}, justify: false)\n  \
-             block(width: 100%, inset: (x: {}, top: {}, bottom: {}), \
-             raw(block: true, lang: none, {}))\n}}",
-            listed(&self.styles.arguments(&style, false)),
-            points(half),
-            points(padding),
-            points(padding),
-            points(padding + half),
-            string_literal(verbatim.content()),
-        );
-        self.owe_below_block();
-    }
-
-    fn owe_below_block(&mut self) {
+    pub(crate) fn owe_below_block(&mut self) {
         self.owed = Owed {
             leading: 0.0,
             margin: self.theme.look().block_margin.points(),
@@ -631,13 +651,7 @@ impl Emitter<'_> {
 
     fn block_break(&mut self, kind: BreakKind) {
         if kind == BreakKind::Thematic {
-            let space = self.size();
-            self.space(space);
-            let _ = writeln!(self.out, "#align(center, line(length: 30%))");
-            self.owed = Owed {
-                leading: 0.0,
-                margin: space,
-            };
+            self.thematic_break();
             return;
         }
         self.owed = Owed::default();
@@ -663,16 +677,27 @@ impl Emitter<'_> {
 
     /// Emits a group and everything inside it.
     fn group(&mut self, kind: &GroupKind, children: &[PlanItem]) {
+        let followed = self.followed.take();
+        // An open block groups without a presentation of its own.
+        if matches!(kind, GroupKind::Container(ContainerKind::Open)) {
+            return self.items(children);
+        }
         self.depth += 1;
         match kind {
             GroupKind::Admonition(admonition) => self.admonition(*admonition, children),
             GroupKind::Quotation {
+                kind,
                 attribution,
                 citation,
-                ..
-            } => self.quotation(attribution.as_ref(), citation.as_ref(), children),
-            GroupKind::Container(container) => self.container(*container, children),
-            GroupKind::List { kind, presentation } => self.list(*kind, *presentation, children),
+            } => self.quotation(*kind, [attribution.as_ref(), citation.as_ref()], children),
+            GroupKind::Container(ContainerKind::Sidebar) => self.sidebar(children),
+            GroupKind::Container(ContainerKind::Abstract) => self.abstract_block(children),
+            GroupKind::Container(ContainerKind::Example | ContainerKind::Open) => {
+                self.example(children);
+            }
+            GroupKind::List { kind, presentation } => {
+                self.list(*kind, *presentation, children, followed);
+            }
             // Reached only through `list`, which knows which list the item is
             // in and so which element it becomes.
             GroupKind::ListItem { .. } => self.children(children),
@@ -680,92 +705,29 @@ impl Emitter<'_> {
         self.depth -= 1;
     }
 
-    /// Emits what is in a container, between `opening` and the bracket that
-    /// closes it.
-    ///
-    /// The space above the first thing in it is kept, and that below the last
-    /// is dropped, but for the half of a line's leading that belongs to the
-    /// line.
-    fn enclosed(&mut self, opening: &str, children: &[PlanItem]) {
-        self.begin(opening);
-        self.children(children);
-        self.finish();
-    }
-
-    fn begin(&mut self, opening: &str) {
-        self.space(0.0);
-        let _ = writeln!(self.out, "{opening}[");
-        self.opens = true;
-    }
-
-    fn finish(&mut self) {
-        if self.owed.leading != 0.0 {
-            let _ = writeln!(self.out, "#v({})", points(self.owed.leading));
+    /// Emits what `write` does with text set in `around`, saying so first.
+    pub(crate) fn surrounded(&mut self, around: Surroundings, write: impl FnOnce(&mut Self)) {
+        let set = listed(&self.changes(&around));
+        if !set.is_empty() {
+            let _ = writeln!(self.out, "#set text({set})");
         }
-        let _ = writeln!(self.out, "])");
-        self.opens = false;
-        self.owe_below_block();
-    }
-
-    fn admonition(&mut self, admonition: AdmonitionKind, children: &[PlanItem]) {
-        // The label and the rule are what set it apart. There is no icon: an
-        // icon would need a face to draw it from.
-        let size = self.size();
-        self.begin(&format!(
-            "#block(width: 100%, inset: (left: {}, top: {}, bottom: {}), \
-             stroke: (left: 2pt + gray), ",
-            points(size),
-            points(size * 0.4),
-            points(size * 0.4),
-        ));
-        let label = TextStyle {
-            style: FontStyle::Bold,
-            ..self.style().clone()
-        };
-        self.text_block(&TextBlock {
-            content: &string_literal(admonition.label()),
-            style: &label,
-            alignment: self.alignment(),
-            indent: Distance::ZERO,
-        });
-        self.opens = false;
-        self.children(children);
-        self.finish();
-    }
-
-    fn quotation(
-        &mut self,
-        attribution: Option<&InlineText>,
-        citation: Option<&InlineText>,
-        children: &[PlanItem],
-    ) {
-        let inset = points(self.size() * 2.0);
-        self.begin(&format!(
-            "#block(width: 100%, inset: (left: {inset}, right: {inset}), "
-        ));
-        self.children(children);
-        self.attribution(attribution, citation);
-        self.finish();
-    }
-
-    fn container(&mut self, container: ContainerKind, children: &[PlanItem]) {
-        let inset = points(self.size() * 0.8);
-        match container {
-            ContainerKind::Sidebar => self.enclosed(
-                &format!(
-                    "#block(width: 100%, inset: {inset}, fill: luma(240), stroke: 0.5pt + gray, "
-                ),
-                children,
-            ),
-            ContainerKind::Example => self.enclosed(
-                &format!("#block(width: 100%, inset: {inset}, stroke: 0.5pt + gray, "),
-                children,
-            ),
-            // An open block groups without a presentation of its own, so it
-            // emits a container with nothing set on it.
-            ContainerKind::Open => self.enclosed("#block(width: 100%, ", children),
-            ContainerKind::Abstract => self.abstract_block(children),
+        let leading = half_leading(&around.style);
+        let justified = around.alignment == Alignment::Justify;
+        if (leading - half_leading(self.style())).abs() > f64::EPSILON
+            || justified != (self.alignment() == Alignment::Justify)
+        {
+            let _ = writeln!(
+                self.out,
+                "#set par(leading: {}, justify: {justified})",
+                points(leading),
+            );
         }
+        if side(around.alignment) != side(self.alignment()) {
+            let _ = writeln!(self.out, "#set align({})", side(around.alignment));
+        }
+        self.surroundings.push(around);
+        write(self);
+        self.surroundings.pop();
     }
 
     /// Emits an abstract, whose first line can have a style of its own.
@@ -774,44 +736,28 @@ impl Emitter<'_> {
         let around = Surroundings {
             style: self.style().changed(&look.text),
             alignment: look.alignment.unwrap_or_else(|| self.alignment()),
+            indented: true,
         };
-        let [top, right, bottom, left] = [
-            look.padding.top,
-            look.padding.right,
-            look.padding.bottom,
-            look.padding.left,
-        ]
-        .map(|side| points(side.points()));
-        self.begin(&format!(
-            "#block(width: 100%, \
-             inset: (top: {top}, right: {right}, bottom: {bottom}, left: {left}), "
-        ));
-        let set = listed(&self.changes(&around));
-        if !set.is_empty() {
-            let _ = writeln!(self.out, "#set text({set})");
-        }
-        let _ = writeln!(
-            self.out,
-            "#set par(leading: {}, justify: {})",
-            points(half_leading(&around.style)),
-            around.alignment == Alignment::Justify,
-        );
-        let _ = writeln!(self.out, "#set align({})", side(around.alignment));
-        self.surroundings.push(around);
-
-        match children {
+        let frame = BoxLook {
+            padding: look.padding,
+            ..BoxLook::default()
+        };
+        self.space(0.0);
+        self.out.push('#');
+        let begun = self.begin_box(&frame);
+        self.surrounded(around, |this| match children {
             [PlanItem::Paragraph { text, presentation }, rest @ ..]
                 if presentation.is_body() && !look.first_line.is_plain() =>
             {
-                self.first_line(text, &look.first_line);
-                self.owe_below_paragraph(rest.first());
-                self.items(rest);
+                this.first_line(text, &look.first_line);
+                this.owe_below_paragraph(rest.first());
+                this.items(rest);
             }
-            _ => self.children(children),
-        }
-
-        self.surroundings.pop();
-        self.finish();
+            _ => this.children(children),
+        });
+        self.pad_below(begun.bottom);
+        self.end_box(begun);
+        self.owe_below_block();
     }
 
     /// Emits a paragraph whose first line has a style of its own.
@@ -870,33 +816,6 @@ impl Emitter<'_> {
             leading: half_leading(&around),
             margin: 0.0,
         };
-    }
-
-    /// Emits the attribution line under a quotation.
-    fn attribution(&mut self, attribution: Option<&InlineText>, citation: Option<&InlineText>) {
-        let style = TextStyle {
-            style: FontStyle::Italic,
-            ..self.style().clone()
-        };
-        let parts: Vec<String> = [attribution, citation]
-            .into_iter()
-            .flatten()
-            .map(|text| self.inline(text, &style, Formatting::Replaces))
-            .collect();
-
-        // No attribution and no citation means no line at all, rather than an
-        // empty dash sitting under the quotation.
-        if parts.is_empty() {
-            return;
-        }
-
-        self.space(0.0);
-        self.text_block(&TextBlock {
-            content: &format!("\"\\u{{2014}} \" + {}", parts.join(r#" + ", " + "#)),
-            style: &style,
-            alignment: Alignment::Left,
-            indent: Distance::ZERO,
-        });
     }
 
     /// Emits a group's contents.
@@ -1016,8 +935,20 @@ const fn followed(depth: u8, next: Option<&PlanItem>) -> bool {
     }
 }
 
+/// Whether the last line of `text` ends where its source breaks it.
+fn ends_in_a_break(text: &InlineText) -> bool {
+    let mut nodes = text.nodes();
+    loop {
+        match nodes.last() {
+            Some(InlineNode::LineBreak) => return true,
+            Some(InlineNode::Styled { children, .. }) => nodes = children,
+            _ => return false,
+        }
+    }
+}
+
 /// The side lines begin or end at, as the engine names it.
-const fn side(alignment: Alignment) -> &'static str {
+pub(crate) const fn side(alignment: Alignment) -> &'static str {
     match alignment {
         Alignment::Left | Alignment::Justify => "left",
         Alignment::Center => "center",

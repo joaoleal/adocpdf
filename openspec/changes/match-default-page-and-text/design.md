@@ -128,6 +128,11 @@ For `docs/asciidoctor-pdf-differences.md`, when this change lands.
   headings; the title page; the footer's rule; the look of the abstract, the lead
   paragraph, captions, the contents and inline code; the four page attributes.
 - **Into "Kept on purpose":** characters Noto Serif lacks come from DejaVu Sans.
+  The user approved four more on 2026-12-17, having seen both outputs:
+  - a block's title at the foot of a page moves to the next with its block;
+  - no single first or last line of a paragraph is alone on a page;
+  - larger or smaller text within a line leaves the lines evenly apart;
+  - the dots of a contents entry can begin up to a point away, and be one fewer.
 - **There already, only to refer to:** lines are broken by optimising the paragraph
   and not by filling them one by one, so they and the pages can end elsewhere. The
   user approved it on 2026-12-17; `render-document-structure` records it, since it

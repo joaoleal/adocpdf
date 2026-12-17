@@ -792,11 +792,11 @@ impl<'r> Mapper<'r> {
             SourceBlock::Section(source_section) => self.section(source_section),
 
             SourceBlock::RawDelimited(raw) => {
-                match self.verbatim(raw) {
-                    // A comment maps to nothing, and nothing cannot carry a title.
-                    mapped if mapped.is_empty() => mapped,
-                    mut mapped => self.titled(block, mapped.remove(0)),
-                }
+                // A comment maps to nothing, and nothing cannot carry a title.
+                self.verbatim(raw).map_or_else(Vec::new, |verbatim| {
+                    let verbatim = verbatim.fitted(self.is_fitted(block));
+                    self.titled(block, Block::Verbatim(verbatim))
+                })
             }
 
             SourceBlock::Admonition(admonition) => self.admonition(admonition, block),
@@ -925,7 +925,8 @@ impl<'r> Mapper<'r> {
                 SimpleBlockStyle::Source => VerbatimKind::Source,
                 _ => VerbatimKind::Literal,
             };
-            return self.titled(block, Block::Verbatim(Verbatim::new(kind, content)));
+            let verbatim = Verbatim::new(kind, content).fitted(self.is_fitted(block));
+            return self.titled(block, Block::Verbatim(verbatim));
         }
 
         let text = self.inline_with(
@@ -1368,10 +1369,10 @@ impl<'r> Mapper<'r> {
     /// A comment block is dropped and *not* reported: the author asked for it
     /// to be left out, so naming it as a skipped construct would report the
     /// renderer doing exactly what was asked.
-    fn verbatim(&self, raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Vec<Block> {
+    fn verbatim(&self, raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Option<Verbatim> {
         let context = raw.resolved_context().to_string();
         if context == COMMENT_CONTEXT {
-            return Vec::new();
+            return None;
         }
 
         let kind = match context.as_str() {
@@ -1383,13 +1384,20 @@ impl<'r> Mapper<'r> {
             _ => VerbatimKind::Listing,
         };
 
-        vec![Block::Verbatim(Verbatim::new(
+        Some(Verbatim::new(
             kind,
             self.verbatim_content(
                 raw.content(),
                 replacements(raw.attrlist(), Defaults::Verbatim),
             ),
-        ))]
+        ))
+    }
+
+    /// Whether the text of a verbatim block is made small enough for its
+    /// longest line, because the block asks for it or the document does for
+    /// every one.
+    fn is_fitted(&self, block: &SourceBlock<'_>) -> bool {
+        block.options().contains(&AUTOFIT_OPTION) || self.current.is_set("autofit-option")
     }
 
     /// The text of a verbatim block, as the author typed it.
@@ -1659,6 +1667,10 @@ const COMMENT_CONTEXT: &str = "comment";
 /// The option that turns every line ending in a paragraph into a break.
 const HARD_BREAKS_OPTION: &str = "hardbreaks";
 
+/// The option that makes the text of a verbatim block small enough for its
+/// longest line.
+const AUTOFIT_OPTION: &str = "autofit";
+
 /// The IDs the author gave a block, each once, in the order they were written.
 ///
 /// Read from the anchor and the attribute list, never from `IsBlock::id`: for
@@ -1744,9 +1756,10 @@ fn is_honoured_role(block: &SourceBlock<'_>, role: &str) -> bool {
         && (role == LEAD_ROLE || Alignment::from_role(role).is_some())
 }
 
-/// Whether the parser has already done what `option` asks of this block.
+/// Whether what `option` asks of this block is done.
 ///
-/// Only `hardbreaks`, and only on a block whose own text the attribute list
+/// `autofit` is, on a block whose text is kept as written. So is `hardbreaks`,
+/// by the parser, but only on a block whose own text the attribute list
 /// governs: a paragraph, or one an attribute list turned into an admonition,
 /// a quote or a verse. On a container, a list or a `NOTE:` paragraph the
 /// parser leaves the line endings alone, so there it is reported.
@@ -1757,13 +1770,20 @@ fn is_applied_option(block: &SourceBlock<'_>, option: &str) -> bool {
             .is_some_and(|attrlist| attrlist.block_style().is_some())
     };
 
-    option == HARD_BREAKS_OPTION
-        && match block {
+    match option {
+        AUTOFIT_OPTION => match block {
+            SourceBlock::Simple(simple) => simple.style() != SimpleBlockStyle::Paragraph,
+            SourceBlock::RawDelimited(_) => true,
+            _ => false,
+        },
+        HARD_BREAKS_OPTION => match block {
             SourceBlock::Simple(simple) => simple.style() == SimpleBlockStyle::Paragraph,
             SourceBlock::Admonition(admonition) => admonition.content().is_some() && styled(),
             SourceBlock::Quote(quote) => quote.content().is_some() && styled(),
             _ => false,
-        }
+        },
+        _ => false,
+    }
 }
 
 /// Names a block the way an author would recognise it.

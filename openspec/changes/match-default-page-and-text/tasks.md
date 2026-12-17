@@ -69,6 +69,8 @@ until `match-default-blocks`.
       Noto Serif lacks. Verified by rendering each
       example named there in both programs and finding what the file says, and by
       nothing under "Open problems" that this change fixes.
+      After the rebase onto the branch that has that file: put there, under "Kept
+      on purpose", the four differences the user approved on 2026-12-17.
 - [ ] 5.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.

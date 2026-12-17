@@ -13,11 +13,20 @@ thematic breaks.
 - **WHEN** a theme sets `admonition: label: warning: font-color: FF0000`
 - **THEN** the labels of warnings are red and those of notes are not
 
-#### Scenario: A border on one side
+#### Scenario: A double rule beside a quotation
 
 - **WHEN** a theme sets `quote: border-left-width: 2` and its border's style to
   `double`
-- **THEN** a quotation has two thin lines at its left and none elsewhere
+- **THEN** a quotation has one line 2 points wide at its left, as with `solid`,
+  and none elsewhere, as in the reference
+
+#### Scenario: A double rule in an admonition
+
+- **WHEN** a theme sets `admonition: column-rule-width: 3` and its
+  `column-rule-style` to `double`
+- **THEN** two lines 3 points wide stand between the label and the text, their
+  middles 3 points to each side of the single line's, 6 points apart
+- **AND** the text begins where it does beside the single line
 
 #### Scenario: Something a border cannot be
 
@@ -43,6 +52,11 @@ rules, the colours, the typeface, the sizes and the spacing that Asciidoctor PDF
 - **THEN** it has a rule 4 points wide coloured `EEEEEE` at its left and text of
   13 points
 - **AND** "— Ann Author, A Work" is below in 9 points, coloured `999999`, upright
+
+#### Scenario: A quotation from a work alone
+
+- **WHEN** a quotation names a work and nobody, as `[quote, , A Work]`
+- **THEN** no line is below it, as in the reference
 
 #### Scenario: A callout list after its code
 

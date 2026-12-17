@@ -6,9 +6,11 @@
 //! every text, line and box has to be where it is there, to half a point, in
 //! the same typeface, size and colour.
 //!
-//! The documents are written so that each text fits on one line. Where the two
-//! programs break a longer one is not the same, by the user's decision, so the
-//! document of long paragraphs is compared by its lines alone.
+//! Where the two programs break a paragraph is not the same, by the user's
+//! decision, so the document of long paragraphs is compared by where its lines
+//! begin alone. Elsewhere the texts are written so that both break them in the
+//! same places, and where each line ends is compared too: that is what shows
+//! whether a block's text is justified.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -43,6 +45,9 @@ struct Piece {
     x: f64,
     y: f64,
     right: f64,
+    /// Where its last character that is not a space ends. The reference has no
+    /// spaces at the end of a line, and we do.
+    inked: f64,
     size: f64,
     face: String,
     color: String,
@@ -50,6 +55,20 @@ struct Piece {
 }
 
 impl Piece {
+    /// Where it ends, as the reference has it.
+    const fn end(&self) -> f64 {
+        self.right
+    }
+
+    /// Where it ends, as `expected` ends: with a space or without.
+    fn end_like(&self, expected: &Self) -> f64 {
+        if expected.text.ends_with(char::is_whitespace) {
+            self.right
+        } else {
+            self.inked
+        }
+    }
+
     /// Whether `other` goes on where this ends.
     fn goes_on_in(&self, other: &Self) -> bool {
         self.page == other.page
@@ -65,7 +84,7 @@ impl Piece {
             && self.text.trim() == other.text.trim()
             && (self.x - other.x).abs() < SLACK
             && (anywhere_down_the_page || (self.y - other.y).abs() < SLACK)
-            && (self.right - other.right).abs() < 2.0 * SLACK
+            && (self.end() - other.end_like(self)).abs() < 2.0 * SLACK
             && (self.size - other.size).abs() < EXACT
             && self.face == other.face
             && self.color == other.color
@@ -82,6 +101,7 @@ fn joined(pieces: Vec<Piece>) -> Vec<Piece> {
             Some(last) if last.goes_on_in(&piece) => {
                 last.text.push_str(&piece.text);
                 last.right = piece.right;
+                last.inked = piece.inked;
             }
             _ => joined.push(piece),
         }
@@ -92,6 +112,33 @@ fn joined(pieces: Vec<Piece>) -> Vec<Piece> {
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reference")
+}
+
+/// How wide an area may be that is drawn in place of a line.
+const THIN: f64 = 5.0;
+
+/// `shape`, or the upright line it stands for: the engine fills the area of a
+/// border that only one side has, where the reference draws a line.
+fn as_a_line(shape: Shape) -> Shape {
+    let [left, top, width, height] = shape.place;
+    if shape.stroke.is_some() || width <= 0.0 || width >= THIN || height <= width {
+        return shape;
+    }
+    Shape {
+        place: [left + width / 2.0, top, 0.0, height],
+        stroke: Some(width),
+        ..shape
+    }
+}
+
+/// The text at the end of `line`, which is in quotes. The reference makes the
+/// spaces that indent a line of code ones that cannot break.
+fn written_text(line: &str) -> String {
+    let (_, text) = line.split_once('"').expect("a text");
+    text.strip_suffix('"')
+        .expect("its end")
+        .replace(r#"\""#, "\"")
+        .replace('\u{a0}', " ")
 }
 
 /// What the reference has, from the file of that name.
@@ -109,15 +156,11 @@ fn expected(name: &str) -> (Vec<Piece>, Vec<(usize, Shape)>) {
                 x: number(2),
                 y: number(3),
                 right: number(2) + number(4),
+                inked: number(2) + number(4),
                 size: number(5),
                 face: words[6].to_owned(),
                 color: words[7].to_owned(),
-                text: line
-                    .split_once('"')
-                    .expect("a text")
-                    .1
-                    .trim_end_matches('"')
-                    .to_owned(),
+                text: written_text(line),
             }),
             "shape" => shapes.push((
                 page,
@@ -125,6 +168,7 @@ fn expected(name: &str) -> (Vec<Piece>, Vec<(usize, Shape)>) {
                     place: [number(2), number(3), number(4), number(5)],
                     color: words[7].to_owned(),
                     stroke: (words[6] == "stroke").then(|| number(8)),
+                    dashed: words.last() == Some(&"dashed"),
                 },
             )),
             other => panic!("{name}: what is {other:?}?"),
@@ -142,12 +186,17 @@ fn found(pages: &[Page]) -> (Vec<Piece>, Vec<(usize, Shape)>) {
             x: run.x,
             y: run.y,
             right: run.right(),
+            inked: run.x + run.inked,
             size: run.size,
             face: run.face.clone(),
             color: run.color.clone(),
             text: run.text.clone(),
         }));
-        shapes.extend(page.shapes.iter().map(|shape| (index + 1, shape.clone())));
+        shapes.extend(
+            page.shapes
+                .iter()
+                .map(|shape| (index + 1, as_a_line(shape.clone()))),
+        );
     }
     (joined(pieces), shapes)
 }
@@ -186,6 +235,7 @@ fn differences(name: &str) -> Vec<String> {
                     .into_iter()
                     .all(|(one, other)| (one - other).abs() < SLACK)
                 && shape.color == other.color
+                && shape.dashed == other.dashed
                 && match (shape.stroke, other.stroke) {
                     (None, None) => true,
                     (Some(one), Some(other)) => (one - other).abs() < EXACT,
@@ -211,21 +261,22 @@ const LONG: &str = "long-text";
 #[test]
 fn everything_on_the_page_is_where_the_reference_has_it() {
     let mut compared = 0;
+    let mut found = Vec::new();
     for entry in fs::read_dir(corpus()).expect("the corpus exists") {
         let path = entry.expect("an entry").path();
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
         if path.extension().is_none_or(|extension| extension != "adoc") || name == LONG {
             continue;
         }
-        let differences = differences(&name);
-        assert!(
-            differences.is_empty(),
-            "{name} is not as the reference sets it:\n{}",
-            differences.join("\n")
+        found.extend(
+            differences(&name)
+                .into_iter()
+                .map(|difference| format!("{name}: {difference}")),
         );
         compared += 1;
     }
-    assert!(compared >= 8, "only {compared} documents were compared");
+    assert!(found.is_empty(), "differences:\n{}", found.join("\n"));
+    assert!(compared >= 19, "only {compared} documents were compared");
 }
 
 #[test]

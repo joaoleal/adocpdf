@@ -141,6 +141,7 @@ verse block, put a line ending on the page.
 | Listing block | `----` | yes | honoured | 1 | `----\ncode here\n----` |
 | Fenced code block | ` ``` ` | yes | honoured | 1 | "```\ncode here\n```" |
 | Source block | `[source,lang]` | yes | honoured | 1 | `[source,rust]\n----\nfn main() {}\n----` |
+| Code made to fit | `[%autofit]` `:autofit-option:` | yes | honoured | 1 | `[%autofit]\n----\ncode here\n----` |
 | Passthrough block | `++++` | yes | honoured | 1 | `++++\nliteral\n++++` |
 | Block title | `.Title` | yes | honoured | 1 | `.A Title\n----\ncode\n----` |
 | Comment | `//` `////` | yes | honoured | 1 | `// a comment\n\nText.` |
@@ -166,10 +167,16 @@ verse block, put a line ending on the page.
 | Source highlighting | `:source-highlighter:` | yes | scheduled | 5 | — |
 | Callouts | `<1>` | yes | scheduled | 5 | — |
 
+**Code that is too wide** breaks inside its box. With the `autofit` option on
+the block, or the `autofit-option` attribute set for every block after it, the
+text is made smaller first, until its longest line fits or it has the least
+size the theme allows.
+
 **A page break inside a block** (`<<<` in an example, a sidebar, a quote, an
 open block, an admonition or a list item) divides the block, which goes on on
 the next page. A border or a background is drawn down to the foot of the first.
-A break that closes a block moves what follows it.
+A break that closes a block moves what follows it, and the box still reaches the
+foot of the page.
 
 A break that **opens** a block is made twice, as in Asciidoctor PDF: the block
 begins on a new page, where only its title and an empty box are, and its
@@ -193,6 +200,10 @@ ends with a break goes after the break.
 | Custom marker, start | `[circle]` `[start=4]` | yes | honoured | 1 | `[circle]\n* one\n* two` |
 | Horizontal, Q&A lists | `[horizontal]` `[qanda]` | yes | honoured | 1 | `[horizontal]\nTerm:: A description\nOther:: Another` |
 | Checklist | `* [x]` | yes | honoured | 1 | `* [x] done\n* [ ] todo` |
+
+**Where a description goes.** On the lines below its term, indented, as in
+Asciidoctor PDF. With `[horizontal]` it is beside its term, in a column of its
+own, and with `[qanda]` the terms are numbered questions.
 
 **One list or two.** A block title or an attribute list after a blank line
 begins a new list, with its own title, marker and starting number, also where

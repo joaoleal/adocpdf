@@ -51,13 +51,14 @@ adocpdf book.adoc book.pdf
   and `[.text-justify]` set one paragraph without touching the ones around it,
   and `[.lead]` sets an opening passage apart from body text.
 - The look of Asciidoctor PDF's default theme: its fonts, sizes, colours,
-  spacing, title page, contents and footer. Code, quotes, admonitions and other
-  boxes still have a look of our own.
+  spacing, title page, contents and footer, and the boxes and rules of code,
+  quotes, admonitions, examples, sidebars and lists.
 - Per-section themes: a section can declare `[theme=wide]` or
   `[theme=large-print]` and the section plus everything nested inside it renders
   under that theme.
-- A theme that changes **page geometry** starts a new page; one that changes
-  only **typography** does not. That distinction is deliberate and tested.
+- A theme that changes the **page**, in its size or its colour, starts a new
+  page; one that changes only **typography** does not. That distinction is
+  deliberate and tested.
 - **Optimal line breaking.** Paragraphs are broken by optimising the paragraph
   as a whole rather than by filling each line in turn, whether or not the text
   is justified. Widow and orphan avoidance is on. Source wrapping does not reach

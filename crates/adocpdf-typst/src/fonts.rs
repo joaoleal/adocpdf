@@ -21,8 +21,8 @@ use adocpdf_core::typography::FontFamily;
 use typst::foundations::Bytes;
 use typst::layout::Abs;
 use typst::text::{
-    Font, FontBook, FontInfo, FontStretch, FontStyle as Slant, FontVariant, FontVariations,
-    FontWeight,
+    Font, FontBook, FontInfo, FontInstance, FontStretch, FontStyle as Slant, FontVariant,
+    FontVariations, FontWeight,
 };
 
 /// The face compiled into the binary: DejaVu Sans 2.37, under the Bitstream
@@ -42,6 +42,15 @@ pub struct Reach {
     pub descent: f64,
     /// How much more room the face asks for between two lines.
     pub line_gap: f64,
+}
+
+impl Reach {
+    /// How much room a line takes above its baseline: that of the letters, and
+    /// what the face asks for between this line and the one above.
+    #[must_use]
+    pub fn above(&self) -> f64 {
+        self.ascent + self.line_gap
+    }
 }
 
 /// The fonts available to a render, and the index the engine looks them up by.
@@ -153,6 +162,22 @@ impl Fonts {
         )
     }
 
+    /// How wide `letter` is in `family` and `style`, as a share of the size.
+    /// One the face lacks has no width.
+    #[must_use]
+    pub fn width(&self, letter: char, family: &FontFamily, style: FontStyle) -> f64 {
+        let font = self.find(family, style).or_else(|| self.loaded.last());
+        font.and_then(|font| {
+            let font = drawn(font);
+            let face = font.ttf();
+            let advance = face.glyph_hor_advance(face.glyph_index(letter)?)?;
+            Some(thousandths(
+                f64::from(advance) / f64::from(face.units_per_em()),
+            ))
+        })
+        .unwrap_or_default()
+    }
+
     fn find(&self, family: &FontFamily, style: FontStyle) -> Option<&Font> {
         let index = self
             .names
@@ -181,13 +206,18 @@ fn last_resort() -> Option<(Font, FontFamily)> {
     Some((font, family))
 }
 
+/// `font` as it is drawn. The size matters only to a font that changes its
+/// letters with it, and none does that by how far they reach.
+fn drawn(font: &Font) -> FontInstance {
+    font.clone().instantiate(
+        font.info().variant,
+        Abs::pt(1.0),
+        &FontVariations::default(),
+    )
+}
+
 fn reach_of(font: &Font) -> Reach {
-    // The size matters only to a font that changes its letters with it, and
-    // none does that by how far they reach.
-    let variant = font.info().variant;
-    let font = font
-        .clone()
-        .instantiate(variant, Abs::pt(1.0), &FontVariations::default());
+    let font = drawn(font);
     let metrics = font.metrics();
     let face = font.ttf();
     let units = f64::from(face.units_per_em());

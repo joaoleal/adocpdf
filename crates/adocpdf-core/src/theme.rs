@@ -159,8 +159,7 @@ impl Theme {
 
     /// The colour of the pages, where they have one.
     ///
-    /// It is the page's, so it changes where the page does: a passage set on
-    /// the page it is already on does not recolour it.
+    /// It is the page's, so a passage with another one starts on a new page.
     #[must_use]
     pub const fn background(&self) -> Option<Color> {
         self.background
@@ -188,7 +187,7 @@ impl Theme {
 /// What changes when the document moves from one theme to another.
 ///
 /// The distinction exists because the two halves of a theme have different
-/// consequences: the layout engine starts a new page when page geometry changes
+/// consequences: the layout engine starts a new page when the page changes
 /// mid-document, but continues on the current page when only typography does.
 /// Classifying the transition here — rather than discovering it from the
 /// engine's behaviour — means the rule is testable without rendering anything,
@@ -201,16 +200,17 @@ pub enum ThemeTransition {
     Unchanged,
     /// Only how things are set differs. Text continues on the current page.
     TypographyOnly,
-    /// The page geometry differs. The following content starts on a new page.
-    PageGeometry,
+    /// The page differs, in its size, its margins or its colour. The following
+    /// content starts on a new page.
+    Page,
 }
 
 impl ThemeTransition {
     /// Classifies the move from `previous` to `next`.
     #[must_use]
     pub fn classify(previous: &Theme, next: &Theme) -> Self {
-        if previous.geometry() != next.geometry() {
-            Self::PageGeometry
+        if (previous.geometry(), previous.background()) != (next.geometry(), next.background()) {
+            Self::Page
         } else if (previous.typography(), previous.look()) != (next.typography(), next.look()) {
             Self::TypographyOnly
         } else {
@@ -221,7 +221,7 @@ impl ThemeTransition {
     /// Whether this transition makes the following content start on a new page.
     #[must_use]
     pub fn forces_page_break(self) -> bool {
-        matches!(self, Self::PageGeometry)
+        matches!(self, Self::Page)
     }
 
     /// Whether this transition requires emitting anything at all.
@@ -236,7 +236,7 @@ impl fmt::Display for ThemeTransition {
         match self {
             Self::Unchanged => f.write_str("no change"),
             Self::TypographyOnly => f.write_str("typography only, continues on the same page"),
-            Self::PageGeometry => f.write_str("page geometry, starts a new page"),
+            Self::Page => f.write_str("page, starts a new page"),
         }
     }
 }
@@ -443,7 +443,7 @@ mod tests {
         let transition =
             ThemeTransition::classify(&theme_with_width(210.0), &theme_with_width(420.0));
 
-        assert_eq!(transition, ThemeTransition::PageGeometry);
+        assert_eq!(transition, ThemeTransition::Page);
         assert!(transition.forces_page_break());
     }
 
@@ -473,12 +473,17 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_of_the_page_alone_does_not_change_a_passage() {
+    fn another_colour_of_the_page_forces_a_page_break() {
         let coloured = plain_theme().with_background(Some(Color::rgb(1, 2, 3)));
 
-        let transition = ThemeTransition::classify(&plain_theme(), &coloured);
+        let plain = plain_theme();
 
-        assert_eq!(transition, ThemeTransition::Unchanged);
+        for (previous, next) in [(&plain, &coloured), (&coloured, &plain)] {
+            let transition = ThemeTransition::classify(previous, next);
+
+            assert_eq!(transition, ThemeTransition::Page);
+            assert!(transition.forces_page_break());
+        }
     }
 
     #[test]
@@ -503,18 +508,14 @@ mod tests {
 
         assert_eq!(
             transition,
-            ThemeTransition::PageGeometry,
+            ThemeTransition::Page,
             "when both halves change, the page break still has to happen"
         );
     }
 
     #[test]
     fn a_transition_describes_its_own_consequence() {
-        assert!(
-            ThemeTransition::PageGeometry
-                .to_string()
-                .contains("new page")
-        );
+        assert!(ThemeTransition::Page.to_string().contains("new page"));
         assert!(
             ThemeTransition::TypographyOnly
                 .to_string()

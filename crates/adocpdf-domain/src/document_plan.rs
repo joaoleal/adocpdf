@@ -111,6 +111,10 @@ pub enum PlanItem {
         /// What it contains, already planned.
         children: Vec<Self>,
     },
+    /// The rest of the page. It is the last thing in a group that a page break
+    /// closes: the break itself is after the group, and what is drawn around
+    /// the group reaches the foot of the page all the same.
+    Fill,
     /// Everything after this point is set under a different theme.
     ThemeChange {
         /// The theme now in effect.
@@ -672,6 +676,9 @@ impl Planner {
         {
             children.push(PlanItem::Break(BreakKind::Page));
         }
+        if owed.page {
+            children.push(PlanItem::Fill);
+        }
 
         self.push(PlanItem::Group { kind, children });
         self.owed = owed;
@@ -1077,7 +1084,7 @@ mod tests {
 
         let plan = plan_document(&document, &themes()).unwrap();
 
-        assert_eq!(transitions(&plan), vec![ThemeTransition::PageGeometry]);
+        assert_eq!(transitions(&plan), vec![ThemeTransition::Page]);
         assert_eq!(plan.forced_page_breaks(), 1);
     }
 
@@ -1952,7 +1959,7 @@ mod tests {
                 PlanItem::Paragraph { text, .. } => text.plain_text(),
                 PlanItem::Break(BreakKind::Page) => "|".to_owned(),
                 PlanItem::BlockTitle(_) => "t".to_owned(),
-                PlanItem::Mark(_) => String::new(),
+                PlanItem::Mark(_) | PlanItem::Fill => String::new(),
                 PlanItem::Contents { .. } => "#".to_owned(),
                 PlanItem::Group { children, .. } => format!("[{}]", shape(children)),
                 other => panic!("no letter for {other:?}"),
@@ -2043,6 +2050,24 @@ mod tests {
             let blocks = vec![paragraph("A"), group];
             assert_eq!(shape_of(Document::new(), blocks), last);
         }
+    }
+
+    #[test]
+    fn a_group_a_page_break_closes_takes_up_the_rest_of_its_page() {
+        let fills = |block: Block| {
+            let document = Document::new().with_block(block).with_block(paragraph("B"));
+            let plan = plan_document(&document, &themes()).unwrap();
+            plan.items().iter().any(|item| {
+                matches!(item, PlanItem::Group { children, .. }
+                    if matches!(children.as_slice(), [.., PlanItem::Fill]))
+            })
+        };
+
+        assert!(fills(sidebar(vec![paragraph("A"), PAGE])));
+        assert!(fills(sidebar(vec![PAGE])));
+        assert!(fills(sidebar(vec![sidebar(vec![paragraph("A"), PAGE])])));
+        assert!(!fills(sidebar(vec![paragraph("A")])));
+        assert!(!fills(sidebar(vec![PAGE, paragraph("A")])));
     }
 
     #[test]

@@ -1,0 +1,38 @@
+= Long Blocks
+:!example-caption:
+
+== First
+
+* The forecast for the whole day, and not only for the hour in which you leave, because the wind turns in the afternoon.
+
+. Wait for ten seconds, then press the starter until the engine runs by itself and the pump can be heard.
+
+Bearing:: The direction in which you go, as a number of degrees from the north, written down each time it changes.
+
+[horizontal]
+Green:: The right side of the boat when you face forward, and the colour of the light that is shown on that side.
+
+[qanda]
+Which side gives way?:: The one that sees the other boat at its right, and that has to slow down or turn away from it.
+
+.A title of a block that is much longer than a single line of this page, so that it has to be broken somewhere
+====
+At a bearing of a hundred and twenty degrees and four knots, an hour takes you two miles east and half as much south.
+====
+
+****
+Water, a light, and a rope as long as the boat. Nobody who went out has ever complained afterwards of having too much rope.
+****
+
+WARNING: Never start the engine with the cover closed. The fumes gather there, and then a single spark is enough to set them on fire.
+
+[quote, Joshua Slocum]
+____
+I had already found that it was not good to be alone, and so made companionship with what there was around me.
+____
+
+[verse, A sailor]
+____
+The sea is wide and the boat is small, and the wind that comes down from the hills at night is colder than you think.
+Short line.
+____

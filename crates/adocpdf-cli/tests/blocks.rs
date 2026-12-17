@@ -431,7 +431,7 @@ mod rendered {
         let themes = layout::built_in_themes();
         let default = themes.default_theme();
         let mut look = default.look().clone();
-        look.code.family = Some(default.typography().text.family.clone());
+        look.code.block.text.family = Some(default.typography().text.family.clone());
 
         ThemeSet::new(default.clone().with_look(look)).with_fonts(themes.fonts().clone())
     }

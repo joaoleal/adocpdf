@@ -9,7 +9,7 @@ use adocpdf_core::theme::Theme;
 use adocpdf_domain::document_plan::{PageMark, PageStart, Pagination};
 
 use crate::markup::string_literal;
-use crate::style::{Styles, color, half_leading, listed, points, stroke};
+use crate::style::{Styles, color, half_leading, listed, points, strokes_across};
 
 /// What stands between the dots of the contents and a page number: a space a
 /// quarter as large as the dots. No key of a theme changes it, in Asciidoctor
@@ -69,7 +69,29 @@ pub(crate) fn pagination(
         "#let foot(across, before, after, below) = {}",
         drawn.unwrap_or_else(|| "none".to_owned())
     );
+    out.push_str(DIVISIONS);
 }
+
+/// What the edges of a box look like where a page divides it.
+///
+/// Only once everything is laid out is it known which boxes are divided, so
+/// each one that is says so at its end, and each page draws what is on it.
+const DIVISIONS: &str = "\
+#let divided = state(\"divided\", ())
+#let divisions(first, last) = context {
+  let at = here().page()
+  for cut in divided.final() {
+    let dashes(down) = place(
+      top + left,
+      dx: cut.left,
+      dy: down,
+      line(length: cut.right - cut.left, stroke: cut.stroke),
+    )
+    if at > cut.from and at <= cut.to { dashes(first + cut.shift) }
+    if at >= cut.from and at < cut.to { dashes(last - cut.shift) }
+  }
+}
+";
 
 /// The foot of a page, as an expression that draws it in the margin below the
 /// text, measured from the foot of the page upwards.
@@ -113,12 +135,12 @@ fn foot(look: &FooterLook, start: PageStart, around: &TextStyle, styles: &Styles
             color(background)
         );
     }
-    if let Some(rule) = &look.border {
+    for (lower, stroke) in look.border.iter().flat_map(strokes_across) {
         let _ = write!(
             drawn,
-            "\n    place(top + left, dx: {from}, dy: edge, \
-             line(length: {length}, stroke: {}))",
-            stroke(rule)
+            "\n    place(top + left, dx: {from}, dy: edge + {}, \
+             line(length: {length}, stroke: {stroke}))",
+            points(lower),
         );
     }
     format!(
@@ -139,6 +161,12 @@ fn foot(look: &FooterLook, start: PageStart, around: &TextStyle, styles: &Styles
     )
 }
 
+/// The colour of a page. One without is told so, or it would keep that of the
+/// page before.
+fn paper(background: Option<Color>) -> String {
+    background.map_or_else(|| "auto".to_owned(), color)
+}
+
 /// Sets the pages that follow. The engine begins a new one for it.
 pub(crate) fn set(out: &mut String, theme: &Theme) {
     let geometry = theme.geometry();
@@ -146,22 +174,20 @@ pub(crate) fn set(out: &mut String, theme: &Theme) {
     let [width, height] = [geometry.width(), geometry.height()].map(|side| points(side.points()));
     let [top, right, bottom, left] = [margins.top, margins.right, margins.bottom, margins.left]
         .map(|side| points(side.points()));
-    let background = theme.background().map_or_else(String::new, |background| {
-        format!(", fill: {}", color(background))
-    });
+    let background = paper(theme.background());
     let _ = writeln!(
         out,
         "#set page(width: {width}, height: {height}, \
-         margin: (top: {top}, right: {right}, bottom: {bottom}, left: {left}){background}, \
-         footer-descent: 0pt, footer: foot({width}, {left}, {right}, {bottom}))"
+         margin: (top: {top}, right: {right}, bottom: {bottom}, left: {left}), fill: {background}, \
+         footer-descent: 0pt, footer: foot({width}, {left}, {right}, {bottom}), \
+         foreground: divisions({top}, {height} - {bottom}))"
     );
 }
 
 /// Colours the pages that follow, or leaves them as they are. The engine begins
 /// a new one for it.
 pub(crate) fn fill(out: &mut String, background: Option<Color>) {
-    let fill = background.map_or_else(|| "auto".to_owned(), color);
-    let _ = writeln!(out, "#set page(fill: {fill})");
+    let _ = writeln!(out, "#set page(fill: {})", paper(background));
 }
 
 /// Writes the entries of the table of contents, where the text around them is

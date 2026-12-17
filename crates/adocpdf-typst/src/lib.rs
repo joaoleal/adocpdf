@@ -15,6 +15,8 @@
     )
 )]
 
+mod blocks;
+mod boxes;
 pub mod emitter;
 pub mod fonts;
 mod inline;

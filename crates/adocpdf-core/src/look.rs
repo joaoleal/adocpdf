@@ -6,6 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::block_look::{
+    AdmonitionLook, BlockLook, BreakLook, CodeLook, DescriptionLook, ListLook, QuoteLook,
+    SidebarLook,
+};
 use crate::document::HeadingLevel;
 use crate::presentation::Alignment;
 use crate::style::{
@@ -34,10 +38,24 @@ pub struct Look {
     pub caption: CaptionLook,
     /// The abstract of a document.
     pub abstract_block: AbstractLook,
-    /// The text of code and literal blocks.
-    pub code: TextChange,
+    /// Code and literal blocks.
+    pub code: CodeLook,
+    /// Examples.
+    pub example: BlockLook,
+    /// Sidebars.
+    pub sidebar: SidebarLook,
+    /// Admonitions.
+    pub admonition: AdmonitionLook,
+    /// Quotations.
+    pub quote: QuoteLook,
+    /// Verses.
+    pub verse: QuoteLook,
+    /// Thematic breaks.
+    pub thematic_break: BreakLook,
     /// Lists.
     pub list: ListLook,
+    /// Description lists.
+    pub description: DescriptionLook,
     /// The header of a document on a page of its own.
     pub title_page: TitlePageLook,
     /// The table of contents.
@@ -168,15 +186,6 @@ pub struct CaptionLook {
     pub margin_inside: Distance,
     /// The space on its other side.
     pub margin_outside: Distance,
-}
-
-/// How lists are set.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct ListLook {
-    /// How far the text of an item is from that around the list.
-    pub indent: Distance,
-    /// The space between two items.
-    pub item_spacing: Distance,
 }
 
 /// How an abstract is set.

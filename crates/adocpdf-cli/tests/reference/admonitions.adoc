@@ -1,0 +1,38 @@
+= Admonitions
+:!example-caption:
+
+== First
+
+Before the first.
+
+TIP: One line.
+
+.With a title
+[NOTE]
+====
+The first paragraph.
+
+The second paragraph.
+====
+
+[WARNING]
+====
+Above a list.
+
+* One
+* Two
+====
+
+[IMPORTANT]
+====
+Above an example.
+
+.Titled
+=====
+Inside it.
+=====
+====
+
+CAUTION: The last.
+
+After the last.

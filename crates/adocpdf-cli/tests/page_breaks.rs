@@ -118,12 +118,12 @@ fn a_block_holding_only_a_page_break_has_a_page_to_itself() {
     for (block, drawn) in [
         ("====\n<<<\n====", ("", true)),
         ("****\n<<<\n****", ("", true)),
-        ("____\n<<<\n____", ("", false)),
+        ("____\n<<<\n____", ("", true)),
         ("[NOTE]\n====\n<<<\n====", ("NOTE", true)),
         (".Title\n====\n<<<\n====", ("Title", true)),
         (".Title\n****\n<<<\n****", ("Title", true)),
         (".Title\n--\n<<<\n--", ("Title", false)),
-        (".Title\n____\n<<<\n____", ("Title", false)),
+        (".Title\n____\n<<<\n____", ("Title", true)),
     ] {
         let alone = (drawn.0.to_owned(), drawn.1);
         let page = |text: &str| (text.to_owned(), false);

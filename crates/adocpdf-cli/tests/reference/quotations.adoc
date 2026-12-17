@@ -1,0 +1,57 @@
+= Quotes
+:!example-caption:
+
+== First
+
+Before the first.
+
+[quote, Ada Lovelace, Notes]
+____
+The engine weaves patterns.
+____
+
+[quote, Ada Lovelace]
+____
+The first paragraph.
+
+The second paragraph.
+____
+
+[quote]
+____
+Without anyone's name.
+____
+
+.With a title
+[quote]
+____
+With nobody named.
+____
+
+[quote, , A Work]
+____
+From a work alone.
+____
+
+[verse, Carl Sandburg, Fog]
+____
+The fog comes
+on little cat feet.
+____
+
+[verse]
+____
+One line of verse.
+____
+
+After the last.
+
+'''
+
+Below a break.
+
+'''
+
+== A section
+
+Text.

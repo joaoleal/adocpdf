@@ -14,6 +14,7 @@
     )
 )]
 
+pub mod block_look;
 pub mod document;
 pub mod fonts;
 pub mod geometry;

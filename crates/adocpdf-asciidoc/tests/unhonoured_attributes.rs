@@ -162,6 +162,50 @@ fn hard_breaks_are_applied_by_the_parser_and_so_not_reported() {
     }
 }
 
+/// Whether each block of code in the document is made to fit.
+fn fitted(source: &str) -> Vec<bool> {
+    parse(source)
+        .document
+        .body()
+        .iter()
+        .map(|block| match block {
+            Block::Verbatim(verbatim) => verbatim.is_fitted(),
+            other => panic!("expected code, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn code_can_be_made_to_fit_by_its_own_option() {
+    for source in [
+        "[%autofit]\n----\nx\n----\n",
+        "[source%autofit,ruby]\n----\nx\n----\n",
+        "[%autofit]\n....\nx\n....\n",
+        "[%autofit]\n x\n",
+    ] {
+        assert_eq!(fitted(source), [true], "{source:?}");
+        assert_eq!(skipped(source), [""; 0], "{source:?}");
+    }
+    assert_eq!(fitted("----\nx\n----\n"), [false]);
+}
+
+#[test]
+fn an_attribute_makes_all_code_after_it_fit() {
+    let source = "----\na\n----\n\n:autofit-option:\n\n----\nb\n----\n\n....\nc\n....\n\n\
+                  :autofit-option!:\n\n----\nd\n----\n";
+
+    assert_eq!(fitted(source), [false, true, true, false]);
+    assert_eq!(skipped(source), [""; 0]);
+}
+
+#[test]
+fn a_block_that_is_not_code_is_not_made_to_fit() {
+    assert_eq!(
+        skipped("[%autofit]\n====\nx\n====\n"),
+        [r#"option "autofit""#]
+    );
+}
+
 fn only_paragraph(blocks: &[Block]) -> &adocpdf_core::document::Paragraph {
     let [Block::Paragraph(paragraph)] = blocks else {
         panic!("expected one paragraph, got {blocks:?}");

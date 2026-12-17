@@ -1,0 +1,41 @@
+= Terms
+:!example-caption:
+
+== First
+
+Before the first.
+
+CPU:: The processor.
+RAM:: The memory.
+Disk::
+Tape:: Both of these.
+
+.With a title
+One:: The first.
++
+An attached paragraph.
+
+Two::
+* A list
+* of two
+Three::
+Four:: The last.
+Four and one::: Nested.
+Four and two::: Nested too.
+
+Between two lists.
+
+[horizontal]
+CPU:: The processor.
+Memory:: The memory.
+Disk:: The disk.
++
+An attached paragraph.
+
+Between two lists again.
+
+[qanda]
+What is it?:: An answer.
+Why is it?:: Another answer.
+
+After the last.

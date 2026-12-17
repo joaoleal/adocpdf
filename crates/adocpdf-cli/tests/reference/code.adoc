@@ -1,0 +1,43 @@
+= Code
+:!example-caption:
+
+== First
+
+Before the code.
+
+[source,ruby]
+----
+def hi
+  puts "hi"
+
+  42
+end
+----
+
+Between the two.
+
+.A titled listing
+----
+one line
+----
+
+....
+A literal block.
+Of two lines.
+....
+
+.A titled literal
+....
+One line.
+....
+
+====
+----
+in an example
+----
+====
+
+ indented text
+ of two lines
+
+After the code.

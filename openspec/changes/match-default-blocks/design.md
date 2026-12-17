@@ -89,8 +89,9 @@ For `docs/asciidoctor-pdf-differences.md`, when this change lands.
 - **Out of "Open problems":** the look and arrangement of admonitions, description
   lists, quotations, verses, code, examples, sidebars, lists and thematic breaks;
   `%autofit`.
-- **Into "Kept on purpose":** nothing, unless the user approves something the
-  comparison of task 4.3 shows.
+- **Into "Kept on purpose":** where a page divides a box inside another box, the
+  outer box's dashes are drawn over the inner one's. Approved by the user on
+  2026-12-17.
 
 ## Open Questions
 

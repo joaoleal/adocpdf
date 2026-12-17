@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 
 use adocpdf_core::fonts::FontCatalog;
 use adocpdf_core::style::{
-    Color, Decoration, DecorationLine, FontStyle, InlineLook, LineStyle, RuleStyle, TextStyle,
+    Color, Decoration, DecorationLine, Distance, FontStyle, InlineLook, LineStyle, RuleStyle,
+    TextStyle,
 };
 use adocpdf_core::typography::FontFamily;
 
@@ -66,6 +67,23 @@ impl<'a> Styles<'a> {
         self.fonts.reach(&style.family, style.style)
     }
 
+    /// How wide `letter` is in `style`, in points.
+    pub(crate) fn width(&self, letter: char, style: &TextStyle) -> f64 {
+        self.fonts.width(letter, &style.family, style.style) * style.size.points()
+    }
+
+    /// Something that cannot be seen on a line, which reaches `below` further
+    /// down than the letters of `style` do and so keeps as much room under the
+    /// line.
+    pub(crate) fn room_below(&self, style: &TextStyle, below: f64) -> String {
+        let down = points(
+            self.reach(style)
+                .descent
+                .mul_add(style.size.points(), below),
+        );
+        format!("box(width: 0pt, height: {down}, baseline: {down})")
+    }
+
     /// Everything the engine has to know to set text in `style`.
     ///
     /// The edges of a line are given as lengths and not left to the engine,
@@ -96,7 +114,7 @@ impl<'a> Styles<'a> {
             ("kerning", style.kerning.to_string()),
             (
                 "top-edge",
-                points(reach.ascent.mul_add(size, half_leading(style))),
+                points(reach.above().mul_add(size, half_leading(style))),
             ),
             ("bottom-edge", points(-reach.descent * size)),
         ]
@@ -108,7 +126,7 @@ impl<'a> Styles<'a> {
         let [upper, lower] = [above, style].map(|style| {
             let reach = self.reach(style);
             let size = style.size.points();
-            (reach.ascent * size, reach.descent * size)
+            (reach.above() * size, reach.descent * size)
         });
         vec![
             (
@@ -268,18 +286,34 @@ pub(crate) fn listed(arguments: &Arguments) -> String {
 }
 
 /// A line the engine strokes, with its thickness, colour and pattern.
+///
+/// Of a double line this is the colour and the thickness of each: what draws it
+/// knows where the two are.
 pub(crate) fn stroke(rule: &RuleStyle) -> String {
+    let width = rule.width.points();
     let pattern = match rule.style {
-        LineStyle::Solid | LineStyle::Double => "solid",
-        LineStyle::Dashed => "dashed",
-        LineStyle::Dotted => "dotted",
+        LineStyle::Solid | LineStyle::Double => string_literal("solid"),
+        LineStyle::Dashed => format!("({dash}, {dash})", dash = points(width * 4.0)),
+        LineStyle::Dotted => format!("({dot}, {dot})", dot = points(width)),
     };
     format!(
-        "(paint: {}, thickness: {}, dash: {})",
+        "(paint: {}, thickness: {}, dash: {pattern})",
         color(rule.color),
-        points(rule.width.points()),
-        string_literal(pattern)
+        points(width),
     )
+}
+
+/// The lines a rule across the page is drawn with: how far below its middle
+/// each is, and its stroke. A double one is two, each a third as thick.
+pub(crate) fn strokes_across(rule: &RuleStyle) -> Vec<(f64, String)> {
+    let third = rule.width.points() / 3.0;
+    match Distance::from_points(third) {
+        Ok(width) if rule.style == LineStyle::Double => {
+            let line = stroke(&RuleStyle { width, ..*rule });
+            vec![(-third, line.clone()), (third, line)]
+        }
+        _ => vec![(0.0, stroke(rule))],
+    }
 }
 
 /// A colour as an engine value.

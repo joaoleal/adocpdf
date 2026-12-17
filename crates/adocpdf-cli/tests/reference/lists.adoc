@@ -1,0 +1,65 @@
+= Lists
+:!example-caption:
+
+== First
+
+Before the first.
+
+* One
+* Two
+* Three
+
+Between two lists.
+
+. One
+. Two
+. Three
+
+.With a title
+* One
++
+A paragraph that is attached.
+* Two
+[arabic]
+. Two and one
+. Two and two
+* Three
+
+A paragraph before this one.
+
+* One
+[arabic]
+. One and one
+. One and two
+* Two
++
+----
+attached code
+----
+* Three
++
+====
+An example in it.
+====
+
+//-
+
+* [x] Done
+* [ ] Open
+
+//-
+
+[start=9]
+. Nine
+. Ten
+. Eleven
+
+After the last.
+
+== A section
+
+* One
+
+== Another section
+
+Text.

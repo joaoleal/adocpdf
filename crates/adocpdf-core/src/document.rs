@@ -651,6 +651,7 @@ pub enum VerbatimKind {
 pub struct Verbatim {
     kind: VerbatimKind,
     content: String,
+    fitted: bool,
 }
 
 impl Verbatim {
@@ -660,7 +661,21 @@ impl Verbatim {
         Self {
             kind,
             content: content.into(),
+            fitted: false,
         }
+    }
+
+    /// Asks for text small enough for its longest line.
+    #[must_use]
+    pub const fn fitted(mut self, fitted: bool) -> Self {
+        self.fitted = fitted;
+        self
+    }
+
+    /// Whether its text is made small enough for its longest line.
+    #[must_use]
+    pub const fn is_fitted(&self) -> bool {
+        self.fitted
     }
 
     /// What kind of block it is.

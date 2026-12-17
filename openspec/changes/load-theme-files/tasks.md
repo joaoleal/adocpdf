@@ -66,7 +66,9 @@ own theme needs.
       `adocpdf-typst`; let a section name any theme. Verified by the stored
       expected files of documents that use them being unchanged.
       Done: both are files and `themes.rs` is gone. Their recorded layouts
-      changed with the default theme they extend. Open: any theme for a section.
+      changed with the default theme they extend. A section whose theme changes
+      only the page's colour starts a new page in it, as the user decided on
+      2026-12-17. Open: any theme for a section.
 
 ## 4. Choosing a theme
 

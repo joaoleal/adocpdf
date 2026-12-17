@@ -1,4 +1,4 @@
---- 20 lines of preamble.expected ---
+--- 35 lines of preamble.expected ---
 #par("Press " + "Ctrl+C" + " or " + "F11" + ", click " + "OK" + ", choose " + "File ▸ Save" + " or " + "File ▸ Export ▸ PDF" + ".")
 
 --- skipped ---

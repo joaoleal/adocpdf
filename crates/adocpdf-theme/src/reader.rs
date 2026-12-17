@@ -2,7 +2,9 @@
 
 use std::cell::RefCell;
 
+use adocpdf_core::block_look::{BlockLook, Border, BoxLook};
 use adocpdf_core::length::Length;
+use adocpdf_core::look::VerticalAlignment;
 use adocpdf_core::presentation::Alignment;
 use adocpdf_core::style::{
     Color, Decoration, DecorationLine, Distance, Edges, Factor, FontStyle, InlineBorder,
@@ -226,18 +228,71 @@ impl<'a> Reader<'a> {
 
     /// The rule a category draws, where it has a width and a colour.
     pub(crate) fn rule(&self, category: &str) -> Option<RuleStyle> {
-        let key = |property: &str| format!("{category}_{property}");
-        let width = self
-            .distance(&key("width"))
-            .filter(|width| width.points() > 0.0)?;
-        let color = self
-            .color(&key("color"))
-            .or_else(|| self.color("base_border_color"))?;
+        self.rule_as_thick_as(&format!("{category}_width"), category)
+    }
+
+    /// The rule a category draws, where its width has a key of its own.
+    pub(crate) fn rule_as_thick_as(&self, width: &str, category: &str) -> Option<RuleStyle> {
+        let width = self.distance(width).filter(|width| width.points() > 0.0)?;
         Some(RuleStyle {
             width,
-            color,
-            style: self.read(&key("style"), line_style).unwrap_or_default(),
+            color: self.line_color(category)?,
+            style: self.line_style(category),
         })
+    }
+
+    /// The colour of the line of a category. The wish for none is not the same
+    /// as saying nothing, which leaves the colour every border has.
+    fn line_color(&self, category: &str) -> Option<Color> {
+        self.read(&format!("{category}_color"), paint)
+            .unwrap_or_else(|| self.color("base_border_color"))
+    }
+
+    fn line_style(&self, category: &str) -> LineStyle {
+        self.read(&format!("{category}_style"), line_style)
+            .unwrap_or_default()
+    }
+
+    /// What a category draws behind and around its blocks.
+    ///
+    /// With a width for each side the corners are square, whatever the theme
+    /// says about them, as in the reference.
+    pub(crate) fn frame(&self, category: &str) -> BoxLook {
+        let key = |property: &str| format!("{category}_{property}");
+        let width = key("border_width");
+        let by_side = self
+            .read(&width, |value| Some(matches!(value, Value::List(_))))
+            .unwrap_or_default();
+        let drawn = |widths: &Edges| {
+            [widths.top, widths.right, widths.bottom, widths.left]
+                .iter()
+                .any(|width| width.points() > 0.0)
+        };
+        let border = self.read(&width, edges).filter(drawn).and_then(|widths| {
+            Some(Border {
+                widths,
+                color: self.line_color(&key("border"))?,
+                style: self.line_style(&key("border")),
+            })
+        });
+        BoxLook {
+            background: self.color(&key("background_color")),
+            border,
+            radius: if by_side {
+                Distance::ZERO
+            } else {
+                self.distance_or_zero(&key("border_radius"))
+            },
+            padding: self.edges(&key("padding")),
+        }
+    }
+
+    /// How a category sets its blocks: their text and what is around them.
+    pub(crate) fn block(&self, category: &str) -> BlockLook {
+        BlockLook {
+            text: self.change(&[category]),
+            frame: self.frame(category),
+        }
     }
 }
 
@@ -335,7 +390,7 @@ fn line_style(value: &Value) -> Option<LineStyle> {
     }
 }
 
-fn edges(value: &Value) -> Option<Edges> {
+pub(crate) fn edges(value: &Value) -> Option<Edges> {
     let side = |value: &Value| match value {
         Value::Null => Some(Distance::ZERO),
         other => distance(other),
@@ -351,6 +406,16 @@ fn edges(value: &Value) -> Option<Edges> {
         bottom,
         left,
     })
+}
+
+/// Where something is in the height it has.
+pub(crate) fn place_in_height(value: &Value) -> Option<VerticalAlignment> {
+    match word(value)? {
+        "top" => Some(VerticalAlignment::Top),
+        "middle" | "center" => Some(VerticalAlignment::Middle),
+        "bottom" => Some(VerticalAlignment::Bottom),
+        _ => None,
+    }
 }
 
 /// How far down something is: a distance, or a share of the area inside the

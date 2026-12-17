@@ -1,4 +1,4 @@
---- 20 lines of preamble.expected ---
+--- 35 lines of preamble.expected ---
 #par("Text " + "with an anchor and " + "another.")
 #v(12.75pt, weak: true)
 #par("An " + " macro.")

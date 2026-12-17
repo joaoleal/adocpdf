@@ -1,4 +1,4 @@
---- 20 lines of preamble.expected ---
+--- 35 lines of preamble.expected ---
 #v(4.8pt, weak: true)
 #{
   show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
@@ -22,41 +22,72 @@
 #v(12.75pt, weak: true)
 #block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "Title §")))
 #v(4.7125pt, weak: true)
-#list(spacing: 6.75pt,
+#list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
 list.item([
-#("Item C++")
-#v(6.75pt, weak: true)
-#terms(spacing: 6.75pt,
-terms.item("Term §", "Description C++"),
+#par("Item C++")
+#v(12.75pt, weak: true)
+#terms(separator: [], indent: 0pt, hanging-indent: 0pt, spacing: 0pt,
+terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term §"))), v(3.75pt) + pad(left: 15pt, [
+#par("Description C++")
+])),
 )
 ]),
 )
 #v(12.75pt, weak: true)
+#block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
+#v(11pt)
 #{
-  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 10.835pt, bottom-edge: -1.54pt)
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.825pt, bottom-edge: -1.54pt)
+  show raw.line: it => if it.number == it.count { it + box(width: 0pt, height: 13.915pt, baseline: 13.915pt) } else { it }
   set par(leading: 1.375pt, justify: false)
-  block(width: 100%, inset: (x: 5.25pt, top: 5.25pt, bottom: 6.625pt), raw(block: true, lang: none, "&#167; C++ §"))
+  raw(block: true, lang: none, "&#167; C++ §")
 }
-#v(12pt, weak: true)
+#place(right, dx: 11pt, context {
+  let (from, to) = (locate(<box-1>).position(), here().position())
+  if from.page != to.page {
+    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
+  }
+})
+]))<box-1>#v(12pt, weak: true)
+#block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
+#v(11pt)
 #{
-  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 10.835pt, bottom-edge: -1.54pt)
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.825pt, bottom-edge: -1.54pt)
+  show raw.line: it => if it.number == it.count { it + box(width: 0pt, height: 13.915pt, baseline: 13.915pt) } else { it }
   set par(leading: 1.375pt, justify: false)
-  block(width: 100%, inset: (x: 5.25pt, top: 5.25pt, bottom: 6.625pt), raw(block: true, lang: none, "§ C++ §"))
+  raw(block: true, lang: none, "§ C++ §")
 }
-#v(12pt, weak: true)
+#place(right, dx: 11pt, context {
+  let (from, to) = (locate(<box-2>).position(), here().position())
+  if from.page != to.page {
+    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
+  }
+})
+]))<box-2>#v(12pt, weak: true)
+#block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
+#v(11pt)
 #{
-  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 10.835pt, bottom-edge: -1.54pt)
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.825pt, bottom-edge: -1.54pt)
+  show raw.line: it => if it.number == it.count { it + box(width: 0pt, height: 13.915pt, baseline: 13.915pt) } else { it }
   set par(leading: 1.375pt, justify: false)
-  block(width: 100%, inset: (x: 5.25pt, top: 5.25pt, bottom: 6.625pt), raw(block: true, lang: none, "{co} {cpp} &#167;"))
+  raw(block: true, lang: none, "{co} {cpp} &#167;")
 }
-#v(12pt, weak: true)
-#block(width: 100%, inset: (left: 21pt, right: 21pt), [
+#place(right, dx: 11pt, context {
+  let (from, to) = (locate(<box-3>).position(), here().position())
+  if from.page != to.page {
+    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
+  }
+})
+]))<box-3>#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("Body ’.")
-#v(12.75pt, weak: true)
-#par(justify: false, text(style: "italic", "\u{2014} " + "Ann §" + ", " + "Book C++"))
-#v(0.75pt)
-])
-
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann §" + ", " + "Book C++"))
+#v(3.642857pt)
+])))
 --- skipped ---
 link at 13:1
 inline image at 20:1

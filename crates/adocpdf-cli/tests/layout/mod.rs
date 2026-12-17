@@ -17,6 +17,7 @@
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::Document;
+use adocpdf_core::look::Look;
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::{LayoutPlan, plan_document};
 use adocpdf_domain::ports::{
@@ -27,6 +28,7 @@ use adocpdf_typst::emitter::emit;
 use adocpdf_typst::fonts::Fonts;
 use adocpdf_typst::renderer::TypstRenderer;
 use adocpdf_typst::world::InMemoryWorld;
+use typst::foundations::Smart;
 use typst::layout::{Abs, Frame, FrameItem, Point};
 use typst::text::TextItem;
 use typst::visualize::{Geometry, Paint};
@@ -65,6 +67,9 @@ pub struct Run {
     /// a line ends is asking the page rather than estimating from a character
     /// count.
     pub width: f64,
+    /// How far the run advances without the spaces at its end, in points:
+    /// where a line's last word ends.
+    pub inked: f64,
 }
 
 impl Run {
@@ -116,6 +121,8 @@ pub struct Shape {
     pub color: String,
     /// How thick the line is, in points, where it is one and not a surface.
     pub stroke: Option<f64>,
+    /// Whether the line is in dashes or dots.
+    pub dashed: bool,
 }
 
 /// The bottom margin of every theme that ships, in points: 0.67 inches.
@@ -140,6 +147,8 @@ pub struct Page {
     pub boxes: usize,
     /// How far down the page the lowest of them reaches, in points.
     pub boxes_end: f64,
+    /// The colour of the page, where it has one.
+    pub background: Option<String>,
     /// The page's width in points.
     pub width: f64,
     /// The page's height in points.
@@ -202,6 +211,15 @@ pub fn built_in_themes() -> ThemeSet {
         .themes
 }
 
+/// The default theme with changes made to its look.
+pub fn changed(change: impl FnOnce(&mut Look)) -> ThemeSet {
+    let themes = built_in_themes();
+    let default = themes.default_theme().clone();
+    let mut look = default.look().clone();
+    change(&mut look);
+    ThemeSet::new(default.with_look(look)).with_fonts(themes.fonts().clone())
+}
+
 /// Renders `source` under `themes` and returns its pages.
 ///
 /// # Panics
@@ -251,6 +269,10 @@ fn laid_out(document: &Document, themes: &ThemeSet) -> Vec<Page> {
                 shapes,
                 boxes: boxes.len(),
                 boxes_end: boxes.into_iter().fold(0.0, f64::max),
+                background: match &page.fill {
+                    Smart::Custom(Some(paint)) => Some(hexadecimal(paint)),
+                    _ => None,
+                },
                 width: page.frame.width().to_pt(),
                 height: page.frame.height().to_pt(),
             }
@@ -374,6 +396,7 @@ fn collect(
                 color: hexadecimal(&text.fill),
                 size: text.size.to_pt(),
                 width: text.width().to_pt(),
+                inked: (text.width() - trailing_spaces(text)).to_pt(),
             }),
             FrameItem::Shape(shape, _) => {
                 if let Geometry::Line(end) = shape.geometry
@@ -419,16 +442,33 @@ fn collect_shapes(frame: &Frame, origin: Point, shapes: &mut Vec<Shape>) {
                     place,
                     color: hexadecimal(fill),
                     stroke: None,
+                    dashed: false,
                 }));
-                shapes.extend(shape.stroke.iter().map(|stroke| Shape {
-                    place,
-                    color: hexadecimal(&stroke.paint),
-                    stroke: Some(stroke.thickness.to_pt()),
+                shapes.extend(shape.stroke.iter().map(|stroke| {
+                    Shape {
+                        place,
+                        color: hexadecimal(&stroke.paint),
+                        stroke: Some(stroke.thickness.to_pt()),
+                        dashed: stroke
+                            .dash
+                            .as_ref()
+                            .is_some_and(|dash| !dash.array.is_empty()),
+                    }
                 }));
             }
             _ => {}
         }
     }
+}
+
+/// How far the spaces at the end of `text` advance.
+fn trailing_spaces(text: &TextItem) -> Abs {
+    text.glyphs
+        .iter()
+        .rev()
+        .take_while(|glyph| text.text[glyph.range()].trim().is_empty())
+        .map(|glyph| glyph.x_advance.at(text.size))
+        .sum()
 }
 
 /// What the PDF calls the font a run is in: the sixth name a font file has.

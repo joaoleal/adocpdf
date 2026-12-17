@@ -1,0 +1,63 @@
+= Boxes
+:!example-caption:
+
+== First
+
+Before the first box.
+
+====
+An example of one line.
+====
+
+.A titled example
+====
+The first paragraph.
+
+The second paragraph.
+====
+
+Between two boxes.
+
+****
+A sidebar of one line.
+****
+
+.A titled sidebar
+****
+The first paragraph.
+
+The second paragraph.
+****
+
+.An open block
+--
+Inside an open block.
+
+The second in it.
+--
+
+====
+Around a sidebar.
+
+****
+Inside an example.
+****
+
+Below the sidebar.
+
+****
+The last thing in it.
+****
+====
+
+After the last box.
+
+== A section
+
+====
+Above a heading.
+====
+
+== Another section
+
+Text.

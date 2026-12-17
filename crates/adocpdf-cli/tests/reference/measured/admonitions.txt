@@ -1,0 +1,31 @@
+text 1 209.67 64.84 175.93 27.00 NotoSerif-Bold 333333 "Admonitions"
+text 1 48.24 111.82 52.49 22.00 NotoSerif-Bold 333333 "First"
+text 1 48.24 141.00 77.61 10.50 NotoSerif 333333 "Before the first."
+shape 1 89.99 156.82 0.00 23.78 stroke EEEEEE 0.50
+text 1 60.24 172.78 17.74 10.50 NotoSerif-Bold 333333 "TIP"
+text 1 101.99 172.78 44.52 10.50 NotoSerif 333333 "One line."
+shape 1 102.26 192.60 0.00 70.55 stroke EEEEEE 0.50
+text 1 60.24 231.95 30.02 10.50 NotoSerif-Bold 333333 "NOTE"
+text 1 114.26 207.97 52.36 9.98 NotoSerif-Italic 333333 "With a title"
+text 1 114.26 227.55 99.72 10.50 NotoSerif 333333 "The first paragraph."
+text 1 114.26 255.34 113.90 10.50 NotoSerif 333333 "The second paragraph."
+shape 1 126.94 275.15 0.00 73.34 stroke EEEEEE 0.50
+text 1 60.24 315.90 54.70 10.50 NotoSerif-Bold 333333 "WARNING"
+text 1 138.94 291.12 60.60 10.50 NotoSerif 333333 "Above a list."
+text 1 147.58 318.90 3.29 10.50 NotoSerif 333333 "•"
+text 1 156.94 318.90 20.18 10.50 NotoSerif 333333 "One"
+text 1 147.58 340.68 3.29 10.50 NotoSerif 333333 "•"
+text 1 156.94 340.68 21.53 10.50 NotoSerif 333333 "Two"
+shape 1 137.84 360.49 0.00 94.55 stroke EEEEEE 0.50
+text 1 60.24 411.84 65.60 10.50 NotoSerif-Bold 333333 "IMPORTANT"
+text 1 149.84 376.46 95.14 10.50 NotoSerif 333333 "Above an example."
+text 1 149.84 403.64 26.53 9.98 NotoSerif-Italic 333333 "Titled"
+shape 1 149.84 411.26 385.20 39.78 fill FFFFFF
+shape 1 149.84 411.26 385.20 39.78 stroke EEEEEE 0.75
+text 1 161.84 435.23 43.16 10.50 NotoSerif 333333 "Inside it."
+shape 1 122.36 467.04 0.00 23.78 stroke EEEEEE 0.50
+text 1 60.24 483.01 50.12 10.50 NotoSerif-Bold 333333 "CAUTION"
+text 1 134.36 483.01 41.63 10.50 NotoSerif 333333 "The last."
+text 1 48.24 514.79 67.16 10.50 NotoSerif 333333 "After the last."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"
