@@ -399,8 +399,7 @@ fn inline_formatting_works_inside_every_container() {
 
 mod rendered {
     use super::layout;
-    use adocpdf_core::theme::{Theme, ThemeSet, built_in_default_theme};
-    use adocpdf_core::typography::{FontFamily, Typography};
+    use adocpdf_core::theme::ThemeSet;
 
     /// Renders a source document and returns the text of each page.
     ///
@@ -422,22 +421,19 @@ mod rendered {
             .families()
     }
 
-    /// A theme whose monospace family is deliberately *not* the engine's own
-    /// default, so that a rule which fails to name it is visible.
+    /// Themes whose code is in a family that is deliberately *not* the engine's
+    /// own default for it, so that a rule which fails to name it is visible.
     ///
-    /// `DejaVu Sans` is a proportional face and a strange choice for verbatim
-    /// text. That is the point: both families are embedded, so the theme is
-    /// valid, and only a renderer that honours the theme will use it.
+    /// Noto Serif is a proportional face and a strange choice for verbatim
+    /// text. That is the point: the theme is valid, and only a renderer that
+    /// honours it will use that face.
     fn theme_with_proportional_verbatim() -> ThemeSet {
-        let default = built_in_default_theme();
-        let typography = Typography::new(
-            default.typography().family().clone(),
-            default.typography().size(),
-            default.typography().leading(),
-        )
-        .with_monospace_family(FontFamily::new("DejaVu Sans").expect("a real family"));
+        let themes = layout::built_in_themes();
+        let default = themes.default_theme();
+        let mut look = default.look().clone();
+        look.code.family = Some(default.typography().text.family.clone());
 
-        ThemeSet::new(Theme::new(*default.geometry(), typography))
+        ThemeSet::new(default.clone().with_look(look)).with_fonts(themes.fonts().clone())
     }
 
     #[test]
@@ -610,7 +606,7 @@ code
         assert!(
             families
                 .iter()
-                .any(|family| family.eq_ignore_ascii_case("DejaVu Sans")),
+                .any(|family| family.eq_ignore_ascii_case("Noto Serif")),
             "the theme's monospace family must reach the page, got: {families:?}"
         );
         assert!(

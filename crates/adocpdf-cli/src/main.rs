@@ -27,8 +27,8 @@ use adocpdf_domain::render_document::RenderDocument;
 use adocpdf_host::clock::{FixedClock, SystemClock};
 use adocpdf_host::path_resolver::FilesystemPathResolver;
 use adocpdf_host::source_store::FilesystemSourceStore;
+use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::renderer::TypstRenderer;
-use adocpdf_typst::themes::BuiltInThemes;
 use clap::Parser as _;
 
 use crate::cli::Cli;
@@ -49,7 +49,7 @@ fn main() -> ExitCode {
     let resolver = FilesystemPathResolver::new();
     let sources = FilesystemSourceStore::new();
     let parser = AsciidocParser::new();
-    let themes = BuiltInThemes::new();
+    let themes = ShippedThemes::new();
     let renderer = TypstRenderer::new();
 
     let use_case = RenderDocument::new(

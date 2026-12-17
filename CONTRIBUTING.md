@@ -131,12 +131,14 @@ checked-in guard reading `architecture.toml`:
 | `adocpdf-adapters` | interface adapters | domain, shared |
 | `adocpdf-asciidoc` | frameworks | core, domain, adapters |
 | `adocpdf-typst` | frameworks | core, domain |
+| `adocpdf-theme` | frameworks | core, domain |
 | `adocpdf-host` | frameworks | domain, adapters |
-| `adocpdf-cli` | frameworks (delivery) | core, domain, shared, adapters, asciidoc, host, typst |
-| `adocpdf-wasm` | frameworks (delivery) | core, domain, shared, typst |
+| `adocpdf-cli` | frameworks (delivery) | core, domain, shared, adapters, asciidoc, host, theme, typst |
+| `adocpdf-wasm` | frameworks (delivery) | core, domain, shared, theme, typst |
 
 Each external technology is confined to one crate in production code:
-`asciidoc-parser` to `adocpdf-asciidoc`, Typst to `adocpdf-typst`.
+`asciidoc-parser` to `adocpdf-asciidoc`, Typst to `adocpdf-typst`,
+`saphyr-parser` to `adocpdf-theme`.
 `adocpdf-cli` is additionally permitted `typst` and `typst-layout` for the
 layout tests, which read the engine's own frames; nothing under its `src/` names
 them.

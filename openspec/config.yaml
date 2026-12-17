@@ -62,9 +62,11 @@ context: |
     adocpdf-adapters  -> domain, shared               [interface adapters]
     adocpdf-asciidoc  -> core, domain, adapters       [frameworks]
     adocpdf-typst     -> core, domain                 [frameworks]
+    adocpdf-theme     -> core, domain                 [frameworks]
     adocpdf-host      -> domain, adapters             [frameworks]
-    adocpdf-cli       -> core, domain, shared, adapters, asciidoc, host, typst
-    adocpdf-wasm      -> core, domain, shared, typst
+    adocpdf-cli       -> core, domain, shared, adapters, asciidoc, host, theme,
+                         typst
+    adocpdf-wasm      -> core, domain, shared, theme, typst
 
   - `adocpdf-core` is the innermost ring: the document and theme model, zero
     dependencies. Any layer may depend inward on it.
@@ -77,11 +79,11 @@ context: |
   - `adocpdf-adapters` is the interface-adapter ring: the DTO mapping and the
     calendar arithmetic the AsciiDoc adapter and the host clock share. It names
     no engine and no filesystem.
-  - `adocpdf-asciidoc`, `adocpdf-typst` and `adocpdf-host` are the frameworks
-    ring: they implement domain ports, catch external errors at the boundary and
+  - `adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-theme` and `adocpdf-host` are
+    the frameworks ring: they implement domain ports, catch external errors at the boundary and
     map them to typed domain errors. Each external technology lives in exactly
     one of them in production code — `asciidoc-parser` in `adocpdf-asciidoc`,
-    Typst in `adocpdf-typst`, the filesystem and the wall clock in
+    Typst in `adocpdf-typst`, `saphyr-parser` in `adocpdf-theme`, the filesystem and the wall clock in
     `adocpdf-host`.
   - Delivery crates (`cli`, `wasm`) are composition roots: they construct
     adapters and inject them. No business logic. `adocpdf-cli` is also permitted
@@ -100,8 +102,8 @@ context: |
   - Value objects validate on construction and are immutable after. An invalid
     value must not be representable.
   - Ports are traits owned by the domain; adapters live in the frameworks ring
-    (`adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-host`) and are injected at a
-    composition root. No DI framework, no global singletons.
+    (`adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-theme`, `adocpdf-host`) and
+    are injected at a composition root. No DI framework, no global singletons.
   - Testing: domain use cases are tested with hand-written in-memory fakes, not
     a mocking crate. Adapters get integration tests against real I/O.
   - Test names describe behaviour. Never name a test after a task or

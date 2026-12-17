@@ -1,25 +1,13 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
-}
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#par("A " + underline("underlined") + " and " + strike("struck") + " span.")
-#par("A " + text(size: 1.2em, "larger") + " and " + text(size: 0.85em, "smaller") + " span.")
-#par("A " + underline(strong("bold underline")) + " and " + strike(emph("struck emphasis")) + ".")
+--- 20 lines of preamble.expected ---
+#par("A " + underline(evade: false, offset: 1.25pt, stroke: 1pt + rgb("#333333"), "underlined") + " and " + strike(offset: -3.3642pt, stroke: 1pt + rgb("#333333"), "struck") + " span.")
+#v(12.75pt, weak: true)
+#par("A " + text(size: 12.6pt, "larger") + " and " + text(size: 8.4pt, "smaller") + " span.")
+#v(12.75pt, weak: true)
+#par("A " + underline(evade: false, offset: 1.25pt, stroke: 1pt + rgb("#333333"), strong(delta: 0, text(weight: "bold", "bold underline"))) + " and " + strike(offset: -3.3642pt, stroke: 1pt + rgb("#333333"), emph("struck emphasis")) + ".")
+#v(12.75pt, weak: true)
 #par("A " + "unknown role" + " keeps its text.")
-#par("A " + strike(underline("two roles")) + " span.")
+#v(12.75pt, weak: true)
+#par("A " + strike(offset: -3.3642pt, stroke: 1pt + rgb("#333333"), underline(evade: false, offset: 1.25pt, stroke: 1pt + rgb("#333333"), "two roles")) + " span.")
 
 --- skipped ---
 role "mystery" at 7:1

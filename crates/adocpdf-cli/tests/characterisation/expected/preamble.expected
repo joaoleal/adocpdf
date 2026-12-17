@@ -1,0 +1,22 @@
+--- markup ---
+#set block(above: 0pt, below: 0pt)
+#set text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, fallback: false, ligatures: false, overhang: false, hyphenate: false, costs: (orphan: 100%, widow: 100%))
+#set par(spacing: 0pt, leading: 0.75pt, linebreaks: "optimized", justify: true)
+#set align(left)
+#let folio(at) = {
+  let first = 1 + 0
+  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
+}
+#let foot(across, before, after, below) = context {
+  let at = here().page()
+  let first = 1 + 0
+  if first != none and at >= first {
+    let edge = below - 30pt
+    let (pattern, number) = folio(at)
+    place(top + left, dx: 0pt, dy: edge, line(length: across - before - after, stroke: (paint: rgb("#dddddd"), thickness: 0.25pt, dash: "solid")))
+    place(top + left, dx: 1pt, dy: edge + 6.125pt, block(width: across - before - after - 2pt, height: 23.875pt, align((if calc.odd(number) { right } else { left }) + top, text(font: ("Noto Serif", "DejaVu Sans"), size: 9pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 9.612pt, bottom-edge: -2.628pt, numbering(pattern, number)))))
+  }
+}
+#set page(width: 595.28pt, height: 841.89pt, margin: (top: 36pt, right: 48.24pt, bottom: 48.24pt, left: 48.24pt), footer-descent: 0pt, footer: foot(595.28pt, 48.24pt, 48.24pt, 48.24pt))
+
+--- skipped ---

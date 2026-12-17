@@ -10,6 +10,7 @@ use adocpdf_core::document::{
     AdmonitionKind, Block, BreakKind, ContainerKind, ContentsDepth, Doctype, Document,
     HeadingLevel, InlineNode, InlineText, List, ListKind, Part, QuotationKind, Section, Verbatim,
 };
+use adocpdf_core::fonts::FontCatalog;
 use adocpdf_core::header::Revision;
 use adocpdf_core::presentation::{ListPresentation, ParagraphPresentation};
 use adocpdf_core::settings::{DocumentSettings, StartAt, TitlePage};
@@ -113,7 +114,7 @@ pub enum PlanItem {
     /// Everything after this point is set under a different theme.
     ThemeChange {
         /// The theme now in effect.
-        theme: Theme,
+        theme: Box<Theme>,
         /// What kind of change it is, and so whether a page break follows.
         transition: ThemeTransition,
     },
@@ -205,6 +206,7 @@ pub enum GroupKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutPlan {
     initial: Theme,
+    fonts: FontCatalog,
     pagination: Pagination,
     items: Vec<PlanItem>,
 }
@@ -214,6 +216,12 @@ impl LayoutPlan {
     #[must_use]
     pub fn initial_theme(&self) -> &Theme {
         &self.initial
+    }
+
+    /// The fonts the themes in the plan bring with them.
+    #[must_use]
+    pub const fn fonts(&self) -> &FontCatalog {
+        &self.fonts
     }
 
     /// How the pages are numbered.
@@ -299,6 +307,7 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
 
     Ok(LayoutPlan {
         initial: themes.default_theme().clone(),
+        fonts: themes.fonts().clone(),
         pagination,
         items: planner.items,
     })
@@ -451,7 +460,7 @@ impl Planner {
         if let (Some(theme), Some(transition)) = (owed.theme, transition) {
             if transition.requires_emission() {
                 self.items.push(PlanItem::ThemeChange {
-                    theme: theme.clone(),
+                    theme: Box::new(theme.clone()),
                     transition,
                 });
             }
@@ -909,8 +918,8 @@ mod tests {
     use adocpdf_core::length::Length;
     use adocpdf_core::numbering::{PartNumber, SectionNumber};
     use adocpdf_core::settings::Setting;
-    use adocpdf_core::theme::{ThemeId, built_in_default_theme};
-    use adocpdf_core::typography::{FontFamily, Typography};
+    use adocpdf_core::theme::{ThemeId, plain_theme};
+    use adocpdf_core::typography::FontFamily;
 
     use super::*;
 
@@ -933,25 +942,21 @@ mod tests {
             Margins::uniform(Length::from_millimeters(20.0).unwrap()),
         )
         .unwrap();
-        Theme::new(geometry, built_in_default_theme().typography().clone())
+        Theme::new(geometry, plain_theme().typography().clone())
     }
 
     fn restyled_theme() -> Theme {
-        Theme::new(
-            *built_in_default_theme().geometry(),
-            Typography::new(
-                FontFamily::new("Noto Serif").unwrap(),
-                Length::from_points(13.0).unwrap(),
-                Length::from_points(18.0).unwrap(),
-            ),
-        )
+        let mut typography = plain_theme().typography().clone();
+        typography.text.family = FontFamily::new("Noto Serif").unwrap();
+        typography.text.size = Length::from_points(13.0).unwrap();
+        Theme::new(*plain_theme().geometry(), typography)
     }
 
     fn themes() -> ThemeSet {
         ThemeSet::default()
             .with(ThemeId::new("wide").unwrap(), wide_theme())
             .with(ThemeId::new("restyled").unwrap(), restyled_theme())
-            .with(ThemeId::new("same").unwrap(), built_in_default_theme())
+            .with(ThemeId::new("same").unwrap(), plain_theme())
     }
 
     fn transitions(plan: &LayoutPlan) -> Vec<ThemeTransition> {
@@ -972,7 +977,7 @@ mod tests {
 
         let plan = plan_document(&document, &themes()).unwrap();
 
-        assert_eq!(plan.initial_theme(), &built_in_default_theme());
+        assert_eq!(plan.initial_theme(), &plain_theme());
         assert!(
             transitions(&plan).is_empty(),
             "nothing overrides the default, so nothing should change"
@@ -992,7 +997,7 @@ mod tests {
         let PlanItem::ThemeChange { theme, .. } = &plan.items()[0] else {
             panic!("expected the theme change to come before the heading");
         };
-        assert_eq!(theme, &wide_theme());
+        assert_eq!(**theme, wide_theme());
         assert_eq!(
             transitions(&plan).len(),
             1,
@@ -1015,7 +1020,7 @@ mod tests {
             .items()
             .iter()
             .filter_map(|item| match item {
-                PlanItem::ThemeChange { theme, .. } => Some(theme),
+                PlanItem::ThemeChange { theme, .. } => Some(&**theme),
                 _ => None,
             })
             .collect();
@@ -1039,12 +1044,12 @@ mod tests {
             .iter()
             .rev()
             .find_map(|item| match item {
-                PlanItem::ThemeChange { theme, .. } => Some(theme),
+                PlanItem::ThemeChange { theme, .. } => Some(&**theme),
                 _ => None,
             })
             .expect("the outer theme must be restored");
 
-        assert_eq!(last_change, &built_in_default_theme());
+        assert_eq!(last_change, &plain_theme());
     }
 
     #[test]
@@ -1246,7 +1251,7 @@ mod tests {
     #[test]
     fn a_document_s_settings_win_over_its_theme_s() {
         let theme = |title_page| {
-            let theme = built_in_default_theme();
+            let theme = plain_theme();
             let settings = theme
                 .settings()
                 .clone()
@@ -1277,7 +1282,7 @@ mod tests {
 
     #[test]
     fn a_section_s_theme_has_no_say_in_the_document_s_settings() {
-        let quiet = built_in_default_theme();
+        let quiet = plain_theme();
         let settings = quiet.settings().clone().with(Setting::FooterShown(false));
         let themes = ThemeSet::default().with(
             ThemeId::new("quiet").unwrap(),

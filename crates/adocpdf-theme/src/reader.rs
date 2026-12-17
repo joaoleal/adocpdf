@@ -1,0 +1,369 @@
+//! Reading checked values from the settings of a theme.
+
+use std::cell::RefCell;
+
+use adocpdf_core::length::Length;
+use adocpdf_core::presentation::Alignment;
+use adocpdf_core::style::{
+    Color, Decoration, DecorationLine, Distance, Edges, Factor, FontStyle, InlineBorder,
+    InlineLook, LetterCase, LineStyle, Place as Position, RuleStyle, Size, TextChange,
+};
+use adocpdf_core::typography::FontFamily;
+
+use crate::arithmetic::points;
+use crate::page::four;
+use crate::settings::{Place, Settings};
+use crate::value::Value;
+
+/// A key whose value means nothing for what it sets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Meaningless {
+    /// The key, as the reference's guide writes it when flat.
+    pub(crate) key: String,
+    /// What it has.
+    pub(crate) value: String,
+    /// Where it has it.
+    pub(crate) place: Place,
+}
+
+/// What a theme asks a piece of text to be, by the words for it.
+const STYLES: [(&str, FontStyle); 5] = [
+    ("normal", FontStyle::Normal),
+    ("bold", FontStyle::Bold),
+    ("italic", FontStyle::Italic),
+    ("bold_italic", FontStyle::BoldItalic),
+    // Italic, and without the bold of the text around it: see
+    // `InlineLook::replaces_face`.
+    ("normal_italic", FontStyle::Italic),
+];
+
+/// Reads settings, and keeps what it could make nothing of.
+///
+/// A value that means nothing counts as the one that shipped, so one mistake in
+/// an author's file costs one property and never a page.
+#[derive(Debug)]
+pub(crate) struct Reader<'a> {
+    settings: &'a Settings,
+    meaningless: RefCell<Vec<Meaningless>>,
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) const fn new(settings: &'a Settings) -> Self {
+        Self {
+            settings,
+            meaningless: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The settings it reads from.
+    pub(crate) const fn settings(&self) -> &'a Settings {
+        self.settings
+    }
+
+    /// Everything nothing could be made of.
+    #[cfg(test)]
+    pub(crate) fn into_meaningless(self) -> Vec<Meaningless> {
+        self.meaningless.into_inner()
+    }
+
+    /// What `key` has as `read` understands it, where it has anything.
+    pub(crate) fn read<T>(&self, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        let setting = self.settings.get(key)?;
+        if setting.value == Value::Null {
+            return None;
+        }
+        if let Some(value) = read(&setting.value) {
+            return Some(value);
+        }
+        let mut meaningless = self.meaningless.borrow_mut();
+        // Several things can be read from one key, and one report is enough.
+        if !meaningless.iter().any(|known| known.key == key) {
+            meaningless.push(Meaningless {
+                key: key.to_owned(),
+                value: setting.value.to_text(),
+                place: setting.place.clone(),
+            });
+        }
+        setting.shipped.as_ref().and_then(read)
+    }
+
+    /// What the first of `keys` to have anything has.
+    pub(crate) fn first<T>(&self, keys: &[&str], read: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        keys.iter().find_map(|key| self.read(key, &read))
+    }
+
+    pub(crate) fn distance(&self, key: &str) -> Option<Distance> {
+        self.read(key, distance)
+    }
+
+    /// The distance of `key`, or none at all.
+    pub(crate) fn distance_or_zero(&self, key: &str) -> Distance {
+        self.distance(key).unwrap_or_default()
+    }
+
+    pub(crate) fn color(&self, key: &str) -> Option<Color> {
+        self.read(key, paint).flatten()
+    }
+
+    pub(crate) fn alignment(&self, key: &str) -> Option<Alignment> {
+        self.read(key, alignment)
+    }
+
+    pub(crate) fn edges(&self, key: &str) -> Edges {
+        self.read(key, edges).unwrap_or_default()
+    }
+
+    /// The text `key` has. A number is text too.
+    pub(crate) fn text(&self, key: &str) -> Option<String> {
+        self.read(key, |value| Some(value.to_text()))
+    }
+
+    /// What a category says about its text, each property from the first of
+    /// `categories` to have it.
+    pub(crate) fn change(&self, categories: &[&str]) -> TextChange {
+        let keys = |property: &str| -> Vec<String> {
+            categories
+                .iter()
+                .map(|category| format!("{category}_{property}"))
+                .collect()
+        };
+        TextChange {
+            family: self.any(&keys("font_family"), family),
+            size: self.any(&keys("font_size"), |value| self.size(value)),
+            style: self.any(&keys("font_style"), style),
+            color: self.any(&keys("font_color"), paint).flatten(),
+            line_height: self.any(&keys("line_height"), factor),
+            kerning: self.any(&keys("font_kerning"), |value| match word(value)? {
+                "normal" => Some(true),
+                "none" => Some(false),
+                _ => None,
+            }),
+            letter_case: self.any(&keys("text_transform"), letter_case),
+            decoration: self.decoration(categories),
+        }
+    }
+
+    fn any<T>(&self, keys: &[String], read: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        keys.iter().find_map(|key| self.read(key, &read))
+    }
+
+    /// The line a category draws along its text, if it asks for one.
+    fn decoration(&self, categories: &[&str]) -> Option<Decoration> {
+        let find = |property: &str| {
+            categories
+                .iter()
+                .map(|category| format!("{category}_text_decoration{property}"))
+                .collect::<Vec<_>>()
+        };
+        let line = self.any(&find(""), |value| match word(value)? {
+            "underline" => Some(Some(DecorationLine::Underline)),
+            "line-through" => Some(Some(DecorationLine::LineThrough)),
+            "none" => Some(None),
+            _ => None,
+        })??;
+        Some(Decoration {
+            line,
+            color: self.any(&find("_color"), paint).flatten(),
+            width: self
+                .any(&find("_width"), distance)
+                .or_else(|| self.distance("base_text_decoration_width"))
+                .or_else(|| Distance::from_points(1.0).ok())
+                .unwrap_or_default(),
+        })
+    }
+
+    /// A size in points, or one that depends on the text around it.
+    pub(crate) fn size(&self, value: &Value) -> Option<Size> {
+        let text = match value {
+            Value::Number(_) => return Some(Size::Fixed(length(value)?)),
+            Value::Text(text) => text.as_str(),
+            _ => return None,
+        };
+        let number = |text: &str| text.trim().parse::<f64>().ok();
+        let relative = |factor: f64| Some(Size::Relative(Factor::new(factor).ok()?));
+        if let Some(factor) = text.strip_suffix("rem") {
+            let root = self.read("base_font_size", length)?;
+            return Some(Size::Fixed(root.times(Factor::new(number(factor)?).ok()?)));
+        }
+        if let Some(factor) = text.strip_suffix("em") {
+            return relative(number(factor)?);
+        }
+        if let Some(percent) = text.strip_suffix('%') {
+            return relative(number(percent)? / 100.0);
+        }
+        Some(Size::Fixed(length(value)?))
+    }
+
+    /// How a category sets text within a line: its style, and the box behind it.
+    pub(crate) fn inline(&self, category: &str) -> InlineLook {
+        let key = |property: &str| format!("{category}_{property}");
+        let background = self.color(&key("background_color"));
+        let border = self
+            .distance(&key("border_width"))
+            .filter(|width| width.points() > 0.0)
+            .and_then(|width| {
+                let color = self
+                    .color(&key("border_color"))
+                    .or_else(|| self.color("base_border_color"))?;
+                Some(InlineBorder { width, color })
+            });
+        let mut look = InlineLook {
+            text: self.change(&[category]),
+            replaces_face: self
+                .read(&key("font_style"), |value| Some(value.to_text()))
+                .is_some_and(|style| style.starts_with("normal")),
+            background,
+            border,
+            ..InlineLook::default()
+        };
+        // Without anything to draw there is no box for the rest to be about.
+        if background.is_some() || border.is_some() {
+            look.offset = self.distance_or_zero(&key("border_offset"));
+            look.radius = self.distance_or_zero(&key("border_radius"));
+        }
+        look
+    }
+
+    /// The rule a category draws, where it has a width and a colour.
+    pub(crate) fn rule(&self, category: &str) -> Option<RuleStyle> {
+        let key = |property: &str| format!("{category}_{property}");
+        let width = self
+            .distance(&key("width"))
+            .filter(|width| width.points() > 0.0)?;
+        let color = self
+            .color(&key("color"))
+            .or_else(|| self.color("base_border_color"))?;
+        Some(RuleStyle {
+            width,
+            color,
+            style: self.read(&key("style"), line_style).unwrap_or_default(),
+        })
+    }
+}
+
+/// The value as one word.
+fn word(value: &Value) -> Option<&str> {
+    match value {
+        Value::Text(text) => Some(text),
+        _ => None,
+    }
+}
+
+/// A number of points, whether calculated or still with its unit.
+pub(crate) fn measure(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => Some(*number).filter(|number| number.is_finite()),
+        Value::Text(text) => points(text),
+        _ => None,
+    }
+}
+
+pub(crate) fn distance(value: &Value) -> Option<Distance> {
+    Distance::from_points(measure(value)?).ok()
+}
+
+pub(crate) fn length(value: &Value) -> Option<Length> {
+    Length::from_points(measure(value)?).ok()
+}
+
+pub(crate) fn factor(value: &Value) -> Option<Factor> {
+    Factor::new(measure(value)?).ok()
+}
+
+/// A colour, or the wish for none.
+#[allow(
+    clippy::option_option,
+    reason = "no colour is an answer, and not the same as a value that is none"
+)]
+pub(crate) const fn paint(value: &Value) -> Option<Option<Color>> {
+    match value {
+        Value::Color(color) => Some(Some(*color)),
+        Value::Transparent => Some(None),
+        _ => None,
+    }
+}
+
+pub(crate) fn family(value: &Value) -> Option<FontFamily> {
+    FontFamily::new(word(value)?).ok()
+}
+
+pub(crate) fn style(value: &Value) -> Option<FontStyle> {
+    let name = word(value)?;
+    STYLES
+        .iter()
+        .find_map(|(word, style)| (*word == name).then_some(*style))
+}
+
+pub(crate) fn alignment(value: &Value) -> Option<Alignment> {
+    alignment_named(word(value)?)
+}
+
+/// The alignment called `name`.
+pub(crate) fn alignment_named(name: &str) -> Option<Alignment> {
+    match name {
+        "left" => Some(Alignment::Left),
+        "center" => Some(Alignment::Center),
+        "right" => Some(Alignment::Right),
+        "justify" => Some(Alignment::Justify),
+        _ => None,
+    }
+}
+
+/// What is done to letters, where `none` is an answer too.
+#[allow(
+    clippy::option_option,
+    reason = "nothing is an answer, and not the same as a value that is none"
+)]
+pub(crate) fn letter_case(value: &Value) -> Option<Option<LetterCase>> {
+    match word(value)? {
+        "none" => Some(None),
+        "uppercase" => Some(Some(LetterCase::Uppercase)),
+        "lowercase" => Some(Some(LetterCase::Lowercase)),
+        "capitalize" => Some(Some(LetterCase::Capitalize)),
+        "smallcaps" => Some(Some(LetterCase::SmallCaps)),
+        _ => None,
+    }
+}
+
+fn line_style(value: &Value) -> Option<LineStyle> {
+    match word(value)? {
+        "solid" => Some(LineStyle::Solid),
+        "dashed" => Some(LineStyle::Dashed),
+        "dotted" => Some(LineStyle::Dotted),
+        "double" => Some(LineStyle::Double),
+        _ => None,
+    }
+}
+
+fn edges(value: &Value) -> Option<Edges> {
+    let side = |value: &Value| match value {
+        Value::Null => Some(Distance::ZERO),
+        other => distance(other),
+    };
+    let sides = match value {
+        Value::List(items) => items.iter().map(side).collect::<Option<Vec<_>>>()?,
+        other => vec![side(other)?],
+    };
+    let [top, right, bottom, left] = four(&sides)?;
+    Some(Edges {
+        top,
+        right,
+        bottom,
+        left,
+    })
+}
+
+/// How far down something is: a distance, or a share of the area inside the
+/// margins or of the page.
+pub(crate) fn position(value: &Value) -> Option<Position> {
+    let share = |text: &str| Distance::from_points(text.trim().parse().ok()?).ok();
+    if let Value::Text(text) = value {
+        if let Some(percent) = text.strip_suffix("vh") {
+            return Some(Position::PercentOfPage(share(percent)?));
+        }
+        if let Some(percent) = text.strip_suffix('%') {
+            return Some(Position::PercentOfArea(share(percent)?));
+        }
+    }
+    Some(Position::Below(distance(value)?))
+}

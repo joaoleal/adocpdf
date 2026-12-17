@@ -169,7 +169,10 @@ fn the_number_is_on_the_right_of_an_odd_page_and_the_left_of_an_even_one() {
     assert!(first.x > pages[0].width / 2.0, "at {}", first.x);
     assert!(second.x < pages[1].width / 2.0, "at {}", second.x);
     let text = layout::run_containing(&pages[1], "Two");
-    assert!((second.x - text.x).abs() < 0.1, "on the margin");
+    assert!(
+        (second.x - text.x - 1.0).abs() < 0.1,
+        "a point in from the margin, which is the footer's padding"
+    );
     assert!(second.size < text.size);
 }
 

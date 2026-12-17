@@ -1,28 +1,37 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
-}
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#align(center, text(size: 19.8pt, weight: "bold", "The Walking Skeleton"))
-#v(11pt)
+--- 20 lines of preamble.expected ---
+#v(4.8pt, weak: true)
+#align(center, par(leading: 0pt, justify: false, text(size: 27pt, weight: "bold", top-edge: 28.836pt, bottom-edge: -7.884pt, "The Walking Skeleton")))
+#v(10.8pt, weak: true)
 #par("An opening paragraph that proves body text reaches the page.")
-#heading(level: 1, text(size: 17.05pt, "Overview"))
+#v(17.55pt, weak: true)
+#{
+  show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
+    align(left, par(leading: 0pt, justify: false, text(font: ("Noto Serif", "DejaVu Sans"), size: 22pt, weight: "bold", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 23.496pt, bottom-edge: -6.424pt, "Overview")))
+    v(28.8pt)
+  })
+  heading(level: 1, "Overview")
+}
+#v(-18pt)
 #par("Text underneath the first section heading.")
-#heading(level: 2, text(size: 16.06pt, "Nested Detail"))
+#v(17.55pt, weak: true)
+#{
+  show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
+    align(left, par(leading: 0pt, justify: false, text(font: ("Noto Serif", "DejaVu Sans"), size: 18pt, weight: "bold", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 19.224pt, bottom-edge: -5.256pt, "Nested Detail")))
+    v(28.8pt)
+  })
+  heading(level: 2, "Nested Detail")
+}
+#v(-18pt)
 #par("Text underneath a subsection, one level deeper.")
-#heading(level: 1, text(size: 17.05pt, "Second Section"))
+#v(17.55pt, weak: true)
+#{
+  show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
+    align(left, par(leading: 0pt, justify: false, text(font: ("Noto Serif", "DejaVu Sans"), size: 22pt, weight: "bold", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 23.496pt, bottom-edge: -6.424pt, "Second Section")))
+    v(28.8pt)
+  })
+  heading(level: 1, "Second Section")
+}
+#v(-18pt)
 #par("A final paragraph, to prove the document continues past the first section.")
 
 --- skipped ---

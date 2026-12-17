@@ -111,7 +111,43 @@ pub struct SkippedConstruct {
 pub struct ParseOutcome {
     /// The document, containing only supported constructs.
     pub document: adocpdf_core::document::Document,
+    /// What the header asks of the theme.
+    pub theme: ThemeRequest,
     /// Everything left out, in source order.
+    pub skipped: Vec<SkippedConstruct>,
+}
+
+/// The value a document gave an attribute, as it wrote it.
+///
+/// What it means is for the theme repository to say: a page size has the same
+/// names in a theme file as in a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The value.
+    pub value: String,
+    /// Where the document gave it.
+    pub location: SourceLocation,
+}
+
+/// What a document's header asks of its theme.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ThemeRequest {
+    /// The size of its pages.
+    pub page_size: Option<Asked>,
+    /// Which way up they are.
+    pub page_layout: Option<Asked>,
+    /// The margins around the text.
+    pub page_margin: Option<Asked>,
+    /// How the lines of body text sit.
+    pub text_alignment: Option<Asked>,
+}
+
+/// What loading the themes produced.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LoadedThemes {
+    /// The themes, with the fonts they use.
+    pub themes: ThemeSet,
+    /// What the document asked for that means nothing.
     pub skipped: Vec<SkippedConstruct>,
 }
 
@@ -133,13 +169,13 @@ pub trait DocumentParser {
 
 /// Supplies the themes a document may use.
 pub trait ThemeRepository {
-    /// Loads the available themes.
+    /// Loads the available themes, the document's own as `request` asks for it.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::InvalidTheme`] when a theme's settings are not
     /// usable.
-    fn load(&self) -> Result<ThemeSet, DomainError>;
+    fn load(&self, request: &ThemeRequest) -> Result<LoadedThemes, DomainError>;
 }
 
 /// Lays a planned document out and produces PDF bytes.

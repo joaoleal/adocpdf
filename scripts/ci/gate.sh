@@ -30,6 +30,7 @@ readonly WASM_CLEAN_CRATES=(
     adocpdf-domain
     adocpdf-shared
     adocpdf-adapters
+    adocpdf-theme
     adocpdf-wasm
 )
 

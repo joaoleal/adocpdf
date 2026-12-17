@@ -17,7 +17,12 @@
 
 pub mod emitter;
 pub mod fonts;
+mod inline;
+mod lists;
 pub mod markup;
+mod page;
 pub mod renderer;
-pub mod themes;
+mod style;
+#[cfg(test)]
+mod testing;
 pub mod world;

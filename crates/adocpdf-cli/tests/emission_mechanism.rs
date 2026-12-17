@@ -17,18 +17,35 @@
     clippy::indexing_slicing
 )]
 
+use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::ports::Date;
-use adocpdf_typst::fonts::{BODY_FAMILY, EmbeddedFonts};
+use adocpdf_domain::ports::{ThemeRepository, ThemeRequest};
+use adocpdf_theme::ShippedThemes;
+use adocpdf_typst::fonts::Fonts;
 use adocpdf_typst::world::InMemoryWorld;
 use typst::layout::FrameItem;
 use typst::text::{FontWeight, TextItem};
 use typst_layout::PagedDocument;
 
+/// The themes that ship, with their fonts.
+fn themes() -> ThemeSet {
+    ShippedThemes::new()
+        .load(&ThemeRequest::default())
+        .expect("the themes that ship load")
+        .themes
+}
+
+/// The markup of a plan made with them.
+fn emitted(plan: &LayoutPlan) -> String {
+    let fonts = Fonts::load(plan.fonts()).expect("the fonts that ship are fonts");
+    emit(plan, &fonts).markup
+}
+
 /// Lays markup out and returns the text runs the engine produced.
 fn text_runs(markup: &str) -> Vec<(String, FontWeight)> {
     let world = InMemoryWorld::new(
         markup.to_owned(),
-        EmbeddedFonts::load(),
+        Fonts::load(themes().fonts()).expect("the fonts that ship are fonts"),
         Date::new(2026, 8, 20).unwrap(),
     );
 
@@ -57,10 +74,9 @@ fn collect(frame: &typst::layout::Frame, runs: &mut Vec<(String, FontWeight)>) {
 
 /// The markup the emitter would produce for `Hello *world*.`, in code mode.
 fn concatenated_paragraph() -> String {
-    format!(
-        "#set text(font: \"{BODY_FAMILY}\", size: 11pt)\n\
-         #par(text(\"a\") + strong(text(\"b\")))\n"
-    )
+    "#set text(font: \"Noto Serif\", size: 11pt)\n\
+     #par(text(\"a\") + strong(text(\"b\")))\n"
+        .to_owned()
 }
 
 #[test]
@@ -106,28 +122,28 @@ fn a_concatenated_strong_run_is_actually_bold() {
 // The line breaker, and the settings that go with it.
 
 use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
-use adocpdf_core::theme::ThemeSet;
-use adocpdf_domain::document_plan::plan_document;
+use adocpdf_domain::document_plan::{LayoutPlan, plan_document};
 use adocpdf_typst::emitter::emit;
 
 /// A paragraph that the two line breakers lay out differently.
 ///
-/// Not any paragraph will do. On ordinary prose at this measure — A4 with 20mm
-/// margins, set at 11pt, so roughly seventy-five characters to the line —
+/// Not any paragraph will do. On ordinary prose at this measure — that of the
+/// default theme, roughly ninety characters to the line —
 /// greedy and optimal breaking usually agree, and a test built on text where
 /// they agree would pass whether or not the setting had any effect. This text
 /// mixes very long words with very short ones, which is where a greedy pass
 /// paints itself into a corner and an optimal one does not.
 fn paragraph_that_distinguishes_the_breakers() -> String {
     let document = Document::new().with_block(Block::Paragraph(Paragraph::new(InlineText::new(
-        "antidisestablishmentarianism and typesetting counterrevolutionaries a and \
-         measure dog a typesetting incomprehensibilities dog layout \
-         uncharacteristically is dog typesetting and is layout internationalization and \
-         renderer extraordinarily a and layout dog a renderer notwithstanding dog engine \
-         pneumonoultramicroscopicsilicovolcanoconiosis is dog renderer and is engine.",
+        "antidisestablishmentarianism typesetting dog renderer \
+         counterrevolutionaries extraordinarily layout measure a measure layout \
+         extraordinarily counterrevolutionaries renderer dog typesetting \
+         antidisestablishmentarianism antidisestablishmentarianism typesetting dog renderer \
+         counterrevolutionaries extraordinarily layout measure a measure layout \
+         extraordinarily counterrevolutionaries",
     ))));
-    let plan = plan_document(&document, &ThemeSet::default()).expect("a paragraph plans");
-    emit(&plan)
+    let plan = plan_document(&document, &themes()).expect("a paragraph plans");
+    emitted(&plan)
 }
 
 #[test]
@@ -167,10 +183,10 @@ fn optimal_breaking_actually_changes_where_the_lines_break() {
 }
 
 #[test]
-fn the_emitter_leaves_text_ragged_right_by_default() {
+fn the_emitter_justifies_text_under_the_default_theme() {
     assert!(
-        paragraph_that_distinguishes_the_breakers().contains("justify: false"),
-        "justification is a separate decision from the choice of line breaker"
+        paragraph_that_distinguishes_the_breakers().contains("justify: true"),
+        "the default theme is that of the reference, whose text is justified"
     );
 }
 
@@ -198,9 +214,9 @@ fn render_source(source: &str) -> Vec<(String, FontWeight)> {
     let outcome = AsciidocParser::new()
         .parse(source, "book.adoc", Date::new(2026, 8, 20).unwrap())
         .expect("the source parses");
-    let plan = plan_document(&outcome.document, &ThemeSet::default()).expect("the document plans");
+    let plan = plan_document(&outcome.document, &themes()).expect("the document plans");
 
-    text_runs(&emit(&plan))
+    text_runs(&emitted(&plan))
 }
 
 #[test]

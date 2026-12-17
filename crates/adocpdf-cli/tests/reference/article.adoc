@@ -1,0 +1,36 @@
+= A Field Guide to Small Harbours
+:toc!:
+
+== What a harbour is for
+
+A paragraph of one line.
+
+Another paragraph, right below the first.
+
+=== Shelter from the weather
+
+Under the second heading.
+
+==== Walls and what they cost
+
+Under the third heading.
+
+===== Stone
+
+Under the fourth heading.
+
+====== Dressed stone
+
+Under the fifth heading.
+
+== Headings with `code` and _stress_ in them
+
+[discrete]
+=== A heading that opens no section
+
+After it, a paragraph.
+
+=== One heading
+==== Right under another
+
+The text of both.

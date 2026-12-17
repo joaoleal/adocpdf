@@ -32,14 +32,31 @@ Permissively licensed and compatible:
 | `clap` | 4.6.6 | MIT OR Apache-2.0 | `adocpdf-cli` |
 | `thiserror` | 2.0.20 | MIT OR Apache-2.0 | `adocpdf-domain` |
 | `toml` | 1.1.4 | MIT OR Apache-2.0 | `xtask` (tooling) |
+| `saphyr-parser` | 0.4.1 | MIT OR Apache-2.0 | `adocpdf-theme` |
 | `pdf-extract` | 0.12.0 | MIT | `adocpdf-cli` (tests only) |
 
 `adocpdf-core` has no third-party dependencies at all.
 
-## The bundled font
+## The bundled themes and their fonts
+
+`crates/adocpdf-theme/assets/` holds Asciidoctor PDF's own theme files and the
+fonts its default theme uses, all taken unchanged from version 2.3.24. They are
+compiled into the binary, so they are redistributed with every copy.
+
+| Files | Licence | Full text, in `crates/adocpdf-theme/assets/` |
+|---|---|---|
+| `themes/*-theme.yml`, but for our `wide` and `large-print` | MIT | `themes/LICENSE-asciidoctor-pdf` |
+| `fonts/notoserif-*`, `fonts/notosans-*` | Apache-2.0 | `fonts/LICENSE-noto` |
+| `fonts/mplus1mn-*` | the M+ licence: free to use, copy and distribute, modified or not | `fonts/LICENSE-mplus` |
+
+The fonts are subsets that the Asciidoctor PDF project cut; each `ABOUT-` file
+beside them says how.
+
+## The font of last resort
 
 `crates/adocpdf-typst/assets/fonts/DejaVuSans.ttf` is compiled into the binary,
-so it is redistributed with every copy.
+so it is redistributed with every copy. It sets the characters a theme's own
+fonts lack.
 
 - **Licence:** Bitstream Vera (DejaVu changes are public domain).
 - **Full text:** `crates/adocpdf-typst/assets/fonts/LICENSE-DejaVu.txt`.
@@ -79,7 +96,8 @@ layout engine pulls in for text segmentation) came to be on it.
 
 ## Before releasing
 
-- Ship `LICENSE-DejaVu.txt` with every binary artefact.
+- Ship `LICENSE-DejaVu.txt`, `LICENSE-asciidoctor-pdf`, `LICENSE-noto` and
+  `LICENSE-mplus` with every binary artefact.
 - Ship [`LICENSE`](LICENSE), the Apache-2.0 text, and a NOTICE file if one is
   added.
 - Re-check this file whenever a dependency is added — `architecture.toml` makes

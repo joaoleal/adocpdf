@@ -16,16 +16,20 @@
 #![allow(dead_code, unreachable_pub, clippy::expect_used, clippy::unwrap_used)]
 
 use adocpdf_asciidoc::parser::AsciidocParser;
+use adocpdf_core::document::Document;
 use adocpdf_core::theme::ThemeSet;
-use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer, ThemeRepository};
+use adocpdf_domain::document_plan::{LayoutPlan, plan_document};
+use adocpdf_domain::ports::{
+    Date, DocumentParser, DocumentRenderer, ThemeRepository, ThemeRequest,
+};
+use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::emitter::emit;
-use adocpdf_typst::fonts::EmbeddedFonts;
+use adocpdf_typst::fonts::Fonts;
 use adocpdf_typst::renderer::TypstRenderer;
-use adocpdf_typst::themes::BuiltInThemes;
 use adocpdf_typst::world::InMemoryWorld;
-use typst::layout::{Frame, FrameItem, Point};
-use typst::visualize::Geometry;
+use typst::layout::{Abs, Frame, FrameItem, Point};
+use typst::text::TextItem;
+use typst::visualize::{Geometry, Paint};
 use typst_layout::PagedDocument;
 
 /// A run of text as the engine placed it.
@@ -49,6 +53,10 @@ pub struct Run {
     /// A bold run and an upright one report the same family — the family is
     /// `DejaVu Sans` either way — so the family alone cannot tell them apart.
     pub weight: u16,
+    /// The name the font file has for its face.
+    pub face: String,
+    /// The colour, as six hexadecimal digits.
+    pub color: String,
     /// The size the run was set at, in points.
     pub size: f64,
     /// How far the run advances, in points.
@@ -97,8 +105,21 @@ impl Rule {
     }
 }
 
-/// The bottom margin of every built-in theme, in points: 20 mm.
-const BOTTOM_MARGIN: f64 = 56.69;
+/// Something drawn: a line, a box or a background.
+///
+/// A box that is both filled and stroked is two of these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shape {
+    /// Its left edge, top edge, width and height, in points.
+    pub place: [f64; 4],
+    /// The colour, as six hexadecimal digits.
+    pub color: String,
+    /// How thick the line is, in points, where it is one and not a surface.
+    pub stroke: Option<f64>,
+}
+
+/// The bottom margin of every theme that ships, in points: 0.67 inches.
+const BOTTOM_MARGIN: f64 = 48.24;
 
 /// One laid-out page.
 #[derive(Debug, Clone)]
@@ -110,8 +131,10 @@ pub struct Page {
     pub runs: Vec<Run>,
     /// The runs at the foot of the page, in its bottom margin.
     pub footer: Vec<Run>,
-    /// Every straight rule on the page.
+    /// Every straight rule on the page, but for that of its footer.
     pub rules: Vec<Rule>,
+    /// Everything drawn on the page, its footer included.
+    pub shapes: Vec<Shape>,
     /// How many shapes other than a rule are drawn on the page: the border or
     /// the background of a block, or of the piece of one that is here.
     pub boxes: usize,
@@ -129,18 +152,43 @@ pub struct Page {
 /// written as text for the engine to read back can only be asked of what was
 /// written.
 pub fn markup(source: &str) -> String {
-    let today = Date::new(2026, 8, 22).expect("a real date");
+    let today = a_date();
     let outcome = AsciidocParser
         .parse(source, "layout.adoc", today)
         .expect("the fixture parses");
-    let plan = plan_document(&outcome.document, &ThemeSet::default()).expect("the fixture plans");
+    let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
 
-    emit(&plan)
+    emit(&plan, &fonts_of(&plan)).markup
 }
 
-/// Renders `source` under the default themes and returns its pages.
+/// The fonts a plan's themes bring.
+///
+/// # Panics
+///
+/// Panics if one of them is not a font.
+pub fn fonts_of(plan: &LayoutPlan) -> Fonts {
+    Fonts::load(plan.fonts()).expect("the theme's fonts are fonts")
+}
+
+/// Renders `source` under the themes that ship, with the page it asks for, and
+/// returns its pages.
+///
+/// # Panics
+///
+/// Panics if the document does not parse, plan or compile.
 pub fn render(source: &str) -> Vec<Page> {
-    render_with(source, &ThemeSet::default())
+    let outcome = AsciidocParser
+        .parse(source, "layout.adoc", a_date())
+        .expect("the fixture parses");
+    let loaded = ShippedThemes::new()
+        .load(&outcome.theme)
+        .expect("the built-in themes load");
+
+    laid_out(&outcome.document, &loaded.themes)
+}
+
+fn a_date() -> Date {
+    Date::new(2026, 8, 22).expect("a real date")
 }
 
 /// The themes the binary actually ships, `wide` and `large-print` included.
@@ -148,9 +196,10 @@ pub fn render(source: &str) -> Vec<Page> {
 /// [`ThemeSet::default`] carries only the default theme, so a fixture naming a
 /// section theme has to be rendered against these instead.
 pub fn built_in_themes() -> ThemeSet {
-    BuiltInThemes::new()
-        .load()
+    ShippedThemes::new()
+        .load(&ThemeRequest::default())
         .expect("the built-in themes load")
+        .themes
 }
 
 /// Renders `source` under `themes` and returns its pages.
@@ -160,13 +209,18 @@ pub fn built_in_themes() -> ThemeSet {
 /// Panics if the document does not parse, plan or compile. A test that wants to
 /// assert about a page has no use for a `Result` it would only unwrap.
 pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
-    let today = Date::new(2026, 8, 22).expect("a real date");
     let outcome = AsciidocParser
-        .parse(source, "layout.adoc", today)
+        .parse(source, "layout.adoc", a_date())
         .expect("the fixture parses");
-    let plan = plan_document(&outcome.document, themes).expect("the fixture plans");
+    laid_out(&outcome.document, themes)
+}
 
-    let world = InMemoryWorld::new(emit(&plan), EmbeddedFonts::load(), today);
+fn laid_out(document: &Document, themes: &ThemeSet) -> Vec<Page> {
+    let today = a_date();
+    let plan = plan_document(document, themes).expect("the fixture plans");
+
+    let fonts = fonts_of(&plan);
+    let world = InMemoryWorld::new(emit(&plan, &fonts).markup, fonts, today);
     let document = typst::compile::<PagedDocument>(&world)
         .output
         .expect("the emitted markup compiles");
@@ -178,6 +232,8 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
             let mut runs = Vec::new();
             let mut rules = Vec::new();
             let mut boxes = Vec::new();
+            let mut shapes = Vec::new();
+            collect_shapes(&page.frame, Point::zero(), &mut shapes);
             collect(
                 &page.frame,
                 Point::zero(),
@@ -187,10 +243,12 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
             );
             let foot = page.frame.height().to_pt() - BOTTOM_MARGIN;
             let (runs, footer) = runs.into_iter().partition(|run| run.y < foot);
+            rules.retain(|rule| rule.y < foot);
             Page {
                 runs,
                 footer,
                 rules,
+                shapes,
                 boxes: boxes.len(),
                 boxes_end: boxes.into_iter().fold(0.0, f64::max),
                 width: page.frame.width().to_pt(),
@@ -206,7 +264,7 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
 ///
 /// Panics if the document does not render.
 pub fn pdf(source: &str) -> Vec<u8> {
-    let today = Date::new(2026, 8, 22).expect("a real date");
+    let today = a_date();
     let outcome = AsciidocParser
         .parse(source, "layout.adoc", today)
         .expect("the fixture parses");
@@ -312,6 +370,8 @@ fn collect(
                 y: at.y.to_pt(),
                 family: text.font.info().family.clone(),
                 weight: text.font.info().variant.weight.to_number(),
+                face: face_of(text),
+                color: hexadecimal(&text.fill),
                 size: text.size.to_pt(),
                 width: text.width().to_pt(),
             }),
@@ -336,6 +396,57 @@ fn collect(
             FrameItem::Group(group) => collect(&group.frame, at, runs, rules, boxes),
             _ => {}
         }
+    }
+}
+
+fn collect_shapes(frame: &Frame, origin: Point, shapes: &mut Vec<Shape>) {
+    for (offset, item) in frame.items() {
+        let at = origin + *offset;
+        match item {
+            FrameItem::Group(group) => collect_shapes(&group.frame, at, shapes),
+            FrameItem::Shape(shape, _) => {
+                let (from, size) = match &shape.geometry {
+                    Geometry::Line(end) => (Point::zero(), *end),
+                    Geometry::Rect(size) => (Point::zero(), size.to_point()),
+                    Geometry::Curve(curve) => {
+                        let bounds = curve.bbox(None);
+                        (bounds.min, bounds.size().to_point())
+                    }
+                };
+                let at = at + from;
+                let place = [at.x, at.y, size.x, size.y].map(Abs::to_pt);
+                shapes.extend(shape.fill.iter().map(|fill| Shape {
+                    place,
+                    color: hexadecimal(fill),
+                    stroke: None,
+                }));
+                shapes.extend(shape.stroke.iter().map(|stroke| Shape {
+                    place,
+                    color: hexadecimal(&stroke.paint),
+                    stroke: Some(stroke.thickness.to_pt()),
+                }));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What the PDF calls the font a run is in: the sixth name a font file has.
+fn face_of(text: &TextItem) -> String {
+    const POSTSCRIPT_NAME: u16 = 6;
+    text.font
+        .ttf()
+        .names()
+        .into_iter()
+        .filter(|name| name.name_id == POSTSCRIPT_NAME)
+        .find_map(|name| name.to_string())
+        .unwrap_or_default()
+}
+
+fn hexadecimal(paint: &Paint) -> String {
+    match paint {
+        Paint::Solid(color) => color.to_hex().trim_start_matches('#').to_ascii_uppercase(),
+        other => panic!("not a colour: {other:?}"),
     }
 }
 

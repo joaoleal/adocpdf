@@ -12,8 +12,9 @@ use typst::model::{Document as _, Numbering, NumberingPattern};
 use typst::utils::PicoStr;
 use typst_layout::{Page, PagedDocument};
 
-use crate::emitter::{emit, label_of};
-use crate::fonts::EmbeddedFonts;
+use crate::emitter::{Emitted, emit};
+use crate::fonts::Fonts;
+use crate::page::label_of;
 use crate::world::InMemoryWorld;
 
 /// Renders through an embedded Typst.
@@ -22,30 +23,28 @@ use crate::world::InMemoryWorld;
 /// temporary file, no binary is shelled out to, and the whole render happens in
 /// this process. That is what makes it plausible to run under WASM later, and
 /// what will make incremental rendering possible at all.
-#[derive(Debug, Clone)]
-pub struct TypstRenderer {
-    fonts: EmbeddedFonts,
-}
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TypstRenderer;
 
 impl TypstRenderer {
-    /// Creates a renderer with the embedded fonts.
+    /// Creates a renderer.
     #[must_use]
-    pub fn new() -> Self {
-        Self {
-            fonts: EmbeddedFonts::load(),
-        }
-    }
-}
-
-impl Default for TypstRenderer {
-    fn default() -> Self {
-        Self::new()
+    pub const fn new() -> Self {
+        Self
     }
 }
 
 impl DocumentRenderer for TypstRenderer {
     fn render(&self, plan: &LayoutPlan, origin: &str, today: Date) -> Result<Vec<u8>, DomainError> {
-        let world = InMemoryWorld::new(emit(plan), self.fonts.clone(), today);
+        let failed = |reason| DomainError::LayoutFailed {
+            path: origin.to_owned(),
+            reason,
+        };
+        let fonts = Fonts::load(plan.fonts())
+            .map_err(|error| failed(format!("{:?} cannot be read as a font", error.file)))?;
+        let emitted = emit(plan, &fonts);
+        ensure_faces(&emitted, &fonts).map_err(failed)?;
+        let world = InMemoryWorld::new(emitted.markup, fonts, today);
 
         // Warnings are discarded rather than reported. Every one would be about
         // markup this crate generated, not about anything the author wrote, so
@@ -54,20 +53,35 @@ impl DocumentRenderer for TypstRenderer {
 
         let document = compiled
             .output
-            .map_err(|diagnostics| DomainError::LayoutFailed {
-                path: origin.to_owned(),
-                reason: describe(&diagnostics),
-            })?;
+            .map_err(|diagnostics| failed(describe(&diagnostics)))?;
 
         let document = labelled(&document, plan.pagination().counted_from);
 
-        typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()).map_err(|diagnostics| {
-            DomainError::LayoutFailed {
-                path: origin.to_owned(),
-                reason: describe(&diagnostics),
-            }
-        })
+        typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
+            .map_err(|diagnostics| failed(describe(&diagnostics)))
     }
+}
+
+/// Refuses text in a face no font has.
+///
+/// The engine would take the closest face there is and say nothing, so a bold
+/// word would not be bold and a reader would not know.
+fn ensure_faces(emitted: &Emitted, fonts: &Fonts) -> Result<(), String> {
+    for (family, style) in &emitted.faces {
+        if !fonts.provides_family(family) {
+            return Err(format!(
+                "the theme names the font family {:?}, which no font provides",
+                family.as_str()
+            ));
+        }
+        if !fonts.provides(family, *style) {
+            return Err(format!(
+                "the font family {:?} has no {style} face",
+                family.as_str()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Gives each page, as the label a PDF viewer shows for it, the number its
@@ -131,18 +145,22 @@ fn describe(diagnostics: &EcoVec<SourceDiagnostic>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
-    use adocpdf_core::theme::ThemeSet;
+    use adocpdf_core::document::{Block, Document, InlineNode, InlineStyle, InlineText, Paragraph};
+    use adocpdf_core::fonts::{FontCatalog, FontData, FontFace};
+    use adocpdf_core::style::{FontStyle, TextStyle};
+    use adocpdf_core::theme::{Theme, ThemeSet};
+    use adocpdf_core::typography::Typography;
     use adocpdf_domain::document_plan::plan_document;
 
     use super::*;
+    use crate::testing::{family, theme, themes};
 
     fn a_date() -> Date {
         Date::new(2026, 8, 16).unwrap()
     }
 
     fn plan_of(document: &Document) -> LayoutPlan {
-        plan_document(document, &ThemeSet::default()).unwrap()
+        plan_document(document, &themes()).unwrap()
     }
 
     #[test]
@@ -205,6 +223,51 @@ mod tests {
             .expect("content that looks like markup must still render");
 
         assert!(bytes.starts_with(b"%PDF-"));
+    }
+
+    /// What rendering a bold word says in a theme whose family has `faces`.
+    fn refusal(faces: &[(&str, FontStyle)]) -> String {
+        let face = FontFace {
+            file: "some.ttf".to_owned(),
+            data: FontData::new(crate::fonts::LAST_RESORT),
+        };
+        let fonts = faces
+            .iter()
+            .fold(FontCatalog::new(), |fonts, (name, style)| {
+                fonts.with_face(family(name), *style, face.clone())
+            });
+        let text = TextStyle {
+            family: family("Brand"),
+            ..theme().typography().text.clone()
+        };
+        let theme = Theme::new(*theme().geometry(), Typography::new(text));
+        let document = Document::new().with_block(Block::Paragraph(Paragraph::new(
+            InlineText::from_nodes(vec![InlineNode::styled(
+                InlineStyle::Strong,
+                vec![InlineNode::text("bold")],
+            )]),
+        )));
+        let plan = plan_document(&document, &ThemeSet::new(theme).with_fonts(fonts)).unwrap();
+
+        TypstRenderer::new()
+            .render(&plan, "book.adoc", a_date())
+            .map_or_else(|error| error.to_string(), |_| "nothing".to_owned())
+    }
+
+    #[test]
+    fn a_family_nobody_provides_is_named_rather_than_replaced() {
+        assert!(refusal(&[("Other", FontStyle::Normal)]).contains("\"Brand\""));
+    }
+
+    #[test]
+    fn a_style_the_family_has_no_face_for_is_named_with_it() {
+        let regular = ("Brand", FontStyle::Normal);
+        let refused = refusal(&[regular]);
+        assert!(
+            refused.contains("Brand") && refused.contains("bold"),
+            "got: {refused}"
+        );
+        assert_eq!(refusal(&[regular, ("Brand", FontStyle::Bold)]), "nothing");
     }
 
     #[test]

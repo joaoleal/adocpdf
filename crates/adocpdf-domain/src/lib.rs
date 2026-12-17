@@ -25,8 +25,8 @@ pub mod sandbox;
 pub use document_plan::{LayoutPlan, PlanItem, plan_document};
 pub use error::{DomainError, SourceLocation};
 pub use ports::{
-    Clock, Date, DocumentParser, DocumentRenderer, InvalidDate, ParseOutcome, SkippedConstruct,
-    SourceStore, ThemeRepository,
+    Asked, Clock, Date, DocumentParser, DocumentRenderer, InvalidDate, LoadedThemes, ParseOutcome,
+    SkippedConstruct, SourceStore, ThemeRepository, ThemeRequest,
 };
 pub use render_document::{RenderDocument, RenderReport, RenderRequest};
 pub use sandbox::{PathResolver, ProjectRoot, ResolutionError, SandboxedPath};

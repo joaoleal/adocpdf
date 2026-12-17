@@ -22,13 +22,13 @@ use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
 use typst::{Library, LibraryExt, World};
 
-use crate::fonts::EmbeddedFonts;
+use crate::fonts::Fonts;
 
 /// A world serving one document from memory.
 pub struct InMemoryWorld {
     library: LazyHash<Library>,
     book: LazyHash<FontBook>,
-    fonts: EmbeddedFonts,
+    fonts: Fonts,
     main: Source,
     /// Additional files the document may read.
     ///
@@ -63,7 +63,7 @@ impl fmt::Debug for InMemoryWorld {
 impl InMemoryWorld {
     /// Creates a world serving `markup` as the main document.
     #[must_use]
-    pub fn new(markup: String, fonts: EmbeddedFonts, today: Date) -> Self {
+    pub fn new(markup: String, fonts: Fonts, today: Date) -> Self {
         let book = FontBook::clone(fonts.book());
 
         Self {
@@ -131,6 +131,7 @@ impl World for InMemoryWorld {
 
 #[cfg(test)]
 mod tests {
+    use adocpdf_core::fonts::FontCatalog;
     use typst::syntax::{RootedPath, VirtualPath, VirtualRoot};
 
     use super::*;
@@ -150,7 +151,7 @@ mod tests {
     fn a_world(markup: &str) -> InMemoryWorld {
         InMemoryWorld::new(
             markup.to_owned(),
-            EmbeddedFonts::load(),
+            Fonts::load(&FontCatalog::new()).unwrap(),
             Date::new(2026, 8, 16).unwrap(),
         )
     }

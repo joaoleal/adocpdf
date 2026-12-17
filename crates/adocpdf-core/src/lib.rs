@@ -15,12 +15,15 @@
 )]
 
 pub mod document;
+pub mod fonts;
 pub mod geometry;
 pub mod header;
 pub mod length;
+pub mod look;
 pub mod numbering;
 pub mod presentation;
 pub mod settings;
+pub mod style;
 pub mod theme;
 pub mod title;
 pub mod typography;
@@ -31,9 +34,11 @@ pub use document::{
     InvalidHeadingLevel, List, ListItem, ListKind, Paragraph, Part, Quotation, QuotationKind,
     Section, TableOfContents, Verbatim, VerbatimKind,
 };
+pub use fonts::{FontCatalog, FontData, FontFace};
 pub use geometry::{InvalidPageGeometry, Margins, PageGeometry};
 pub use header::{Author, Revision};
 pub use length::{InvalidLength, Length};
+pub use look::{HeadingRank, Look};
 pub use numbering::{InvalidPartNumber, InvalidSectionNumber, PartNumber, SectionNumber};
 pub use presentation::{
     Alignment, InvalidListStart, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart,
@@ -42,12 +47,10 @@ pub use presentation::{
 pub use settings::{
     AuthorTemplate, Contact, DocumentSettings, InvalidSetting, Setting, StartAt, TitlePage,
 };
-pub use theme::{
-    DEFAULT_FONT_FAMILY, InvalidThemeId, Theme, ThemeId, ThemeSet, ThemeTransition,
-    built_in_default_theme,
-};
+pub use style::{Color, Distance, Factor, FontStyle, TextChange, TextStyle};
+pub use theme::{InvalidThemeId, Theme, ThemeId, ThemeSet, ThemeTransition, plain_theme};
 pub use title::Title;
 pub use typography::{
-    Avoidance, DEFAULT_MONOSPACE_FAMILY, FontFamily, InvalidAvoidance, InvalidFontFamily,
-    InvalidLanguageTag, LanguageTag, Typography,
+    Avoidance, FontFamily, InvalidAvoidance, InvalidFontFamily, InvalidLanguageTag, LanguageTag,
+    Typography,
 };

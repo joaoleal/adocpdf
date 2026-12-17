@@ -58,9 +58,10 @@ fn a_wider_measure_produces_longer_lines() {
     // Before paragraphs were filled this test could not have failed: the text
     // arrived pre-broken at the portrait measure and the wider page simply left
     // the right half of itself empty.
-    let narrow = layout::render_with(WRAPPED, &layout::built_in_themes());
+    let longer = WRAPPED.repeat(3);
+    let narrow = layout::render_with(&longer, &layout::built_in_themes());
     let wide = layout::render_with(
-        &format!("[theme=wide]\n== Wide\n\n{WRAPPED}"),
+        &format!("[theme=wide]\n== Wide\n\n{longer}"),
         &layout::built_in_themes(),
     );
 

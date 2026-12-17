@@ -171,7 +171,9 @@ fn a_right_aligned_paragraph_ends_at_the_right_margin() {
 
 #[test]
 fn a_justified_paragraph_is_flush_under_a_theme_that_does_not_justify() {
-    let pages = layout::render(&format!("{BODY}\n\n[.text-justify]\n{OTHER}\n"));
+    let pages = layout::render(&format!(
+        "= Title\n:text-align: left\n\n{BODY}\n\n[.text-justify]\n{OTHER}\n"
+    ));
     let page = &pages[0];
 
     // The last line of a justified paragraph is never stretched, so it says

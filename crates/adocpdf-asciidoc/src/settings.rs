@@ -7,6 +7,8 @@ use std::fmt::Display;
 
 use adocpdf_core::document::InlineText;
 use adocpdf_core::settings::{AuthorTemplate, Contact, Setting, StartAt, TitlePage};
+use adocpdf_domain::error::SourceLocation;
+use adocpdf_domain::ports::{Asked, ThemeRequest};
 use asciidoc_parser::document::{Attribute, Header, InterpretedValue};
 
 use crate::attributes::{Attributes, name_of};
@@ -142,6 +144,26 @@ pub(crate) fn read(header: &Attributes, book: bool) -> (Vec<Setting>, Vec<Refusa
     (settings, refused)
 }
 
+/// What the header asks of the document's theme, where `location` says where an
+/// attribute stands.
+pub(crate) fn of_the_theme(
+    header: &Attributes,
+    location: impl Fn(&str) -> SourceLocation,
+) -> ThemeRequest {
+    let asked = |name| {
+        header.get(name).map(|value| Asked {
+            value: value.to_owned(),
+            location: location(name),
+        })
+    };
+    ThemeRequest {
+        page_size: asked("pdf-page-size"),
+        page_layout: asked("pdf-page-layout"),
+        page_margin: asked("pdf-page-margin"),
+        text_alignment: asked("text-align"),
+    }
+}
+
 /// Whether the document shows a footer, if it says.
 ///
 /// The page number is all there is in one, so leaving out either leaves out
@@ -155,11 +177,15 @@ pub(crate) fn shows_footer(attributes: &Attributes) -> Option<bool> {
 
 /// The attributes that mean nothing after the header, beside those of
 /// [`KEYS`]: what they decide is decided by then.
-const SETTLED: [&str; 10] = [
+const SETTLED: [&str; 14] = [
     "doctype",
     "notitle",
+    "pdf-page-layout",
+    "pdf-page-margin",
+    "pdf-page-size",
     "preface-title",
     "showtitle",
+    "text-align",
     "title-page",
     "toc",
     "toc2",
@@ -175,7 +201,7 @@ pub(crate) fn is_settled_by_the_header(name: &str) -> bool {
 
 /// What Asciidoctor PDF takes an attribute for, about the pages, the outline or
 /// the theme, and nothing here does.
-const UNHONOURED: [&str; 12] = [
+const UNHONOURED: [&str; 11] = [
     "back-cover-image",
     "front-cover-image",
     "hyphens",
@@ -187,7 +213,6 @@ const UNHONOURED: [&str; 12] = [
     "pdf-fontsdir",
     "pdf-theme",
     "pdf-themesdir",
-    "text-align",
 ];
 
 /// How the names of more of them begin: those that are theme keys here, and

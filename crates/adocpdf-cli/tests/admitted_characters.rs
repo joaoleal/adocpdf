@@ -18,10 +18,11 @@
 
 use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentRenderer, ThemeRepository};
+use adocpdf_domain::ports::{Date, DocumentRenderer, ThemeRepository, ThemeRequest};
+use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::emitter::emit;
+use adocpdf_typst::fonts::Fonts;
 use adocpdf_typst::renderer::TypstRenderer;
-use adocpdf_typst::themes::BuiltInThemes;
 
 /// What became of one paragraph holding `text`.
 struct Rendered {
@@ -35,9 +36,10 @@ fn render(text: &str) -> Rendered {
     let document = Document::new().with_block(Block::Paragraph(Paragraph::new(InlineText::new(
         text.to_owned(),
     ))));
-    let themes = BuiltInThemes::new()
-        .load()
-        .expect("the built-in themes load");
+    let themes = ShippedThemes::new()
+        .load(&ThemeRequest::default())
+        .expect("the built-in themes load")
+        .themes;
     let plan = plan_document(&document, &themes).expect("a one-paragraph document plans");
 
     let pdf = TypstRenderer::new()
@@ -45,7 +47,7 @@ fn render(text: &str) -> Rendered {
         .expect("the engine compiles a paragraph holding these characters");
 
     Rendered {
-        markup: emit(&plan),
+        markup: emit(&plan, &Fonts::load(plan.fonts()).unwrap()).markup,
         extracted: pdf_extract::extract_text_from_mem(&pdf).expect("the PDF can be read back"),
     }
 }

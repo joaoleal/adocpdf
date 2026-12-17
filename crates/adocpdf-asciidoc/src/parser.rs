@@ -161,7 +161,14 @@ impl DocumentParser for AsciidocParser {
         for found in &mut skipped {
             found.location = resolved.location(found.location);
         }
-        Ok(ParseOutcome { document, skipped })
+        let theme = settings::of_the_theme(&mapper.header, |name| {
+            resolved.location(reading.location(entry_location(&parsed, name)))
+        });
+        Ok(ParseOutcome {
+            document,
+            theme,
+            skipped,
+        })
     }
 }
 

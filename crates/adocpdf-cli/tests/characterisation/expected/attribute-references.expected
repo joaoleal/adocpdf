@@ -1,42 +1,60 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
+--- 20 lines of preamble.expected ---
+#v(4.8pt, weak: true)
+#{
+  show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
+    align(left, par(leading: 0pt, justify: false, text(font: ("Noto Serif", "DejaVu Sans"), size: 22pt, weight: "bold", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 23.496pt, bottom-edge: -6.424pt, "Heading §’")))
+    v(28.8pt)
+  })
+  heading(level: 1, "Heading §’")
 }
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#heading(level: 1, text(size: 17.05pt, "Heading §’"))
+#v(-18pt)
 #par("Predefined: it’s C++ at 20°, a b, <&>, “q”.")
+#v(12.75pt, weak: true)
 #par("Entries: §, &#167;, &#167;, &hellip;, *b* <i>.")
-#par("Spans: " + strong("§") + " " + emph("C++") + " " + text(font: "DejaVu Sans Mono", "*b* <i>") + " " + "§" + ".")
+#v(12.75pt, weak: true)
+#par("Spans: " + strong(delta: 0, text(weight: "bold", "§")) + " " + emph("C++") + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "*b* <i>") + " " + "§" + ".")
+#v(12.75pt, weak: true)
 #par("Kept literal: {co} and {co} and &#167;.")
+#v(12.75pt, weak: true)
 #par("A wrapped line  keeps its no-break space.")
+#v(12.75pt, weak: true)
 #par("Carried text: " + "A & B §" + " and &#167;.")
-#block(above: 6.6pt, below: 2.2pt, text(style: "italic", weight: "bold", "Title §"))
-#list(
+#v(12.75pt, weak: true)
+#block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "Title §")))
+#v(4.7125pt, weak: true)
+#list(spacing: 6.75pt,
 list.item([
 #("Item C++")
-#terms(
+#v(6.75pt, weak: true)
+#terms(spacing: 6.75pt,
 terms.item("Term §", "Description C++"),
 )
 ]),
 )
-#block(width: 100%, inset: 5.5pt, raw(block: true, lang: none, "&#167; C++ §"))
-#block(width: 100%, inset: 5.5pt, raw(block: true, lang: none, "§ C++ §"))
-#block(width: 100%, inset: 5.5pt, raw(block: true, lang: none, "{co} {cpp} &#167;"))
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.75pt, weak: true)
+#{
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 10.835pt, bottom-edge: -1.54pt)
+  set par(leading: 1.375pt, justify: false)
+  block(width: 100%, inset: (x: 5.25pt, top: 5.25pt, bottom: 6.625pt), raw(block: true, lang: none, "&#167; C++ §"))
+}
+#v(12pt, weak: true)
+#{
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 10.835pt, bottom-edge: -1.54pt)
+  set par(leading: 1.375pt, justify: false)
+  block(width: 100%, inset: (x: 5.25pt, top: 5.25pt, bottom: 6.625pt), raw(block: true, lang: none, "§ C++ §"))
+}
+#v(12pt, weak: true)
+#{
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 10.835pt, bottom-edge: -1.54pt)
+  set par(leading: 1.375pt, justify: false)
+  block(width: 100%, inset: (x: 5.25pt, top: 5.25pt, bottom: 6.625pt), raw(block: true, lang: none, "{co} {cpp} &#167;"))
+}
+#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 21pt, right: 21pt), [
 #par("Body ’.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann §" + ", " + "Book C++"))
+#v(12.75pt, weak: true)
+#par(justify: false, text(style: "italic", "\u{2014} " + "Ann §" + ", " + "Book C++"))
+#v(0.75pt)
 ])
 
 --- skipped ---

@@ -1,9 +1,15 @@
+The default theme and its fonts come first, from `load-theme-files`, because
+everything here reads them. Lists, boxes, quotes and code keep their old shapes
+until `match-default-blocks`.
+
 ## 1. Ways to compare
 
-- [ ] 1.1 Give the stored expected files one shared preamble file (design D7).
+- [x] 1.1 Give the stored expected files one shared preamble file (design D7).
       Verified by the bodies being unchanged and the test failing when either
       part is edited.
-- [ ] 1.2 Add the reference corpus, its script and the comparing test, with the
+      The recorded layouts all changed with the look, so it was checked that each
+      still has the same texts in the same order and the same report.
+- [x] 1.2 Add the reference corpus, its script and the comparing test, with the
       documents of design.md (design D6), marked with what is known to differ
       until its task is done. Verified by running the script twice with the same
       result, and by the test failing when a stored number is moved by a point.
@@ -14,26 +20,31 @@
       keys, with the line height of D3. Verified by the comparison for a page of
       paragraphs, by the pitch with and without inline code, and by the
       inventory of keys.
+      Open: the inventory of keys, which is `docs/theming.md`.
 - [ ] 2.2 Style headings, inline code, marks and roles, with letter case and
       decoration (design D4), removing the matching constants. Verified by the
       comparison for six heading levels and by a test for each scenario of roles.
-- [ ] 2.3 Honour `heading_min_height_after` (design D5). Verified by a document
+      Open: a role that only a theme styles is set as it asks, and is still
+      reported, because the parser reports it before any theme is read.
+- [x] 2.3 Honour `heading_min_height_after` (design D5). Verified by a document
       whose heading falls on either side of the limit, compared with the page
       the reference puts it on.
-- [ ] 2.4 Style captions, the lead paragraph and the abstract with its first
+- [x] 2.4 Style captions, the lead paragraph and the abstract with its first
       line. Verified by the comparison, and by tests for an abstract of one
       word, one line, one unbreakable word wider than the page, and formatting
       across the first line's end.
+      The first paragraph of a preamble is a lead paragraph without saying so
+      only with `fix-captions-titles-and-outline`.
 
 ## 3. Pages
 
-- [ ] 3.1 Style the title page. Verified by the comparison for a book with every
+- [x] 3.1 Style the title page. Verified by the comparison for a book with every
       part and for one with a title alone.
-- [ ] 3.2 Style the contents. Verified by the comparison for three levels, and by
+- [x] 3.2 Style the contents. Verified by the comparison for three levels, and by
       a test for an entry longer than a line.
-- [ ] 3.3 Draw the footer from the theme. Verified by the comparison for an odd
+- [x] 3.3 Draw the footer from the theme. Verified by the comparison for an odd
       and an even page.
-- [ ] 3.4 Honour the four page attributes (design D8). Verified by tests for a
+- [x] 3.4 Honour the four page attributes (design D8). Verified by tests for a
       name, two lengths, a layout, one to four margins, each invalid form, and a
       section with a theme of its own.
 
@@ -44,6 +55,7 @@
       by `★ שלום 😀` printing and no other character using that face, by the comparison
       with no known difference left for what this change covers, and by the
       size of the program before and after in the pull request.
+      Open: the size of the program, and what waits for the two changes above.
 
 ## 5. Records
 

@@ -34,6 +34,7 @@ use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
 use adocpdf_domain::ports::{Date, DocumentParser};
 use adocpdf_typst::emitter::emit;
+use adocpdf_typst::fonts::Fonts;
 
 /// Generous on purpose: see the module docs. The work under test either
 /// returns in milliseconds or does not return at all.
@@ -92,7 +93,7 @@ fn a_lone_form_feed_does_not_hang_the_whole_pure_path() {
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts()).expect("no fonts")));
         }),
         "parse -> plan -> emit on a single form feed (U+000C) did not finish \
          within {BUDGET:?}"
@@ -165,7 +166,7 @@ fn a_line_of_carriage_returns_does_not_hang_the_whole_pure_path() {
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts()).expect("no fonts")));
         }),
         "parse -> plan -> emit on a line of carriage returns did not finish \
          within {BUDGET:?}"
@@ -206,7 +207,7 @@ fn a_vertical_tab_alone_on_a_line_does_not_hang_the_whole_pure_path() {
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts()).expect("no fonts")));
         }),
         "parse -> plan -> emit on a vertical tab alone on a line did not finish \
          within {BUDGET:?}"
@@ -246,7 +247,7 @@ fn a_form_feed_beside_content_does_not_hang_the_whole_pure_path() {
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts()).expect("no fonts")));
         }),
         "parse -> plan -> emit on a form feed beside content did not finish \
          within {BUDGET:?}"

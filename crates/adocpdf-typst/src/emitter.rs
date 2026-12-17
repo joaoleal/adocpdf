@@ -14,139 +14,158 @@
 //! makes a list, an indent can nest a block — and generated text has no
 //! business depending on that.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use adocpdf_core::document::{
-    AdmonitionKind, BreakKind, ContainerKind, HeadingLevel, InlineNode, InlineStyle, InlineText,
-    ListKind, QuotationKind, Verbatim,
+    AdmonitionKind, BreakKind, ContainerKind, InlineNode, InlineText, Verbatim,
 };
-use adocpdf_core::geometry::PageGeometry;
-use adocpdf_core::presentation::{Alignment, ListForm, ListPresentation, ParagraphPresentation};
+use adocpdf_core::look::{AbstractLook, FirstLineLook, HeadingLook, HeadingRank, TitlePagePart};
+use adocpdf_core::presentation::{Alignment, ParagraphPresentation};
+use adocpdf_core::style::{Distance, FontStyle, Place, TextChange, TextStyle};
 use adocpdf_core::theme::{Theme, ThemeTransition};
 use adocpdf_core::title::Title;
-use adocpdf_core::typography::Typography;
-use adocpdf_domain::document_plan::{
-    GroupKind, LayoutPlan, Listing, PageMark, PageStart, Pagination, PlanItem,
-};
+use adocpdf_core::typography::FontFamily;
+use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, Listing, PlanItem};
 
+use crate::fonts::Fonts;
+use crate::inline::{Formatting, Inline, Word, words};
 use crate::markup::string_literal;
+use crate::page;
+use crate::style::{Arguments, Styles, half_leading, listed, points};
 
-/// How much larger than body text the document title is set.
-const TITLE_SCALE: f64 = 1.8;
+/// The role whose look the subtitle of a heading has.
+const SUBTITLE_ROLE: &str = "subtitle";
 
-/// How much larger than body text the heading of a part is set: as large as a
-/// title, and so larger than any chapter.
-const PART_SCALE: f64 = TITLE_SCALE;
+/// The role whose look a lead paragraph has.
+const LEAD_ROLE: &str = "lead";
 
-/// How far down its page a book's title is set.
-const TITLE_PAGE_DROP: &str = "30%";
+/// A plan as engine source, and what that source needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Emitted {
+    /// The engine source.
+    pub markup: String,
+    /// Every face it sets text in. The engine takes another, without a word,
+    /// for one that is missing, so whoever compiles it looks first.
+    pub faces: BTreeSet<(FontFamily, FontStyle)>,
+}
 
-/// How far each level of the table of contents is set in from the one above.
-const CONTENTS_INDENT: &str = "1.5em";
-
-/// How much larger than body text the subtitle is set.
-const SUBTITLE_SCALE: f64 = 1.3;
-
-/// How far beneath its heading's title a section's subtitle is set. It belongs
-/// to the heading, so it is closer than two lines of text are.
-const SUBTITLE_LEADING: &str = "0.5em";
-
-/// How much larger than body text a lead paragraph is set.
-///
-/// Size rather than weight: a lead paragraph is several lines long, and a whole
-/// passage in a heavier face reads as emphasis rather than as an opening.
-const LEAD_SCALE: f64 = 1.15;
-
-/// The relative sizes the `big` and `small` roles ask for.
-///
-/// Relative to whatever encloses them, so that a small span inside a lead
-/// paragraph is small relative to the lead and not to body text.
-const LARGER_SCALE: &str = "1.2em";
-const SMALLER_SCALE: &str = "0.85em";
-
-/// How large a page number is set at the foot of a page, against body text.
-const FOOTER_SCALE: f64 = 0.85;
-
-/// The markers a checklist item carries, showing its state.
-const CHECKED: char = '\u{2611}';
-const UNCHECKED: char = '\u{2610}';
-
-/// Renders a plan as engine source.
+/// Renders a plan as engine source, to be set in `fonts`.
 #[must_use]
-pub fn emit(plan: &LayoutPlan) -> String {
+pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
+    let theme = plan.initial_theme();
+    let styles = Styles::new(fonts, plan.fonts());
     let mut emitter = Emitter {
         out: String::new(),
-        body_size_points: plan.initial_theme().typography().size().points(),
-        monospace_family: plan
-            .initial_theme()
-            .typography()
-            .monospace_family()
-            .as_str()
-            .to_owned(),
+        styles: &styles,
+        surroundings: vec![Surroundings::of(theme)],
+        theme: theme.clone(),
         depth: 0,
+        owed: Owed::default(),
+        opens: false,
     };
 
-    emitter.page(plan.initial_theme().geometry());
-    emitter.text_style(plan.initial_theme().typography());
-    emitter.pagination(plan.pagination(), plan.initial_theme().typography());
+    emitter.out.push_str(BLOCKS_STAND_APART_AS_TOLD);
+    emitter.page_style();
+    page::pagination(&mut emitter.out, plan.pagination(), theme, &styles);
+    page::set(&mut emitter.out, theme);
+    emitter.items(plan.items());
 
-    for item in plan.items() {
-        emitter.item(item);
-    }
-
-    emitter.out
-}
-
-/// The label the engine can find `mark` by.
-pub(crate) const fn label_of(mark: PageMark) -> &'static str {
-    match mark {
-        PageMark::Count => "count",
-        PageMark::Footer => "footer",
+    Emitted {
+        markup: emitter.out,
+        faces: styles.used(),
     }
 }
 
-/// An expression for the page something starts at, or `none` if it never does.
-fn first_page(start: PageStart, mark: PageMark) -> String {
-    if start.marked {
-        format!(
-            "query(<{}>).map(it => it.location().page() + {}).at(0, default: none)",
-            label_of(mark),
-            start.skipped
-        )
-    } else {
-        format!("1 + {}", start.skipped)
+/// The engine's own idea of the space between blocks, turned off: every space
+/// on a page is one this file writes.
+const BLOCKS_STAND_APART_AS_TOLD: &str = "#set block(above: 0pt, below: 0pt)\n";
+
+/// How the text around a block is set.
+#[derive(Debug, Clone, PartialEq)]
+struct Surroundings {
+    style: TextStyle,
+    alignment: Alignment,
+}
+
+impl Surroundings {
+    fn of(theme: &Theme) -> Self {
+        Self {
+            style: theme.typography().text.clone(),
+            alignment: theme.typography().alignment,
+        }
     }
+}
+
+/// A block of text to be written.
+pub(crate) struct TextBlock<'a> {
+    /// What it says, as a content expression.
+    pub(crate) content: &'a str,
+    pub(crate) style: &'a TextStyle,
+    pub(crate) alignment: Alignment,
+    /// How far in its first line is.
+    pub(crate) indent: Distance,
+}
+
+/// The space below what was written last.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Owed {
+    /// The half of its last line's leading, which belongs to the line.
+    pub(crate) leading: f64,
+    /// What its theme leaves below it, which is for what follows.
+    pub(crate) margin: f64,
 }
 
 /// Accumulates markup while tracking the style currently in effect.
 ///
-/// The title is set relative to body size, so emission needs to know what body
-/// size a theme change left behind. Keeping that here means the plan does not
-/// have to carry resolved sizes for every item.
-struct Emitter {
-    out: String,
-    body_size_points: f64,
-    /// The family monospaced content is set in, from the theme in effect.
-    monospace_family: String,
+/// Styles come from the theme as changes to the text around, so emission has to
+/// know what is around. Keeping that here means the plan does not have to carry
+/// resolved styles for every item.
+pub(crate) struct Emitter<'a> {
+    pub(crate) out: String,
+    styles: &'a Styles<'a>,
+    /// The theme in effect.
+    pub(crate) theme: Theme,
+    /// The text around what is being written, the nearest last.
+    surroundings: Vec<Surroundings>,
     /// How many groups the item being emitted is inside.
     depth: usize,
+    /// The space below what was written last, which is not written until
+    /// something follows: at the end of a page or of a box there is none.
+    pub(crate) owed: Owed,
+    /// Whether what comes next is the first thing in a container, where a space
+    /// above it is kept. At the top of a page it is not.
+    pub(crate) opens: bool,
 }
 
-impl Emitter {
-    fn item(&mut self, item: &PlanItem) {
+impl Emitter<'_> {
+    pub(crate) fn items(&mut self, items: &[PlanItem]) {
+        for (index, item) in items.iter().enumerate() {
+            self.item(item, items.get(index + 1));
+        }
+    }
+
+    pub(crate) fn item(&mut self, item: &PlanItem, next: Option<&PlanItem>) {
         match item {
             PlanItem::Title(text) => self.title(text),
             PlanItem::TitlePage(header) => self.title_page(header),
-            PlanItem::Subtitle(text) => self.subtitle(text),
-            PlanItem::Authors(text) | PlanItem::Revision(text) => {
-                self.header_line(&self.inline(text));
+            // Reached only through `title_page`, which knows how each is set.
+            PlanItem::Subtitle(text) | PlanItem::Authors(text) | PlanItem::Revision(text) => {
+                self.title_page_part(text, &TitlePagePart::default(), &TextChange::default());
             }
             PlanItem::Mark(mark) => {
-                let _ = writeln!(self.out, "#[#metadata(none) <{}>]", label_of(*mark));
+                let _ = writeln!(self.out, "#[#metadata(none) <{}>]", page::label_of(*mark));
             }
             PlanItem::Part { text, listing } => {
-                // At the top of the outline, whatever the chapters in it are.
-                self.heading(text, 1, self.body_size_points * PART_SCALE, listing);
+                let heading = Heading {
+                    text,
+                    // At the top of the outline, whatever the chapters in it
+                    // are.
+                    depth: 1,
+                    rank: HeadingRank::TOP,
+                    place: &listed_as(listing, HeadingRank::TOP, |text| self.plain(text)),
+                };
+                self.heading(&heading, next);
             }
             PlanItem::Contents { title, depth } => self.contents(title.as_ref(), *depth),
             PlanItem::Heading {
@@ -155,220 +174,423 @@ impl Emitter {
                 level,
                 depth,
             } => {
-                self.heading(text, *depth, self.heading_size_points(level.get()), listing);
+                let rank = HeadingRank::of(*level);
+                let heading = Heading {
+                    text,
+                    depth: *depth,
+                    rank,
+                    place: &listed_as(listing, rank, |text| self.plain(text)),
+                };
+                self.heading(&heading, next);
             }
             PlanItem::DiscreteHeading { text, level, depth } => {
-                // Set as a heading and nothing else. `outlined` and
-                // `bookmarked` are turned off because a discrete heading takes
+                // Set as a heading and nothing else: a discrete heading takes
                 // no part in the document's structure, and an outline entry is
                 // exactly the structure it is asking to stay out of.
-                let _ = writeln!(
-                    self.out,
-                    "#heading(level: {depth}, outlined: false, bookmarked: false, \
-                     text(size: {}, {}))",
-                    points(self.heading_size_points(level.get())),
-                    self.inline(text)
-                );
+                let heading = Heading {
+                    text: &Title::new(text.clone()),
+                    depth: *depth,
+                    rank: HeadingRank::of(*level),
+                    place: UNLISTED,
+                };
+                self.heading(&heading, next);
             }
-            PlanItem::Paragraph { text, presentation } => self.paragraph(text, *presentation),
+            PlanItem::Paragraph { text, presentation } => {
+                self.paragraph(text, *presentation);
+                self.owe_below_paragraph(next);
+            }
             PlanItem::Verbatim(verbatim) => self.verbatim(verbatim),
             PlanItem::Break(kind) => self.block_break(*kind),
-            PlanItem::BlockTitle(text) => {
-                // Set apart from body text and from a heading alike: a block
-                // title names the block below it and takes no part in the
-                // section hierarchy.
-                let _ = writeln!(
-                    self.out,
-                    "#block(above: {}, below: {}, text(style: \"italic\", weight: \"bold\", {}))",
-                    points(self.body_size_points * 0.6),
-                    points(self.body_size_points * 0.2),
-                    self.inline(text)
-                );
-            }
+            PlanItem::BlockTitle(text) => self.block_title(text, next),
             PlanItem::Group { kind, children } => self.group(kind, children),
             PlanItem::ThemeChange { theme, transition } => self.theme_change(theme, *transition),
         }
     }
 
-    /// Emits a heading that takes part in the document's structure.
-    ///
-    /// The size is named rather than left to the engine, which sets every
-    /// level below the second at body size — so a document with three depths
-    /// of section arrived on the page with three headings a reader could not
-    /// tell apart, and the structure was only recoverable from the source.
-    ///
-    /// The heading holds the whole of its title, because that is what the
-    /// PDF's outline shows. One divided in two is drawn from its parts, by a
-    /// rule that the block around it keeps to this heading.
-    fn heading(&mut self, text: &Title, depth: u8, size: f64, listing: &Listing) {
-        let listed = match listing {
-            Listing::Unasked => String::new(),
-            // Out of the table of contents, still in the PDF's own outline.
-            Listing::TooDeep => "outlined: false, bookmarked: true, ".to_owned(),
-            Listing::Hidden => "outlined: false, bookmarked: false, ".to_owned(),
-            // The supplement is what the engine would put before a reference
-            // to the heading. None is ever made, so it is free to carry the
-            // entry to the table of contents, which reads it back.
-            Listing::Entry(entry) => format!("supplement: {}, ", self.inline(entry)),
-        };
-        let heading = format!(
-            "heading(level: {depth}, {listed}text(size: {}, {}))",
-            points(size),
-            self.inline(text.whole())
-        );
-        let _ = match text.subtitle() {
-            None => writeln!(self.out, "#{heading}"),
-            Some(subtitle) => writeln!(
-                self.out,
-                "#{{\n  show heading: it => block({{\n    \
-                 set par(leading: {SUBTITLE_LEADING})\n    text(size: {}, {} + linebreak() \
-                 + text(size: {SMALLER_SCALE}, weight: \"regular\", style: \"italic\", {}))\n  \
-                 }})\n  {heading}\n}}",
-                points(size),
-                self.inline(text.main()),
-                self.inline(subtitle)
-            ),
+    /// The style of the text around what comes next.
+    pub(crate) fn style(&self) -> &TextStyle {
+        self.surroundings
+            .last()
+            .map_or_else(|| &self.theme.typography().text, |around| &around.style)
+    }
+
+    pub(crate) fn alignment(&self) -> Alignment {
+        self.surroundings.last().map_or_else(
+            || self.theme.typography().alignment,
+            |around| around.alignment,
+        )
+    }
+
+    pub(crate) fn size(&self) -> f64 {
+        self.style().size.points()
+    }
+
+    /// The text as it is, with its formatting and nothing from a theme's block
+    /// styles.
+    fn plain(&self, text: &InlineText) -> String {
+        self.inline(text, self.style(), Formatting::Replaces)
+    }
+
+    pub(crate) fn inline(
+        &self,
+        text: &InlineText,
+        style: &TextStyle,
+        formatting: Formatting,
+    ) -> String {
+        Inline::new(self.styles, self.theme.look()).write(text, style, formatting)
+    }
+
+    /// Writes the space between what came before and a block that wants `above`
+    /// more.
+    pub(crate) fn space(&mut self, above: f64) {
+        let owed = std::mem::take(&mut self.owed);
+        let space = owed.leading + owed.margin + above;
+        let opens = std::mem::take(&mut self.opens);
+        if space == 0.0 {
+            return;
+        }
+        // A weak space is dropped at the top of a page, and at the foot of one.
+        let weak = if opens { "" } else { ", weak: true" };
+        let _ = writeln!(self.out, "#v({}{weak})", points(space));
+    }
+
+    /// Writes one block of text, whose last line is then owed the half of its
+    /// leading that belongs below it.
+    pub(crate) fn text_block(&mut self, block: &TextBlock<'_>) {
+        let expression = self.text_expression(block);
+        let _ = writeln!(self.out, "#{expression}");
+        self.owed = Owed {
+            leading: half_leading(block.style),
+            margin: 0.0,
         };
     }
 
-    /// Emits what numbers the pages: a function that gives a page's number and
-    /// how to write it, which the footer and the table of contents both ask,
-    /// and the footer.
+    /// A block of text as an expression, saying only what is not so around it.
+    fn text_expression(&self, block: &TextBlock<'_>) -> String {
+        let around = self.style();
+        let mut paragraph = Vec::new();
+        if (half_leading(block.style) - half_leading(around)).abs() > f64::EPSILON {
+            paragraph.push(("leading", points(half_leading(block.style))));
+        }
+        let justified = |alignment| alignment == Alignment::Justify;
+        if justified(block.alignment) != justified(self.alignment()) {
+            paragraph.push(("justify", justified(block.alignment).to_string()));
+        }
+        if block.indent.points() > 0.0 {
+            paragraph.push((
+                "first-line-indent",
+                format!("(amount: {}, all: true)", points(block.indent.points())),
+            ));
+        }
+        let changed = self.changes(&Surroundings {
+            style: block.style.clone(),
+            alignment: block.alignment,
+        });
+        let content = if changed.is_empty() {
+            block.content.to_owned()
+        } else {
+            format!("text({}, {})", listed(&changed), block.content)
+        };
+        let paragraph = if paragraph.is_empty() {
+            format!("par({content})")
+        } else {
+            format!("par({}, {content})", listed(&paragraph))
+        };
+        match side(block.alignment) {
+            side if side == self::side(self.alignment()) => paragraph,
+            side => format!("align({side}, {paragraph})"),
+        }
+    }
+
+    /// Emits a heading that takes part in the document's structure, or looks as
+    /// if it did.
     ///
-    /// The footer names its own face and size, so that a section set in
-    /// another theme leaves it as it is.
-    fn pagination(&mut self, pagination: Pagination, typography: &Typography) {
+    /// The heading holds the whole of its title, because that is what the PDF's
+    /// outline shows. What is drawn is a block of its own, by a rule that the
+    /// braces keep to this heading.
+    ///
+    /// Where the theme wants room below a heading, the block is made that much
+    /// taller and cannot be divided, so without the room it goes to the next
+    /// page; the space after it is then taken back.
+    fn heading(&mut self, heading: &Heading<'_>, next: Option<&PlanItem>) {
+        let look = self.theme.look().headings.of(heading.rank).clone();
+        let style = self.style().changed(&look.text);
+        self.space(look.margin_top.points());
+
+        let mut content = self.inline(heading.text.main(), &style, Formatting::Adds);
+        if let Some(subtitle) = heading.text.subtitle() {
+            let inline = Inline::new(self.styles, self.theme.look());
+            let subtitle = inline.line_below(subtitle, SUBTITLE_ROLE, &style);
+            content = format!("{content} + linebreak() + {subtitle}");
+        }
+        let alignment = look.alignment.unwrap_or_else(|| self.alignment());
+        let drawn = self.heading_block(&content, &style, alignment);
+
+        let below = half_leading(&style) + look.margin_bottom.points();
+        let reserved = if followed(heading.depth, next) {
+            self.theme.look().headings.min_height_after.points()
+        } else {
+            0.0
+        };
+        self.structured(
+            heading,
+            &format!("{drawn}\n    v({})", points(below + reserved)),
+        );
+        if reserved > 0.0 {
+            let _ = writeln!(self.out, "#v({})", points(-reserved));
+        }
+        self.owed = Owed::default();
+    }
+
+    /// Wraps what is drawn for a heading in the heading itself.
+    fn structured(&mut self, heading: &Heading<'_>, drawn: &str) {
+        let outlined = self.plain(heading.text.whole());
         let _ = writeln!(
             self.out,
-            "#let folio(at) = {{\n  let first = {}\n  \
-             if first != none and at >= first {{ (\"1\", at - first + 1) }} \
-             else {{ (\"i\", at) }}\n}}",
-            first_page(pagination.counted_from, PageMark::Count)
+            "#{{\n  show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {{\n    \
+             {drawn}\n  }})\n  heading(level: {}, {}{outlined})\n}}",
+            heading.depth, heading.place,
         );
-        if let Some(start) = pagination.footer_from {
-            let _ = writeln!(
-                self.out,
-                "#set page(footer: context {{\n  let at = here().page()\n  \
-                 let first = {}\n  if first != none and at >= first {{\n    \
-                 let (pattern, number) = folio(at)\n    \
-                 align(if calc.odd(number) {{ right }} else {{ left }}, \
-                 text(font: {}, size: {}, numbering(pattern, number)))\n  }}\n}})",
-                first_page(start, PageMark::Footer),
-                string_literal(typography.family().as_str()),
-                points(typography.size().points() * FOOTER_SCALE),
-            );
-        }
+    }
+
+    /// The text of a heading, which says all there is to say about its style:
+    /// the engine has ideas of its own about the size and the weight.
+    fn heading_block(&self, content: &str, style: &TextStyle, alignment: Alignment) -> String {
+        format!(
+            "align({}, par(leading: {}, justify: {}, text({}, {content})))",
+            side(alignment),
+            points(half_leading(style)),
+            alignment == Alignment::Justify,
+            listed(&self.styles.arguments(style, false)),
+        )
     }
 
     /// Emits the table of contents: its title, then an entry for each heading
-    /// that has one, indented by its place in the outline.
-    ///
-    /// Only headings to be listed are outlined, so the engine is given no
-    /// depth of its own to apply.
+    /// that has one.
     fn contents(&mut self, title: Option<&InlineText>, depth: u8) {
+        let look = self.theme.look().clone();
         if let Some(title) = title {
-            let _ = writeln!(
-                self.out,
-                "#heading(level: {depth}, outlined: false, bookmarked: true, \
-                 text(size: {}, {}))",
-                points(self.heading_size_points(HeadingLevel::MIN)),
-                self.inline(title)
-            );
+            let rank = HeadingRank::CHAPTER;
+            let chapter = look.headings.of(rank);
+            let style = self
+                .style()
+                .changed(&chapter.text)
+                .changed(&look.contents.title);
+            self.space(chapter.margin_top.points());
+            let content = self.inline(title, &style, Formatting::Adds);
+            let alignment = look
+                .contents
+                .title_alignment
+                .or(chapter.alignment)
+                .unwrap_or_else(|| self.alignment());
+            let drawn = self.heading_block(&content, &style, alignment);
+            let heading = Heading {
+                text: &Title::new(title.clone()),
+                depth,
+                rank,
+                place: "outlined: false, bookmarked: true, ",
+            };
+            let below = half_leading(&style) + chapter.margin_bottom.points();
+            self.structured(&heading, &format!("{drawn}\n    v({})", points(below)));
         }
-        // Set by hand because the engine's own entry repeats the heading, at
-        // the heading's size and with its signifier. The rule is kept to this
-        // one outline by the block around it.
-        let _ = writeln!(
-            self.out,
-            "#{{\n  show outline.entry: it => link(it.element.location(), \
-             it.indented(none, {{\n    it.element.supplement\n    \
-             [ #box(width: 1fr, it.fill) ]\n    numbering(..folio(it.element.location().page()))\n  }}))\n  \
-             outline(title: none, indent: {CONTENTS_INDENT})\n}}"
-        );
+        self.space(look.contents.margin_top.points());
+        let around = self.style().clone();
+        page::contents(&mut self.out, &look.contents, &around, self.styles);
+        self.owed = Owed {
+            leading: 0.0,
+            margin: look.block_margin.points(),
+        };
     }
 
+    /// Emits the title of a document that has no title page, above its text.
     fn title(&mut self, text: &InlineText) {
-        let size = points(self.body_size_points * TITLE_SCALE);
-        let _ = writeln!(
-            self.out,
-            "#align(center, text(size: {size}, weight: \"bold\", {}))",
-            self.inline(text)
-        );
-        let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+        let headings = &self.theme.look().headings;
+        let HeadingLook {
+            text: change,
+            margin_top,
+            margin_bottom,
+            ..
+        } = headings.of(HeadingRank::TOP).clone();
+        let alignment = headings.title_alignment;
+        let style = self.style().changed(&change);
+        self.space(margin_top.points());
+        let content = self.inline(text, &style, Formatting::Adds);
+        self.text_block(&TextBlock {
+            content: &content,
+            style: &style,
+            alignment,
+            indent: Distance::ZERO,
+        });
+        self.owed.margin += margin_bottom.points();
     }
 
-    /// Emits a book's header down the middle of its own page. The page's end is
-    /// the plan's business, as every other page's is.
+    /// Emits the header of a document on its own page. The page's end is the
+    /// plan's business, as every other page's is.
     fn title_page(&mut self, header: &[PlanItem]) {
-        let _ = writeln!(self.out, "#v({TITLE_PAGE_DROP})");
-        self.children(header);
+        let look = self.theme.look().title_page.clone();
+        if look.background.is_some() {
+            page::fill(&mut self.out, look.background);
+        }
+        let geometry = self.theme.geometry();
+        match look.title_top {
+            Some(Place::PercentOfArea(share)) => {
+                let _ = writeln!(self.out, "#v({}%)", share.points());
+            }
+            Some(Place::PercentOfPage(share)) => {
+                let down = geometry.height().points() * share.points() / 100.0;
+                let down = down - geometry.margins().top.points();
+                let _ = writeln!(self.out, "#v({})", points(down));
+            }
+            Some(Place::Below(distance)) => {
+                let _ = writeln!(self.out, "#v({})", points(distance.points()));
+            }
+            None => {}
+        }
+        // Every space on this page is kept, the one above its first line
+        // included.
+        for item in header {
+            let (part, text) = match item {
+                PlanItem::Title(text) => (&look.title, text),
+                PlanItem::Subtitle(text) => (&look.subtitle, text),
+                PlanItem::Authors(text) => (&look.authors, text),
+                PlanItem::Revision(text) => (&look.revision, text),
+                other => {
+                    self.item(other, None);
+                    continue;
+                }
+            };
+            if !part.hidden {
+                self.opens = true;
+                self.title_page_part(text, part, &look.text);
+            }
+        }
+        if look.background.is_some() {
+            page::fill(&mut self.out, self.theme.background());
+        }
     }
 
-    /// Italic as well as smaller than the title, so that it reads as a second
-    /// title rather than as the end of the first.
-    fn subtitle(&mut self, text: &InlineText) {
-        let size = points(self.body_size_points * SUBTITLE_SCALE);
-        let content = format!(
-            "text(size: {size}, style: \"italic\", {})",
-            self.inline(text)
-        );
-        self.header_line(&content);
-    }
-
-    /// Emits one line of the header, centred beneath the title.
-    fn header_line(&mut self, content: &str) {
-        let _ = writeln!(self.out, "#align(center, {content})");
-        let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+    /// Emits one line of a title page.
+    fn title_page_part(&mut self, text: &InlineText, part: &TitlePagePart, shared: &TextChange) {
+        let style = self.style().changed(shared).changed(&part.text);
+        let alignment = self
+            .theme
+            .look()
+            .title_page
+            .alignment
+            .unwrap_or_else(|| self.alignment());
+        self.space(part.margin.top.points());
+        let content = self.inline(text, &style, Formatting::Replaces);
+        let expression = self.text_expression(&TextBlock {
+            content: &content,
+            style: &style,
+            alignment,
+            indent: Distance::ZERO,
+        });
+        let (left, right) = (part.margin.left.points(), part.margin.right.points());
+        let _ = if left == 0.0 && right == 0.0 {
+            writeln!(self.out, "#{expression}")
+        } else {
+            writeln!(
+                self.out,
+                "#pad(left: {}, right: {}, {expression})",
+                points(left),
+                points(right)
+            )
+        };
+        self.owed = Owed {
+            leading: half_leading(&style),
+            margin: part.margin.bottom.points(),
+        };
     }
 
     /// Emits a paragraph, honouring whatever its attribute list asked for.
     ///
-    /// Alignment is set on the paragraph rather than by changing the theme, so
-    /// it cannot reach the paragraphs around it. A declared alignment also
-    /// names its own justification: an author asking for centred text is asking
-    /// for it whatever the theme does, and leaving justification to the theme
-    /// would centre lines that are also stretched to the measure.
+    /// A declared alignment names its own justification: an author asking for
+    /// centred text is asking for it whatever the theme does, and leaving
+    /// justification to the theme would centre lines that are also stretched to
+    /// the measure.
     fn paragraph(&mut self, text: &InlineText, presentation: ParagraphPresentation) {
-        let mut content = self.inline(text);
-        if presentation.is_lead() {
-            content = format!(
-                "text(size: {}, {content})",
-                points(self.body_size_points * LEAD_SCALE)
-            );
+        let look = self.theme.look();
+        let indent = look.prose.indent;
+        let mut style = self.style().clone();
+        if presentation.is_lead()
+            && let Some(lead) = look.role(LEAD_ROLE)
+        {
+            style = style.changed(&lead.text);
         }
-
-        let Some(alignment) = presentation.alignment() else {
-            let _ = writeln!(self.out, "#par({content})");
-            return;
-        };
-
-        let _ = match alignment {
-            Alignment::Justify => writeln!(self.out, "#par(justify: true, {content})"),
-            Alignment::Left => writeln!(self.out, "#align(left, par(justify: false, {content}))"),
-            Alignment::Center => {
-                writeln!(self.out, "#align(center, par(justify: false, {content}))")
-            }
-            Alignment::Right => writeln!(self.out, "#align(right, par(justify: false, {content}))"),
-        };
+        let alignment = presentation.alignment().unwrap_or_else(|| self.alignment());
+        self.space(0.0);
+        let content = self.inline(text, &style, Formatting::Replaces);
+        self.text_block(&TextBlock {
+            content: &content,
+            style: &style,
+            alignment,
+            // Only lines that begin at the margin can be set in from it.
+            indent: match alignment {
+                Alignment::Left | Alignment::Justify => indent,
+                Alignment::Center | Alignment::Right => Distance::ZERO,
+            },
+        });
     }
 
-    /// The size a heading of `level` is set at.
-    ///
-    /// A fixed step down from the level above, floored so that the deepest
-    /// level is still larger than body text: a heading that has shrunk to the
-    /// size of the prose beneath it has stopped being a heading. The scale
-    /// belongs to the emitter rather than to the theme for now — the theme has
-    /// no heading settings, and giving it some is a change to the model in
-    /// every crate rather than a fix to how a page is set.
-    fn heading_size_points(&self, level: u8) -> f64 {
-        // Anchored at the deepest level and stepped upwards, rather than
-        // stepped down from the first and floored. A floor is what produces two
-        // levels of the same size, which is the defect this replaced.
-        const DEEPEST: f64 = 1.10;
-        const STEP: f64 = 0.09;
+    fn owe_below_paragraph(&mut self, next: Option<&PlanItem>) {
+        let prose = self.theme.look().prose;
+        let margin = match (prose.margin_inner, next) {
+            (Some(inner), Some(PlanItem::Paragraph { .. })) => inner,
+            _ => prose.margin_bottom,
+        };
+        self.owed.margin += margin.points();
+    }
 
-        let from_deepest = f64::from(HeadingLevel::MAX.saturating_sub(level));
-        self.body_size_points * from_deepest.mul_add(STEP, DEEPEST)
+    /// Emits the title of the block that follows.
+    fn block_title(&mut self, text: &InlineText, next: Option<&PlanItem>) {
+        let look = self.theme.look();
+        let of_an_abstract = matches!(
+            next,
+            Some(PlanItem::Group {
+                kind: GroupKind::Container(ContainerKind::Abstract),
+                ..
+            })
+        );
+        let (change, alignment, above, below) = if of_an_abstract {
+            let AbstractLook {
+                title,
+                title_alignment,
+                title_margin_top,
+                title_margin_bottom,
+                ..
+            } = &look.abstract_block;
+            (
+                title,
+                title_alignment,
+                title_margin_top,
+                title_margin_bottom,
+            )
+        } else {
+            let caption = &look.caption;
+            (
+                &caption.text,
+                &caption.alignment,
+                &caption.margin_outside,
+                &caption.margin_inside,
+            )
+        };
+        let (change, alignment) = (change.clone(), *alignment);
+        let (above, below) = (above.points(), below.points());
+        let style = self.style().changed(&change);
+        self.space(above);
+        let content = self.inline(text, &style, Formatting::Replaces);
+        let expression = self.text_expression(&TextBlock {
+            content: &content,
+            style: &style,
+            alignment: alignment.unwrap_or_else(|| self.alignment()),
+            indent: Distance::ZERO,
+        });
+        let _ = writeln!(self.out, "#block(width: 100%, sticky: true, {expression})");
+        self.owed = Owed {
+            leading: half_leading(&style),
+            margin: below,
+        };
     }
 
     /// Emits content that must reach the page exactly as written.
@@ -378,31 +600,55 @@ impl Emitter {
     /// [`string_literal`], so the escaping story is unchanged — what differs is
     /// that the engine is told not to interpret the result.
     ///
-    /// The face comes from the show rule emitted with the theme's other
-    /// typography, not from here: `raw` carries a show-set rule of its own that
-    /// hardcodes a family, and a show-set beats an enclosing `text(font: …)`.
+    /// The face comes from a show rule: `raw` carries a rule of its own that
+    /// names a family and a size, and that beats an enclosing `text(font: …)`.
     fn verbatim(&mut self, verbatim: &Verbatim) {
+        let style = self.style().changed(&self.theme.look().code);
+        let half = half_leading(&style);
+        let padding = self.size() * 0.5;
+        self.space(0.0);
         let _ = writeln!(
             self.out,
-            "#block(width: 100%, inset: {}, raw(block: true, lang: none, {}))",
-            points(self.body_size_points * 0.5),
+            "#{{\n  show raw: set text({})\n  set par(leading: {}, justify: false)\n  \
+             block(width: 100%, inset: (x: {}, top: {}, bottom: {}), \
+             raw(block: true, lang: none, {}))\n}}",
+            listed(&self.styles.arguments(&style, false)),
+            points(half),
+            points(padding),
+            points(padding),
+            points(padding + half),
             string_literal(verbatim.content()),
         );
+        self.owe_below_block();
+    }
+
+    fn owe_below_block(&mut self) {
+        self.owed = Owed {
+            leading: 0.0,
+            margin: self.theme.look().block_margin.points(),
+        };
     }
 
     fn block_break(&mut self, kind: BreakKind) {
+        if kind == BreakKind::Thematic {
+            let space = self.size();
+            self.space(space);
+            let _ = writeln!(self.out, "#align(center, line(length: 30%))");
+            self.owed = Owed {
+                leading: 0.0,
+                margin: space,
+            };
+            return;
+        }
+        self.owed = Owed::default();
         let _ = match kind {
             // The engine refuses a page break inside a container, and allows a
             // column break there. A page has one column, so the next is on the
             // next page.
             BreakKind::Page if self.depth > 0 => writeln!(self.out, "#v(1fr)#colbreak(weak: true)"),
-            BreakKind::Page => writeln!(self.out, "#pagebreak(weak: true)"),
-            BreakKind::Thematic => writeln!(
-                self.out,
-                "#align(center, block(above: {}, below: {}, line(length: 30%)))",
-                points(self.body_size_points),
-                points(self.body_size_points),
-            ),
+            BreakKind::Page | BreakKind::Thematic => {
+                writeln!(self.out, "#pagebreak(weak: true)")
+            }
         };
     }
 
@@ -411,7 +657,7 @@ impl Emitter {
     /// The engine drops a weak one there. It also moves a container whose first
     /// piece is empty to the next page, so that piece is given something that
     /// cannot be seen.
-    fn opening_break(&mut self) {
+    pub(crate) fn opening_break(&mut self) {
         let _ = writeln!(self.out, "#box()#v(1fr)#colbreak()");
     }
 
@@ -421,10 +667,10 @@ impl Emitter {
         match kind {
             GroupKind::Admonition(admonition) => self.admonition(*admonition, children),
             GroupKind::Quotation {
-                kind,
                 attribution,
                 citation,
-            } => self.quotation(*kind, attribution.as_ref(), citation.as_ref(), children),
+                ..
+            } => self.quotation(attribution.as_ref(), citation.as_ref(), children),
             GroupKind::Container(container) => self.container(*container, children),
             GroupKind::List { kind, presentation } => self.list(*kind, *presentation, children),
             // Reached only through `list`, which knows which list the item is
@@ -434,332 +680,208 @@ impl Emitter {
         self.depth -= 1;
     }
 
-    fn admonition(&mut self, admonition: AdmonitionKind, children: &[PlanItem]) {
-        {
-            {
-                // The label and the rule are what set it apart. There is no
-                // icon: an icon would need a face to draw it from, and the
-                // repertoire is fixed to the embedded families.
-                let _ = writeln!(
-                    self.out,
-                    "#block(width: 100%, inset: (left: {}, top: {}, bottom: {}), \
-                     stroke: (left: 2pt + gray), text(weight: \"bold\", {}) + linebreak() + [",
-                    points(self.body_size_points),
-                    points(self.body_size_points * 0.4),
-                    points(self.body_size_points * 0.4),
-                    string_literal(admonition.label()),
-                );
-                self.children(children);
-                let _ = writeln!(self.out, "])");
-            }
+    /// Emits what is in a container, between `opening` and the bracket that
+    /// closes it.
+    ///
+    /// The space above the first thing in it is kept, and that below the last
+    /// is dropped, but for the half of a line's leading that belongs to the
+    /// line.
+    fn enclosed(&mut self, opening: &str, children: &[PlanItem]) {
+        self.begin(opening);
+        self.children(children);
+        self.finish();
+    }
+
+    fn begin(&mut self, opening: &str) {
+        self.space(0.0);
+        let _ = writeln!(self.out, "{opening}[");
+        self.opens = true;
+    }
+
+    fn finish(&mut self) {
+        if self.owed.leading != 0.0 {
+            let _ = writeln!(self.out, "#v({})", points(self.owed.leading));
         }
+        let _ = writeln!(self.out, "])");
+        self.opens = false;
+        self.owe_below_block();
+    }
+
+    fn admonition(&mut self, admonition: AdmonitionKind, children: &[PlanItem]) {
+        // The label and the rule are what set it apart. There is no icon: an
+        // icon would need a face to draw it from.
+        let size = self.size();
+        self.begin(&format!(
+            "#block(width: 100%, inset: (left: {}, top: {}, bottom: {}), \
+             stroke: (left: 2pt + gray), ",
+            points(size),
+            points(size * 0.4),
+            points(size * 0.4),
+        ));
+        let label = TextStyle {
+            style: FontStyle::Bold,
+            ..self.style().clone()
+        };
+        self.text_block(&TextBlock {
+            content: &string_literal(admonition.label()),
+            style: &label,
+            alignment: self.alignment(),
+            indent: Distance::ZERO,
+        });
+        self.opens = false;
+        self.children(children);
+        self.finish();
     }
 
     fn quotation(
         &mut self,
-        kind: QuotationKind,
         attribution: Option<&InlineText>,
         citation: Option<&InlineText>,
         children: &[PlanItem],
     ) {
-        {
-            {
-                let _ = writeln!(
-                    self.out,
-                    "#block(width: 100%, inset: (left: {}, right: {}), [",
-                    points(self.body_size_points * 2.0),
-                    points(self.body_size_points * 2.0),
-                );
-                if kind == QuotationKind::Verse {
-                    // Verse keeps the author's line breaks, so the engine must
-                    // not fill lines for it.
-                    let _ = writeln!(
-                        self.out,
-                        "#set par(leading: {});",
-                        points(self.body_size_points * 0.4)
-                    );
-                }
-                self.children(children);
-                self.attribution(attribution, citation);
-                let _ = writeln!(self.out, "])");
-            }
-        }
+        let inset = points(self.size() * 2.0);
+        self.begin(&format!(
+            "#block(width: 100%, inset: (left: {inset}, right: {inset}), "
+        ));
+        self.children(children);
+        self.attribution(attribution, citation);
+        self.finish();
     }
 
     fn container(&mut self, container: ContainerKind, children: &[PlanItem]) {
-        {
-            {
-                let _ = match container {
-                    ContainerKind::Sidebar => writeln!(
-                        self.out,
-                        "#block(width: 100%, inset: {}, fill: luma(240), stroke: 0.5pt + gray, [",
-                        points(self.body_size_points * 0.8),
-                    ),
-                    ContainerKind::Example => writeln!(
-                        self.out,
-                        "#block(width: 100%, inset: {}, stroke: 0.5pt + gray, [",
-                        points(self.body_size_points * 0.8),
-                    ),
-                    // An open block groups without a presentation of its own,
-                    // so it emits a container with nothing set on it.
-                    ContainerKind::Open | ContainerKind::Abstract => {
-                        writeln!(self.out, "#block(width: 100%, [")
-                    }
-                };
-                self.children(children);
-                let _ = writeln!(self.out, "])");
-            }
-        }
-    }
-
-    /// Emits a list through the engine's own list element.
-    ///
-    /// The marker is not written as text. Each item's content is passed as an
-    /// argument to `list.item`, `enum.item` or `terms.item`, and the engine
-    /// places the marker, sets the hanging indent for a wrapped item, and
-    /// indents a nested level.
-    ///
-    /// Writing the marker ourselves is what the emitter used to do, and it went
-    /// wrong twice over. A bullet followed by the item's paragraph put the
-    /// marker on a line of its own, because a paragraph is block level and
-    /// begins a new line. An ordered item avoided that only because `1. ` was
-    /// read back by the engine as its own enumeration syntax — emitter output
-    /// being reinterpreted as markup, which is exactly what this file's
-    /// string-literal discipline exists to prevent everywhere else.
-    fn list(&mut self, list: ListKind, presentation: ListPresentation, items: &[PlanItem]) {
-        match presentation.form() {
-            ListForm::Horizontal => return self.horizontal_list(items),
-            ListForm::Checklist => return self.checklist(items),
-            ListForm::QuestionsAndAnswers => return self.questions_and_answers(items),
-            ListForm::Stacked => {}
-        }
-
-        let element = match list {
-            ListKind::Unordered => "list",
-            ListKind::Ordered => "enum",
-            ListKind::Description => "terms",
-        };
-
-        // The marker is content, and it comes from a closed set of three
-        // shapes, so it is a literal in a structural position rather than
-        // anything derived from the document. An ordered list needs no `start`
-        // here: every item already carries the number the planner counted for
-        // it, from whatever start the source declared.
-        let marker = match (list, presentation.marker()) {
-            (ListKind::Unordered, Some(shape)) => {
-                format!("marker: {}, ", string_literal(&shape.glyph().to_string()))
-            }
-            _ => String::new(),
-        };
-
-        let _ = writeln!(self.out, "#{element}({marker}");
-        for item in items {
-            self.list_item(list, item);
-        }
-        let _ = writeln!(self.out, ")");
-    }
-
-    /// Emits a description list with its terms in a column of their own.
-    ///
-    /// A grid rather than the engine's `terms` element, because what
-    /// `[horizontal]` asks for is exactly a grid: the terms align with one
-    /// another, which run-in terms by definition do not, and a description
-    /// wrapping onto a second line stays in its own column instead of running
-    /// back under the term.
-    fn horizontal_list(&mut self, items: &[PlanItem]) {
-        // Indented by a pad around the grid rather than by an inset on it: an
-        // inset applies to every cell, so it would indent the description
-        // column away from its term as well as the term from the margin.
-        let _ = writeln!(
-            self.out,
-            "#pad(left: {}, grid(columns: (auto, 1fr), column-gutter: {}, row-gutter: {},",
-            points(self.body_size_points * 0.5),
-            points(self.body_size_points),
-            points(self.body_size_points * 0.55),
-        );
-
-        for item in items {
-            let Some((term, children, _)) = Self::item_parts(item) else {
-                self.item(item);
-                continue;
-            };
-
-            let _ = writeln!(
-                self.out,
-                "strong({}),",
-                term.map_or_else(|| string_literal(""), |text| self.inline(text))
-            );
-            self.item_body(children);
-            let _ = writeln!(self.out, ",");
-        }
-
-        let _ = writeln!(self.out, "))");
-    }
-
-    /// Emits a description list as numbered questions, each answered beneath.
-    fn questions_and_answers(&mut self, items: &[PlanItem]) {
-        let _ = writeln!(self.out, "#enum(");
-
-        for item in items {
-            let Some((term, children, _)) = Self::item_parts(item) else {
-                self.item(item);
-                continue;
-            };
-            let PlanItem::Group {
-                kind: GroupKind::ListItem { position, .. },
-                ..
-            } = item
-            else {
-                continue;
-            };
-
-            let _ = writeln!(
-                self.out,
-                "enum.item({position}, [#(emph({}))",
-                term.map_or_else(|| string_literal(""), |text| self.inline(text))
-            );
-            let _ = writeln!(self.out, "#parbreak()");
-            self.children(children);
-            let _ = writeln!(self.out, "]),");
-        }
-
-        let _ = writeln!(self.out, ")");
-    }
-
-    /// Emits a list whose markers show which items are done.
-    ///
-    /// A grid, for the reason a horizontal list is one: the state belongs to
-    /// the item, and the engine's list element takes one marker for the whole
-    /// list. Writing the state into the item's text instead would put it in
-    /// the text column, where a wrapped line would align under the box rather
-    /// than under the words.
-    fn checklist(&mut self, items: &[PlanItem]) {
-        let _ = writeln!(
-            self.out,
-            "#pad(left: {}, grid(columns: (auto, 1fr), column-gutter: {}, row-gutter: {},",
-            points(self.body_size_points),
-            points(self.body_size_points * 0.35),
-            points(self.body_size_points),
-        );
-
-        for item in items {
-            let Some((_, children, checkbox)) = Self::item_parts(item) else {
-                self.item(item);
-                continue;
-            };
-
-            // An item in a checklist that carries no box of its own keeps the
-            // list's marker, so that a list mixing the two still reads as one
-            // list rather than as items that lost something.
-            let marker = match checkbox {
-                Some(true) => CHECKED,
-                Some(false) => UNCHECKED,
-                None => '\u{2022}',
-            };
-            let _ = writeln!(self.out, "{},", string_literal(&marker.to_string()));
-            self.item_body(children);
-            let _ = writeln!(self.out, ",");
-        }
-
-        let _ = writeln!(self.out, "))");
-    }
-
-    /// The term, content and state of a planned list item.
-    fn item_parts(item: &PlanItem) -> Option<(Option<&InlineText>, &[PlanItem], Option<bool>)> {
-        match item {
-            PlanItem::Group {
-                kind: GroupKind::ListItem { term, checkbox, .. },
+        let inset = points(self.size() * 0.8);
+        match container {
+            ContainerKind::Sidebar => self.enclosed(
+                &format!(
+                    "#block(width: 100%, inset: {inset}, fill: luma(240), stroke: 0.5pt + gray, "
+                ),
                 children,
-            } => Some((term.as_ref(), children, *checkbox)),
-            _ => None,
+            ),
+            ContainerKind::Example => self.enclosed(
+                &format!("#block(width: 100%, inset: {inset}, stroke: 0.5pt + gray, "),
+                children,
+            ),
+            // An open block groups without a presentation of its own, so it
+            // emits a container with nothing set on it.
+            ContainerKind::Open => self.enclosed("#block(width: 100%, ", children),
+            ContainerKind::Abstract => self.abstract_block(children),
         }
     }
 
-    /// Emits one item of a list of `list`'s kind.
-    fn list_item(&mut self, list: ListKind, item: &PlanItem) {
-        let PlanItem::Group {
-            kind: GroupKind::ListItem { term, position, .. },
-            children,
-        } = item
-        else {
-            // A list's children are its items; anything else is a planning
-            // error rather than a document the author wrote, so emit it plainly
-            // instead of inventing an item for it.
-            self.item(item);
-            return;
+    /// Emits an abstract, whose first line can have a style of its own.
+    fn abstract_block(&mut self, children: &[PlanItem]) {
+        let look = self.theme.look().abstract_block.clone();
+        let around = Surroundings {
+            style: self.style().changed(&look.text),
+            alignment: look.alignment.unwrap_or_else(|| self.alignment()),
         };
+        let [top, right, bottom, left] = [
+            look.padding.top,
+            look.padding.right,
+            look.padding.bottom,
+            look.padding.left,
+        ]
+        .map(|side| points(side.points()));
+        self.begin(&format!(
+            "#block(width: 100%, \
+             inset: (top: {top}, right: {right}, bottom: {bottom}, left: {left}), "
+        ));
+        let set = listed(&self.changes(&around));
+        if !set.is_empty() {
+            let _ = writeln!(self.out, "#set text({set})");
+        }
+        let _ = writeln!(
+            self.out,
+            "#set par(leading: {}, justify: {})",
+            points(half_leading(&around.style)),
+            around.alignment == Alignment::Justify,
+        );
+        let _ = writeln!(self.out, "#set align({})", side(around.alignment));
+        self.surroundings.push(around);
 
-        match list {
-            ListKind::Unordered => {
-                let _ = write!(self.out, "list.item(");
+        match children {
+            [PlanItem::Paragraph { text, presentation }, rest @ ..]
+                if presentation.is_body() && !look.first_line.is_plain() =>
+            {
+                self.first_line(text, &look.first_line);
+                self.owe_below_paragraph(rest.first());
+                self.items(rest);
             }
-            ListKind::Ordered => {
-                let _ = write!(self.out, "enum.item({position}, ");
-            }
-            ListKind::Description => {
-                let _ = write!(
-                    self.out,
-                    "terms.item({}, ",
-                    term.as_ref()
-                        .map_or_else(|| string_literal(""), |text| self.inline(text)),
-                );
-            }
+            _ => self.children(children),
         }
 
-        self.item_body(children);
-        let _ = writeln!(self.out, "),");
+        self.surroundings.pop();
+        self.finish();
     }
 
-    /// Emits a list item's content as one content value.
+    /// Emits a paragraph whose first line has a style of its own.
     ///
-    /// An item holding a single paragraph emits that paragraph's inline content
-    /// directly, with no block around it, so the marker and the first line of
-    /// the text share a line. Anything more — a nested list, a continuation —
-    /// goes inside a content block, where block-level children are allowed and
-    /// the first of them still starts beside the marker.
-    fn item_body(&mut self, children: &[PlanItem]) {
-        if let [PlanItem::Paragraph { text, presentation }] = children
-            && presentation.is_body()
-        {
-            let _ = write!(self.out, "{}", self.inline(text));
-            return;
+    /// The engine selects no first line, so the words that fit on one in that
+    /// style are found by measuring, and the line is broken after them. The
+    /// search halves what is left each time: the more words, the wider.
+    fn first_line(&mut self, text: &InlineText, look: &FirstLineLook) {
+        let mut style = self.style().clone();
+        if let Some(face) = look.style {
+            style.style = match face {
+                FontStyle::Normal => face,
+                face => style.style.and(face),
+            };
         }
+        style.color = look.color.unwrap_or(style.color);
+        style.letter_case = look.letter_case.or(style.letter_case);
 
-        let _ = writeln!(self.out, "[");
-        if matches!(children, [PlanItem::Break(BreakKind::Page), ..]) {
-            self.opening_break();
-        }
-        for (index, child) in children.iter().enumerate() {
-            // The item's own first paragraph belongs beside the marker; a later
-            // one is a continuation and is a paragraph in its own right.
-            match (index, child) {
-                (0, PlanItem::Paragraph { text, presentation }) if presentation.is_body() => {
-                    // Parenthesised, and prefixed: this is markup mode, where a
-                    // bare expression is literal text — the quotes of a string
-                    // literal included, which the engine then curls into smart
-                    // quotes. The parentheses keep a concatenation together,
-                    // since `#a + b` in markup is `#a` followed by the text
-                    // ` + b`.
-                    let _ = writeln!(self.out, "#({})", self.inline(text));
-                }
-                (0, PlanItem::Break(BreakKind::Page)) => {}
-                _ => self.item(child),
-            }
-        }
-        if matches!(children, [.., PlanItem::Break(BreakKind::Page)]) {
-            // The engine drops a break that nothing follows in its container,
-            // and this one is for the next item.
-            let _ = writeln!(self.out, "#v(0pt)");
-        }
-        let _ = write!(self.out, "]");
+        self.space(0.0);
+        let around = self.style().clone();
+        let words = words(text);
+        // A line the source ends is never longer than that.
+        let most = words
+            .iter()
+            .position(|word| word.text.nodes().contains(&InlineNode::LineBreak))
+            .map_or(words.len(), |last| last + 1);
+        let in_first = |text: &InlineText| {
+            let content = self.inline(text, &style, Formatting::Replaces);
+            self.styles.text(&content, &around, &style, false)
+        };
+        let in_rest = |text: &InlineText| self.inline(text, &around, Formatting::Replaces);
+        // A pair for each word, since the space after the last one on the line
+        // is not set.
+        let pairs = |words: &[Word], write: &dyn Fn(&InlineText) -> String| {
+            let pairs: Vec<_> = words
+                .iter()
+                .map(|word| format!("({}, {}),", write(&word.text), write(&word.space)))
+                .collect();
+            format!("({})", pairs.join(" "))
+        };
+        let first = pairs(words.get(..most).unwrap_or(&words), &in_first);
+        let rest = pairs(&words, &in_rest);
+        let _ = writeln!(
+            self.out,
+            "#layout(line => {{\n  let first = {first}\n  let rest = {rest}\n  \
+             let begin(count) = first.slice(0, count - 1).flatten().join() + first.at(count - 1).at(0)\n  \
+             let (few, many) = (1, first.len())\n  \
+             while few < many {{\n    let half = calc.div-euclid(few + many + 1, 2)\n    \
+             if measure(begin(half)).width <= line.width {{ few = half }} \
+             else {{ many = half - 1 }}\n  }}\n  \
+             par(begin(few) + if few < first.len() {{ linebreak(justify: {}) }} \
+             + rest.slice(few).flatten().join())\n}})",
+            self.alignment() == Alignment::Justify,
+        );
+        self.owed = Owed {
+            leading: half_leading(&around),
+            margin: 0.0,
+        };
     }
 
     /// Emits the attribution line under a quotation.
     fn attribution(&mut self, attribution: Option<&InlineText>, citation: Option<&InlineText>) {
+        let style = TextStyle {
+            style: FontStyle::Italic,
+            ..self.style().clone()
+        };
         let parts: Vec<String> = [attribution, citation]
             .into_iter()
             .flatten()
-            .map(|text| self.inline(text))
+            .map(|text| self.inline(text, &style, Formatting::Replaces))
             .collect();
 
         // No attribution and no citation means no line at all, rather than an
@@ -768,200 +890,156 @@ impl Emitter {
             return;
         }
 
-        let _ = writeln!(
-            self.out,
-            "#block(above: {}, text(style: \"italic\", \"\\u{{2014}} \" + {}))",
-            points(self.body_size_points * 0.5),
-            parts.join(r#" + ", " + "#),
-        );
+        self.space(0.0);
+        self.text_block(&TextBlock {
+            content: &format!("\"\\u{{2014}} \" + {}", parts.join(r#" + ", " + "#)),
+            style: &style,
+            alignment: Alignment::Left,
+            indent: Distance::ZERO,
+        });
     }
 
     /// Emits a group's contents.
-    fn children(&mut self, children: &[PlanItem]) {
+    pub(crate) fn children(&mut self, children: &[PlanItem]) {
         let mut children = children;
         if let [PlanItem::Break(BreakKind::Page), rest @ ..] = children {
             self.opening_break();
             children = rest;
         }
-        for child in children {
-            self.item(child);
-        }
-    }
-
-    /// Renders inline content as a content expression, in code mode.
-    ///
-    /// Every run of text goes through [`string_literal`] and nothing else;
-    /// every structural instruction is a function name from this file's own
-    /// closed vocabulary. Content values concatenate with `+`, so a sequence
-    /// needs no markup mode and no whitespace-sensitive syntax.
-    ///
-    /// Empty content still has to produce a valid expression, so it produces
-    /// an empty string literal rather than nothing at all.
-    fn inline(&self, text: &InlineText) -> String {
-        let rendered = self.nodes(text.nodes());
-        if rendered.is_empty() {
-            string_literal("")
-        } else {
-            rendered
-        }
-    }
-
-    /// Renders a sequence of nodes as one concatenated content expression.
-    fn nodes(&self, nodes: &[InlineNode]) -> String {
-        joined(nodes.iter().map(|node| self.node(node)).collect())
-    }
-
-    /// Renders one node.
-    fn node(&self, node: &InlineNode) -> String {
-        match node {
-            InlineNode::Text(text) => string_literal(text),
-            InlineNode::LineBreak => "linebreak()".to_owned(),
-            InlineNode::Styled { style, children } => {
-                let inner = if children.is_empty() {
-                    string_literal("")
-                } else {
-                    self.nodes(children)
-                };
-
-                match style {
-                    InlineStyle::Strong => format!("strong({inner})"),
-                    InlineStyle::Emphasis => format!("emph({inner})"),
-                    // Monospace is a face change rather than a semantic mark,
-                    // so it names the theme's monospace family directly. The
-                    // family has already been restricted to a closed alphabet
-                    // by its value object, so it is safe in this position.
-                    InlineStyle::Monospace => format!(
-                        "text(font: {}, {inner})",
-                        string_literal(&self.monospace_family)
-                    ),
-                    InlineStyle::Superscript => format!("super({inner})"),
-                    InlineStyle::Subscript => format!("sub({inner})"),
-                    InlineStyle::Highlight => format!("highlight({inner})"),
-                    InlineStyle::Underline => format!("underline({inner})"),
-                    InlineStyle::Strikethrough => format!("strike({inner})"),
-                    InlineStyle::Larger => format!("text(size: {LARGER_SCALE}, {inner})"),
-                    InlineStyle::Smaller => format!("text(size: {SMALLER_SCALE}, {inner})"),
-                }
-            }
-        }
+        self.items(children);
     }
 
     fn theme_change(&mut self, theme: &Theme, transition: ThemeTransition) {
+        self.theme = theme.clone();
+        self.surroundings = vec![Surroundings::of(theme)];
         // A page instruction is what makes the engine start a new page, so it
         // is emitted only when the plan says a break is intended. Emitting it
         // for a typography-only change would break the page against the
         // specification.
         if transition.forces_page_break() {
-            self.page(theme.geometry());
+            page::set(&mut self.out, theme);
+            self.owed = Owed::default();
         }
-        self.text_style(theme.typography());
+        self.page_style();
     }
 
-    fn page(&mut self, geometry: &PageGeometry) {
-        let margins = geometry.margins();
-        let _ = writeln!(
-            self.out,
-            "#set page(width: {}, height: {}, margin: (top: {}, right: {}, bottom: {}, left: {}))",
-            points(geometry.width().points()),
-            points(geometry.height().points()),
-            points(margins.top.points()),
-            points(margins.right.points()),
-            points(margins.bottom.points()),
-            points(margins.left.points()),
-        );
+    /// The style of the text around what comes next, as changes to what the
+    /// engine has.
+    fn changes(&self, to: &Surroundings) -> Arguments {
+        let before = self.styles.arguments(self.style(), false);
+        self.styles
+            .arguments(&to.style, false)
+            .into_iter()
+            .filter(|argument| !before.contains(argument))
+            .collect()
     }
 
-    fn text_style(&mut self, typography: &Typography) {
-        self.body_size_points = typography.size().points();
-        self.monospace_family.clear();
-        self.monospace_family
-            .push_str(typography.monospace_family().as_str());
-
-        // `lang` is emitted only when the theme names one. Hyphenation depends
-        // on it: the engine hyphenates only when the language is known.
-        let language = typography.language().map_or_else(String::new, |tag| {
-            format!(", lang: {}", string_literal(tag.as_str()))
-        });
-
+    /// Writes how the body text of the theme in effect is set.
+    ///
+    /// No face but those named is ever used for a character, words are divided
+    /// only in a language the theme names, and letters are never drawn as one:
+    /// the reference does none of these, and the first would let a document
+    /// look different where other fonts are at hand.
+    ///
+    /// `linebreaks: "optimized"` is asked for explicitly rather than being
+    /// reached by turning justification on. The engine selects its optimal
+    /// breaker only when `justify` is set and otherwise falls back to a greedy
+    /// first-fit pass, so leaving this to `justify` would mean an unjustified
+    /// document silently gets the worse algorithm.
+    fn page_style(&mut self) {
+        let typography = self.theme.typography();
+        let avoidance = typography.avoidance.percent();
+        let language = typography.hyphenation.as_ref();
         let _ = writeln!(
             self.out,
-            "#set text(font: {}, size: {}{}, costs: (orphan: {}%, widow: {}%))",
-            string_literal(typography.family().as_str()),
-            points(typography.size().points()),
-            language,
-            typography.avoidance().percent(),
-            typography.avoidance().percent(),
+            "#set text({}, fallback: false, ligatures: false, overhang: false, hyphenate: {}{}, \
+             costs: (orphan: {avoidance}%, widow: {avoidance}%))",
+            listed(&self.styles.arguments(&typography.text, false)),
+            language.is_some(),
+            language.map_or_else(String::new, |tag| format!(
+                ", lang: {}",
+                string_literal(tag.as_str())
+            )),
         );
-
-        // Verbatim content needs a rule of its own. The engine's `raw` element
-        // carries a show-set that names its own monospace family, and a
-        // show-set beats the enclosing text style — so without this line a
-        // theme's monospace family reached inline monospaced text and was
-        // silently ignored by every listing and literal block. It matched the
-        // engine's default face by coincidence, which is why nothing looked
-        // wrong.
         let _ = writeln!(
             self.out,
-            "#show raw: set text(font: {})",
-            string_literal(&self.monospace_family),
+            "#set par(spacing: 0pt, leading: {}, linebreaks: \"optimized\", justify: {})",
+            points(half_leading(&typography.text)),
+            typography.alignment == Alignment::Justify,
         );
-
-        // `linebreaks: "optimized"` is asked for explicitly rather than being
-        // reached by turning justification on. The engine selects its optimal
-        // breaker only when `justify` is set and otherwise falls back to a
-        // greedy first-fit pass, so leaving this to `justify` would mean an
-        // unjustified document silently gets the worse algorithm — which is
-        // what every page this renderer produced before this line existed got.
-        let _ = writeln!(
-            self.out,
-            "#set par(leading: {}, linebreaks: \"optimized\", justify: {})",
-            points(typography.leading().points()),
-            typography.is_justified(),
-        );
+        let _ = writeln!(self.out, "#set align({})", side(typography.alignment));
     }
 }
 
-/// How many expressions are joined by one run of `+`.
-const JOINED_AT_ONCE: usize = 64;
-
-/// Joins content expressions into one.
-///
-/// The engine reads `a + b + c` as a tree as deep as the run is long, and
-/// walks it by recursion, so a paragraph of ten thousand spans overflowed the
-/// stack. A long run is joined in groups, and those in groups again.
-fn joined(mut parts: Vec<String>) -> String {
-    while parts.len() > JOINED_AT_ONCE {
-        parts = parts
-            .chunks(JOINED_AT_ONCE)
-            .map(|group| format!("({})", group.join(" + ")))
-            .collect();
-    }
-    parts.join(" + ")
+/// A heading to be written.
+struct Heading<'a> {
+    text: &'a Title,
+    /// Where it is in the document's outline, counted from one.
+    depth: u8,
+    /// Which look it has.
+    rank: HeadingRank,
+    /// Where it is listed, as arguments of the engine's heading.
+    place: &'a str,
 }
 
-/// Formats a length as an engine measurement.
+/// The arguments of a heading that is in no list.
+const UNLISTED: &str = "outlined: false, bookmarked: false, ";
+
+/// What a heading says about where it is listed, as the arguments of the
+/// engine's heading.
 ///
-/// Rust's shortest-round-trip formatting for `f64` is deterministic, so the same
-/// length always produces the same characters — which byte-identical output
-/// depends on.
-fn points(value: f64) -> String {
-    format!("{value}pt")
+/// The supplement is what the engine would put before a reference to the
+/// heading. None is ever made, so it is free to carry the entry to the table of
+/// contents, which reads it back along with the rank of the heading.
+fn listed_as(
+    listing: &Listing,
+    rank: HeadingRank,
+    write: impl FnOnce(&InlineText) -> String,
+) -> String {
+    match listing {
+        Listing::Unasked => String::new(),
+        // Out of the table of contents, still in the PDF's own outline.
+        Listing::TooDeep => "outlined: false, bookmarked: true, ".to_owned(),
+        Listing::Hidden => UNLISTED.to_owned(),
+        Listing::Entry(entry) => {
+            format!("supplement: metadata(({}, {})), ", rank.get(), write(entry))
+        }
+    }
+}
+
+/// Whether something belongs under a heading `depth` deep that `next` follows.
+const fn followed(depth: u8, next: Option<&PlanItem>) -> bool {
+    match next {
+        None | Some(PlanItem::Part { .. }) => false,
+        Some(PlanItem::Heading { depth: other, .. }) => *other > depth,
+        Some(_) => true,
+    }
+}
+
+/// The side lines begin or end at, as the engine names it.
+const fn side(alignment: Alignment) -> &'static str {
+    match alignment {
+        Alignment::Left | Alignment::Justify => "left",
+        Alignment::Center => "center",
+        Alignment::Right => "right",
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use adocpdf_core::document::{
-        Block, Doctype, Document, HeadingLevel, InlineText, Paragraph, Section,
+        Block, Doctype, Document, HeadingLevel, InlineStyle, InlineText, Paragraph, Section,
     };
     use adocpdf_core::geometry::{Margins, PageGeometry};
     use adocpdf_core::header::{Author, Revision};
     use adocpdf_core::length::Length;
     use adocpdf_core::numbering::SectionNumber;
-    use adocpdf_core::theme::{ThemeId, ThemeSet, built_in_default_theme};
-    use adocpdf_core::typography::{FontFamily, Typography};
+    use adocpdf_core::theme::{ThemeId, ThemeSet};
+    use adocpdf_core::typography::Typography;
     use adocpdf_domain::document_plan::plan_document;
 
     use super::*;
+    use crate::testing::{self, CODE, theme};
 
     fn wide_theme() -> Theme {
         Theme::new(
@@ -971,29 +1049,32 @@ mod tests {
                 Margins::uniform(Length::from_millimeters(20.0).unwrap()),
             )
             .unwrap(),
-            built_in_default_theme().typography().clone(),
+            theme().typography().clone(),
         )
     }
 
     fn restyled_theme() -> Theme {
         Theme::new(
-            *built_in_default_theme().geometry(),
-            Typography::new(
-                FontFamily::new("DejaVu Sans").unwrap(),
-                Length::from_points(13.0).unwrap(),
-                Length::from_points(18.0).unwrap(),
-            ),
+            *theme().geometry(),
+            Typography::new(TextStyle {
+                size: Length::from_points(13.0).unwrap(),
+                ..theme().typography().text.clone()
+            }),
         )
     }
 
     fn themes() -> ThemeSet {
-        ThemeSet::default()
+        testing::themes()
             .with(ThemeId::new("wide").unwrap(), wide_theme())
             .with(ThemeId::new("restyled").unwrap(), restyled_theme())
     }
 
+    fn emitted(plan: &LayoutPlan) -> String {
+        emit(plan, &Fonts::load(plan.fonts()).unwrap()).markup
+    }
+
     fn emit_document(document: &Document) -> String {
-        emit(&plan_document(document, &themes()).unwrap())
+        emitted(&plan_document(document, &themes()).unwrap())
     }
 
     /// Counts the instructions about a page's size that the engine will act on.
@@ -1072,14 +1153,17 @@ mod tests {
 
         let markup = emit_document(&document);
 
-        // The level and the size both, because the engine sets every level
-        // below the second at body size and the level alone would not reach
-        // the page as anything a reader could see.
+        // The level for the PDF's outline, and the size for the page: the rule
+        // that draws the heading takes nothing from the engine's own.
         assert!(
-            markup.contains(r"#heading(level: 2, text(size: "),
+            markup.contains(r#"heading(level: 2, "Overview")"#),
             "got:\n{markup}"
         );
-        assert!(markup.contains("\"Overview\""), "got:\n{markup}");
+        let drawn = markup
+            .lines()
+            .find(|line| line.contains("\"Overview\"") && line.contains("align("))
+            .unwrap();
+        assert!(drawn.contains("size: 20pt"), "got:\n{drawn}");
     }
 
     #[test]
@@ -1097,11 +1181,11 @@ mod tests {
         let markup = emit_document(&document);
 
         assert!(
-            markup.contains(r#""1.2." + " " + "One"))"#),
+            markup.contains(r#""1.2." + " " + "One")"#),
             "got:\n{markup}"
         );
         assert!(
-            markup.contains(r#""Annex \"A\":" + " " + "Two"))"#),
+            markup.contains(r#""Annex \"A\":" + " " + "Two")"#),
             "got:\n{markup}"
         );
     }
@@ -1152,10 +1236,7 @@ mod tests {
 
         let markup = emit_document(&document);
 
-        assert!(
-            markup.contains(&format!("size: {}pt", 11.0 * TITLE_SCALE)),
-            "got:\n{markup}"
-        );
+        assert!(markup.contains("size: 30pt"), "got:\n{markup}");
     }
 
     #[test]
@@ -1170,10 +1251,10 @@ mod tests {
         );
 
         for expected in [
-            r#"weight: "bold", "Main"))"#,
-            r#"style: "italic", "Sub"))"#,
-            r#"#align(center, "Ann" + ", " + "Bob")"#,
-            r#"#align(center, "7")"#,
+            r#"#par("Main")"#,
+            r#"#par("Sub")"#,
+            r#"#par("Ann" + ", " + "Bob")"#,
+            r#"#par("7")"#,
         ] {
             assert!(markup.contains(expected), "no {expected} in:\n{markup}");
         }
@@ -1188,12 +1269,11 @@ mod tests {
         ))));
 
         assert!(
-            markup.contains(r#""One" + linebreak() + text(size: 0.85em, weight: "regular", style: "italic", "Two")"#),
+            markup.contains(r#""One" + linebreak() + text("#) && markup.contains(r#", "Two")"#),
             "got:\n{markup}"
         );
         assert!(
-            markup.contains("  heading(level: 1, text(size: ")
-                && markup.contains(r#", "One | Two"))"#),
+            markup.contains(r#"heading(level: 1, "One | Two")"#),
             "got:\n{markup}"
         );
     }
@@ -1213,23 +1293,23 @@ mod tests {
 
     fn emit_paragraph(text: InlineText) -> String {
         let document = Document::new().with_block(Block::Paragraph(Paragraph::new(text)));
-        let plan = plan_document(&document, &ThemeSet::default()).unwrap();
-        emit(&plan)
+        let plan = plan_document(&document, &themes()).unwrap();
+        emitted(&plan)
     }
 
     #[test]
     fn each_style_emits_its_own_engine_function() {
         for (style, expected) in [
-            (InlineStyle::Strong, r#"strong("word")"#),
+            (InlineStyle::Strong, r"strong("),
             (InlineStyle::Emphasis, r#"emph("word")"#),
-            (InlineStyle::Superscript, r#"super("word")"#),
-            (InlineStyle::Subscript, r#"sub("word")"#),
-            (InlineStyle::Highlight, r#"highlight("word")"#),
+            (InlineStyle::Superscript, r"super("),
+            (InlineStyle::Subscript, r"sub("),
+            (InlineStyle::Highlight, r"highlight("),
         ] {
             let markup = emit_paragraph(styled(style, "word"));
 
             assert!(
-                markup.contains(expected),
+                markup.contains(expected) && markup.contains(r#""word")"#),
                 "expected {expected} for {style:?}, got:\n{markup}"
             );
         }
@@ -1240,7 +1320,7 @@ mod tests {
         let markup = emit_paragraph(styled(InlineStyle::Monospace, "code"));
 
         assert!(
-            markup.contains(r#"text(font: "DejaVu Sans Mono", "code")"#),
+            markup.contains(&format!(r#"text(font: ("{CODE}", "DejaVu Sans"), "code")"#)),
             "monospace is a face change, and the face comes from the theme, got:\n{markup}"
         );
     }
@@ -1256,7 +1336,9 @@ mod tests {
         let markup = emit_paragraph(text);
 
         assert!(
-            markup.contains(r#"#par("Hello " + strong("world") + ".")"#),
+            markup.contains(
+                r#"#par("Hello " + strong(delta: 0, text(weight: "bold", "world")) + ".")"#
+            ),
             "got:\n{markup}"
         );
     }
@@ -1271,7 +1353,10 @@ mod tests {
             )],
         )]);
 
-        assert!(emit_paragraph(text).contains(r#"strong(emph("both"))"#));
+        assert!(
+            emit_paragraph(text)
+                .contains(r#"strong(delta: 0, text(weight: "bold", emph("both")))"#)
+        );
     }
 
     #[test]

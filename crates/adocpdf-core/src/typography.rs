@@ -1,17 +1,18 @@
-//! How text is set: which face, at what size, with how much leading.
+//! How body text is set, and the names a theme uses for it.
 
 use std::error::Error;
 use std::fmt;
 
-use crate::length::Length;
+use crate::presentation::Alignment;
+use crate::style::TextStyle;
 
 /// The name of a font family.
 ///
 /// A family name reaches the output as part of a rendering instruction rather
 /// than as content, so it cannot go through the content escaper. It is
 /// constrained here to a closed alphabet instead — letters, digits, spaces and
-/// hyphens — which keeps the set of characters that can appear in a structural
-/// position finite and known. See `design.md`, decision D2.
+/// the few signs that typefaces have in their names — which keeps the set of
+/// characters that can appear in a structural position finite and known.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FontFamily(String);
 
@@ -41,7 +42,7 @@ impl FontFamily {
         }
         if let Some(character) = trimmed
             .chars()
-            .find(|c| !(c.is_ascii_alphanumeric() || *c == ' ' || *c == '-'))
+            .find(|c| !(c.is_ascii_alphanumeric() || " -+_.".contains(*c)))
         {
             return Err(InvalidFontFamily::ForbiddenCharacter { character });
         }
@@ -89,8 +90,8 @@ impl fmt::Display for InvalidFontFamily {
             ),
             Self::ForbiddenCharacter { character } => write!(
                 f,
-                "font family must contain only letters, digits, spaces and hyphens, but \
-                 contains {character:?}"
+                "font family must contain only letters, digits, spaces and any of - + _ ., \
+                 but contains {character:?}"
             ),
         }
     }
@@ -251,185 +252,41 @@ impl fmt::Display for InvalidAvoidance {
 
 impl Error for InvalidAvoidance {}
 
-/// The family name monospaced content is set in when a theme names none.
-///
-/// This must name a family the renderer actually embeds; the two are reconciled
-/// by a test in the infrastructure layer, because that is where the faces live.
-pub const DEFAULT_MONOSPACE_FAMILY: &str = "DejaVu Sans Mono";
-
-/// The default monospace family, as a value object.
-///
-/// # Panics
-///
-/// Does not panic: the constant is a well-formed family name and the test
-/// below proves it.
-#[must_use]
-#[allow(
-    clippy::expect_used,
-    reason = "the argument is a compile-time constant proven well formed by \
-              `the_default_monospace_family_is_well_formed`"
-)]
-fn default_monospace_family() -> FontFamily {
-    FontFamily::new(DEFAULT_MONOSPACE_FAMILY).expect("the default monospace family is well formed")
-}
-
-/// How text is set.
-///
-/// Leading is the distance between consecutive baselines. It is a length rather
-/// than a multiple of the font size so that the value written to the output is
-/// the value stated here, with no arithmetic in between to disagree about.
+/// How body text is set, which is where every other style begins.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Typography {
-    family: FontFamily,
-    monospace_family: FontFamily,
-    size: Length,
-    leading: Length,
-    justified: bool,
-    language: Option<LanguageTag>,
-    avoidance: Avoidance,
+    /// The style of the text.
+    pub text: TextStyle,
+    /// How its lines sit on the measure.
+    ///
+    /// Lines are broken as well as they can be whichever it is: the two are
+    /// separate decisions, and coupling them would impose a justified measure
+    /// on a document as a side effect of wanting good breaks.
+    pub alignment: Alignment,
+    /// The language words are hyphenated in. With none they are not.
+    pub hyphenation: Option<LanguageTag>,
+    /// How strongly to avoid leaving one line of a paragraph alone on a page.
+    pub avoidance: Avoidance,
 }
 
 impl Typography {
-    /// Creates a typography setting.
-    ///
-    /// Every component is already validated by its own type, so this cannot
-    /// fail: a non-positive size or an ill-formed family name is unrepresentable
-    /// before it reaches here.
+    /// Body text in `text`, ragged on the right and not hyphenated.
     #[must_use]
-    pub fn new(family: FontFamily, size: Length, leading: Length) -> Self {
+    pub const fn new(text: TextStyle) -> Self {
         Self {
-            family,
-            monospace_family: default_monospace_family(),
-            size,
-            leading,
-            // Ragged right by default. Optimal line breaking is applied either
-            // way — the two are separate decisions, and coupling them would
-            // impose a justified measure on every document as a side effect of
-            // wanting good breaks.
-            justified: false,
-            language: None,
+            text,
+            alignment: Alignment::Left,
+            hyphenation: None,
             avoidance: Avoidance::DEFAULT,
         }
-    }
-
-    /// Sets text flush to both margins.
-    #[must_use]
-    pub fn justified(mut self, justified: bool) -> Self {
-        self.justified = justified;
-        self
-    }
-
-    /// Names the language the text is written in.
-    ///
-    /// Hyphenation depends on this: it is applied only when the language is
-    /// known, so a theme naming none gets none.
-    #[must_use]
-    pub fn with_language(mut self, language: LanguageTag) -> Self {
-        self.language = Some(language);
-        self
-    }
-
-    /// Sets how strongly to avoid stranding a single line.
-    #[must_use]
-    pub fn with_avoidance(mut self, avoidance: Avoidance) -> Self {
-        self.avoidance = avoidance;
-        self
-    }
-
-    /// Sets the family verbatim and monospaced content is set in.
-    ///
-    /// Separate from [`Typography::new`] because a theme that says nothing
-    /// about monospace still needs a face for it: verbatim content set in the
-    /// body face is not verbatim content, it is body text that happens to have
-    /// been typed inside a listing block.
-    #[must_use]
-    pub fn with_monospace_family(mut self, family: FontFamily) -> Self {
-        self.monospace_family = family;
-        self
-    }
-
-    /// The font family.
-    #[must_use]
-    pub fn family(&self) -> &FontFamily {
-        &self.family
-    }
-
-    /// The family verbatim and monospaced content is set in.
-    #[must_use]
-    pub fn monospace_family(&self) -> &FontFamily {
-        &self.monospace_family
-    }
-
-    /// The font size.
-    #[must_use]
-    pub fn size(&self) -> Length {
-        self.size
-    }
-
-    /// The distance between consecutive baselines.
-    #[must_use]
-    pub fn leading(&self) -> Length {
-        self.leading
-    }
-
-    /// Whether text is set flush to both margins.
-    #[must_use]
-    pub const fn is_justified(&self) -> bool {
-        self.justified
-    }
-
-    /// The language the text is written in, if the theme names one.
-    #[must_use]
-    pub fn language(&self) -> Option<&LanguageTag> {
-        self.language.as_ref()
-    }
-
-    /// How strongly to avoid stranding a single line.
-    #[must_use]
-    pub const fn avoidance(&self) -> Avoidance {
-        self.avoidance
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn points(value: f64) -> Length {
-        Length::from_points(value).unwrap()
-    }
-
-    #[test]
-    fn the_default_monospace_family_is_well_formed() {
-        assert!(FontFamily::new(DEFAULT_MONOSPACE_FAMILY).is_ok());
-    }
-
-    #[test]
-    fn typography_has_a_monospace_family_without_being_asked() {
-        let typography = Typography::new(
-            FontFamily::new("DejaVu Sans").unwrap(),
-            points(11.0),
-            points(15.4),
-        );
-
-        assert_eq!(
-            typography.monospace_family().as_str(),
-            DEFAULT_MONOSPACE_FAMILY,
-            "verbatim content set in the body face is not verbatim content"
-        );
-    }
-
-    #[test]
-    fn a_theme_can_name_its_own_monospace_family() {
-        let typography = Typography::new(
-            FontFamily::new("DejaVu Sans").unwrap(),
-            points(11.0),
-            points(15.4),
-        )
-        .with_monospace_family(FontFamily::new("Fira Code").unwrap());
-
-        assert_eq!(typography.monospace_family().as_str(), "Fira Code");
-    }
+    use crate::length::Length;
+    use crate::style::{Color, Factor, FontStyle};
 
     #[test]
     fn an_ordinary_family_name_is_accepted() {
@@ -441,6 +298,13 @@ mod tests {
     #[test]
     fn a_hyphenated_family_name_is_accepted() {
         assert!(FontFamily::new("Noto-Serif").is_ok());
+    }
+
+    #[test]
+    fn the_names_of_the_families_that_ship_are_accepted() {
+        for name in ["M+ 1mn", "M+ 1p Fallback", "Noto Serif", "Times-Roman"] {
+            assert!(FontFamily::new(name).is_ok(), "{name}");
+        }
     }
 
     #[test]
@@ -497,19 +361,6 @@ mod tests {
             error.to_string().contains('#'),
             "message must show the offending character, got: {error}"
         );
-    }
-
-    #[test]
-    fn typography_reports_what_it_was_built_from() {
-        let typography = Typography::new(
-            FontFamily::new("DejaVu Sans").unwrap(),
-            points(11.0),
-            points(15.0),
-        );
-
-        assert_eq!(typography.family().as_str(), "DejaVu Sans");
-        assert!((typography.size().points() - 11.0).abs() < f64::EPSILON);
-        assert!((typography.leading().points() - 15.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -604,34 +455,22 @@ mod tests {
     }
 
     #[test]
-    fn typography_is_unjustified_and_language_less_by_default() {
-        let typography = Typography::new(
-            FontFamily::new("DejaVu Sans").unwrap(),
-            points(11.0),
-            points(15.4),
-        );
+    fn body_text_is_neither_justified_nor_hyphenated_unless_asked() {
+        let typography = Typography::new(TextStyle {
+            family: FontFamily::new("Helvetica").unwrap(),
+            size: Length::from_points(12.0).unwrap(),
+            style: FontStyle::Normal,
+            color: Color::BLACK,
+            line_height: Factor::ONE,
+            kerning: true,
+            letter_case: None,
+        });
 
-        assert!(!typography.is_justified());
-        assert!(
-            typography.language().is_none(),
+        assert_eq!(typography.alignment, Alignment::Left);
+        assert_eq!(
+            typography.hyphenation, None,
             "a language nobody named would turn on hyphenation nobody asked for"
         );
-        assert_eq!(typography.avoidance(), Avoidance::DEFAULT);
-    }
-
-    #[test]
-    fn typography_remembers_what_a_theme_asked_for() {
-        let typography = Typography::new(
-            FontFamily::new("DejaVu Sans").unwrap(),
-            points(11.0),
-            points(15.4),
-        )
-        .justified(true)
-        .with_language(LanguageTag::new("en").unwrap())
-        .with_avoidance(Avoidance::from_percent(250).unwrap());
-
-        assert!(typography.is_justified());
-        assert_eq!(typography.language().map(LanguageTag::as_str), Some("en"));
-        assert_eq!(typography.avoidance().percent(), 250);
+        assert_eq!(typography.avoidance, Avoidance::DEFAULT);
     }
 }

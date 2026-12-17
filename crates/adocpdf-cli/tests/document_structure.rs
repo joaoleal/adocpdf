@@ -140,7 +140,7 @@ fn entries(page: &layout::Page) -> Vec<(String, String)> {
     page.line_texts()
         .iter()
         .filter_map(|line| {
-            let (text, rest) = line.split_once("..")?;
+            let (text, rest) = line.split_once(". . ")?;
             let number = rest.trim_start_matches(['.', ' ']);
             Some((text.trim().to_owned(), number.trim().to_owned()))
         })

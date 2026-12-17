@@ -1,0 +1,36 @@
+# Not one of Asciidoctor PDF's: the default theme in larger type, on the same
+# page. Sizes the default theme works out from that of body text are worked out
+# here once more, since a variable keeps the value it had in the file it is in.
+extends: default
+base:
+  font-size: 16
+  font-size-large: round($base-font-size * 1.25)
+  font-size-small: round($base-font-size * 0.85)
+role-lead-font-size: $base-font-size-large
+heading:
+  h1-font-size: floor($base-font-size * 2.6)
+  h2-font-size: floor($base-font-size * 2.15)
+  h3-font-size: round($base-font-size * 1.7)
+  h4-font-size: $base-font-size-large
+  h5-font-size: $base-font-size
+  h6-font-size: $base-font-size-small
+title-page:
+  title-font-size: $heading-h1-font-size
+  subtitle-font-size: $heading-h3-font-size
+  authors-font-size: $base-font-size-large
+caption-font-size: $base-font-size * 0.95
+abstract:
+  font-size: $role-lead-font-size
+  title-font-size: $heading-h4-font-size
+quote:
+  font-size: $base-font-size-large
+  cite-font-size: $base-font-size-small
+verse:
+  font-size: $quote-font-size
+  cite-font-size: $quote-cite-font-size
+code-font-size: ceil($base-font-size)
+conum-font-size: $base-font-size
+sidebar-title-font-size: $heading-h4-font-size
+footnotes-font-size: round($base-font-size * 0.75)
+header-font-size: $base-font-size-small
+footer-font-size: $base-font-size-small

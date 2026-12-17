@@ -12,7 +12,8 @@
 #               depend on a delivery crate.
 # `external`  — which third-party crates it may depend on. This is what confines
 #               each external technology to one crate: the layout engine to
-#               `adocpdf-typst`, the AsciiDoc parser to `adocpdf-asciidoc`.
+#               `adocpdf-typst`, the AsciiDoc parser to `adocpdf-asciidoc`,
+#               the YAML parser to `adocpdf-theme`.
 #
 # WHAT THIS FILE DOES NOT COVER: `fuzz/`.
 #
@@ -72,6 +73,13 @@ workspace = [ "adocpdf-core", "adocpdf-domain" ]
 # because only the engine can prove what the engine displays.
 external = [ "typst", "typst-layout", "typst-pdf", "thiserror", "proptest", "pdf-extract" ]
 
+[crates.adocpdf-theme]
+workspace = [ "adocpdf-core", "adocpdf-domain" ]
+# `saphyr-parser` reads YAML, the language of theme files, and is confined to
+# this crate. `proptest` is test-only, as in `adocpdf-domain` above: whatever a
+# theme file says, reading it ends with a theme or a reason.
+external = [ "saphyr-parser", "proptest" ]
+
 [crates.adocpdf-host]
 workspace = [ "adocpdf-domain", "adocpdf-adapters" ]
 external = [  ]
@@ -84,6 +92,7 @@ workspace = [
     "adocpdf-adapters",
     "adocpdf-asciidoc",
     "adocpdf-host",
+    "adocpdf-theme",
     "adocpdf-typst",
 ]
 # `pdf-extract` is test-only: the end-to-end tests read back the PDF they
@@ -95,5 +104,5 @@ workspace = [
 external = [ "clap", "thiserror", "pdf-extract", "typst", "typst-layout" ]
 
 [crates.adocpdf-wasm]
-workspace = [ "adocpdf-core", "adocpdf-domain", "adocpdf-shared", "adocpdf-typst" ]
+workspace = [ "adocpdf-core", "adocpdf-domain", "adocpdf-shared", "adocpdf-theme", "adocpdf-typst" ]
 external = [  ]

@@ -20,9 +20,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use adocpdf_asciidoc::parser::AsciidocParser;
-use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer};
+use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer, ThemeRepository};
+use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::renderer::TypstRenderer;
 
 /// The last tier with any work behind it.
@@ -90,7 +90,10 @@ fn skipped_by(sample: &str) -> Vec<String> {
         .parse(sample, "inventory.adoc", Date::new(2026, 8, 16).unwrap())
         .unwrap_or_else(|error| panic!("the sample {sample:?} must parse: {error}"));
 
-    let plan = plan_document(&outcome.document, &ThemeSet::default())
+    let loaded = ShippedThemes::new()
+        .load(&outcome.theme)
+        .expect("the themes that ship load");
+    let plan = plan_document(&outcome.document, &loaded.themes)
         .unwrap_or_else(|error| panic!("the sample {sample:?} must plan: {error}"));
 
     TypstRenderer::new()
@@ -100,6 +103,7 @@ fn skipped_by(sample: &str) -> Vec<String> {
     outcome
         .skipped
         .into_iter()
+        .chain(loaded.skipped)
         .map(|skip| skip.construct)
         .collect()
 }

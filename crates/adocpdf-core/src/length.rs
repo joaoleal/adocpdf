@@ -3,6 +3,8 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::style::Factor;
+
 /// Points per inch, the definition typography and PDF both use.
 const POINTS_PER_INCH: f64 = 72.0;
 
@@ -79,6 +81,17 @@ impl Length {
         self.points / POINTS_PER_INCH
     }
 
+    /// This length as many times as `factor` says.
+    ///
+    /// Always succeeds, for the reason [`Length::saturating_add`] does. A
+    /// product too small to tell from nothing is the smallest there is.
+    #[must_use]
+    pub fn times(self, factor: Factor) -> Self {
+        Self {
+            points: (self.points * factor.get()).clamp(f64::MIN_POSITIVE, f64::MAX),
+        }
+    }
+
     /// Adds two lengths.
     ///
     /// Always succeeds: the sum of two positive finite values is positive, and
@@ -118,6 +131,18 @@ impl Error for InvalidLength {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_length_is_multiplied_and_stays_a_length() {
+        let times = |points, factor| {
+            let length = Length::from_points(points).unwrap();
+            length.times(Factor::new(factor).unwrap()).points()
+        };
+
+        assert!((times(10.0, 1.2) - 12.0).abs() < 1e-9);
+        assert!((times(f64::MAX, 2.0) - f64::MAX).abs() < 1e-9);
+        assert!(times(f64::MIN_POSITIVE, 1e-300) > 0.0);
+    }
 
     #[test]
     fn a_positive_measurement_becomes_a_length() {

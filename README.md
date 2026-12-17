@@ -50,6 +50,9 @@ adocpdf book.adoc book.pdf
 - **Paragraph presentation**: `[.text-left]`, `[.text-center]`, `[.text-right]`
   and `[.text-justify]` set one paragraph without touching the ones around it,
   and `[.lead]` sets an opening passage apart from body text.
+- The look of Asciidoctor PDF's default theme: its fonts, sizes, colours,
+  spacing, title page, contents and footer. Code, quotes, admonitions and other
+  boxes still have a look of our own.
 - Per-section themes: a section can declare `[theme=wide]` or
   `[theme=large-print]` and the section plus everything nested inside it renders
   under that theme.
@@ -100,8 +103,9 @@ The headline gaps, all scheduled there:
   preview of visible pages — is still an open question, and optimal line
   breaking makes it harder, since a change to one word can reflow a whole
   paragraph.
-- **No theme file.** Themes are the built-in `wide` and `large-print` plus a
-  default. Designing an authoring format is its own piece of work.
+- **No theme file of your own.** Themes are the built-in `wide` and
+  `large-print` plus a default. They are written in Asciidoctor PDF's theme
+  language already; reading yours comes next.
 - **No WASM build.** `adocpdf-wasm` compiles but is empty. Whether the Typst
   dependency tree builds for `wasm32-wasip1` is untested.
 
@@ -255,10 +259,8 @@ Two properties worth knowing:
 
 `adocpdf` is Apache-2.0. That is not a free choice: the Typst engine it embeds
 is Apache-2.0 only, and anyone redistributing this software inherits those
-obligations. The bundled DejaVu Sans font is under the Bitstream Vera licence,
-whose permission notice must travel with every copy — see
-`crates/adocpdf-typst/assets/fonts/LICENSE-DejaVu.txt`. Full details in
-`LICENSING.md`.
+obligations. The bundled themes and fonts have licences of their own, whose
+texts must travel with every copy. Full details in `LICENSING.md`.
 
 ## Development
 

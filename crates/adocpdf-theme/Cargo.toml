@@ -1,0 +1,19 @@
+[package]
+name = "adocpdf-theme"
+description = "Frameworks ring: the theme adapter. The only crate that names the YAML parser, and the home of the themes and fonts that ship."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+adocpdf-core = { path = "../adocpdf-core", version = "0.1.0" }
+adocpdf-domain = { path = "../adocpdf-domain", version = "0.1.0" }
+saphyr-parser.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

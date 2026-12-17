@@ -1,0 +1,24 @@
+= Text in a Line
+
+Plain, *bold*, _italic_, *_both_*, `code`, `*bold code*` and plain again.
+
+Marked: before #a marked word# after, and [.underline]#underlined# and [.line-through]#struck out#.
+
+[.lead]
+A lead paragraph on one line.
+
+[.text-center]
+A centred line.
+
+[.text-right]
+A line at the right.
+
+[.text-left]
+A line at the left.
+
+.A title with *bold* and `code`
+A paragraph that has a title.
+
+Sizes: [.big]#big# and [.small]#small# between plain words.
+
+Raised: E = mc^2^ and lowered: H~2~O, in plain text.

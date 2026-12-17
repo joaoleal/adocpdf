@@ -1,0 +1,20 @@
+= A Report
+
+.What it is about
+[abstract]
+--
+One line of an abstract with a *bold* word.
+--
+
+== The first section
+
+Text of the section.
+
+[abstract]
+--
+Another, with no title.
+
+And a second paragraph in it.
+--
+
+Text after it.

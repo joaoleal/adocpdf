@@ -1,0 +1,6 @@
+= Only a Title
+:doctype: book
+
+== A chapter
+
+Text.

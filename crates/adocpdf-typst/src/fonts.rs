@@ -1,83 +1,113 @@
-//! The fonts the renderer can set text in.
+//! The fonts a render can set text in.
 //!
-//! Fonts are embedded in the binary rather than read from the host. A renderer
-//! that searched the system for fonts would produce different output on
-//! different machines, which the determinism requirement forbids; it would also
-//! have nothing to find under WASM, where there is no font directory.
+//! They come from the theme, as bytes, and never from the host. A renderer that
+//! searched the system for fonts would produce different output on different
+//! machines, which the determinism requirement forbids; it would also have
+//! nothing to find under WASM, where there is no font directory.
 //!
-//! The trade-off is binary size and a fixed repertoire. Both are acceptable,
-//! and widening the repertoire later is additive.
+//! One face is embedded here: the last resort, for characters that no font of
+//! the theme has.
 //!
-//! # Why every variant is embedded rather than synthesised
+//! # Why a missing face is refused rather than replaced
 //!
 //! Typst does not fake a missing face. `FontBook::select` resolves a request
 //! through `find_best_variant`, which returns the closest face the book
-//! actually holds — so asking for bold when only a regular face is embedded
-//! yields the regular face, silently, and the text is simply not bold. Every
-//! variant the renderer can ask for therefore has to be present.
+//! actually holds — so asking for bold when only a regular face is there yields
+//! the regular face, silently, and the text is simply not bold.
 
+use adocpdf_core::fonts::FontCatalog;
+use adocpdf_core::style::FontStyle;
+use adocpdf_core::typography::FontFamily;
 use typst::foundations::Bytes;
-use typst::text::{Font, FontBook};
+use typst::layout::Abs;
+use typst::text::{
+    Font, FontBook, FontInfo, FontStretch, FontStyle as Slant, FontVariant, FontVariations,
+    FontWeight,
+};
 
-/// The faces compiled into the binary.
-///
-/// All are DejaVu 2.37, under the Bitstream Vera licence — see
-/// `assets/fonts/LICENSE-DejaVu.txt`, which must be distributed with any copy
-/// of this software.
-const EMBEDDED_FACES: [&[u8]; 6] = [
-    include_bytes!("../assets/fonts/DejaVuSans.ttf"),
-    include_bytes!("../assets/fonts/DejaVuSans-Bold.ttf"),
-    include_bytes!("../assets/fonts/DejaVuSans-Oblique.ttf"),
-    include_bytes!("../assets/fonts/DejaVuSans-BoldOblique.ttf"),
-    include_bytes!("../assets/fonts/DejaVuSansMono.ttf"),
-    include_bytes!("../assets/fonts/DejaVuSansMono-Bold.ttf"),
-];
+/// The face compiled into the binary: DejaVu Sans 2.37, under the Bitstream
+/// Vera licence — see `assets/fonts/LICENSE-DejaVu.txt`, which must be
+/// distributed with any copy of this software.
+pub(crate) const LAST_RESORT: &[u8] = include_bytes!("../assets/fonts/DejaVuSans.ttf");
 
-/// The family name the embedded body faces report.
-///
-/// The default theme names this family, so the two must agree: a theme naming a
-/// family no embedded font provides would silently fall back.
-pub const BODY_FAMILY: &str = "DejaVu Sans";
+/// The name the last resort is asked for by.
+pub const LAST_RESORT_FAMILY: &str = "DejaVu Sans";
 
-/// The family name the embedded monospace faces report.
-///
-/// Verbatim content and monospaced inline text are set in this family, so a
-/// theme's monospace family must resolve to it for the same reason.
-pub const MONOSPACE_FAMILY: &str = "DejaVu Sans Mono";
+/// How far the letters of a face reach, as shares of the size it is set at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reach {
+    /// How far above the baseline.
+    pub ascent: f64,
+    /// How far below it.
+    pub descent: f64,
+    /// How much more room the face asks for between two lines.
+    pub line_gap: f64,
+}
 
 /// The fonts available to a render, and the index the engine looks them up by.
 #[derive(Debug, Clone)]
-pub struct EmbeddedFonts {
+pub struct Fonts {
     book: FontBook,
-    fonts: Vec<Font>,
+    loaded: Vec<Font>,
+    /// What each font is asked for by, in the same order.
+    names: Vec<(FontFamily, FontStyle)>,
 }
 
-impl EmbeddedFonts {
-    /// Loads the embedded fonts.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the embedded font data cannot be parsed. That would mean the
-    /// binary itself is malformed — the bytes are compiled in, so there is no
-    /// input that could cause it and no recovery that would make sense.
-    #[must_use]
-    #[allow(
-        clippy::expect_used,
-        reason = "the data is compiled into the binary; a failure here means the build is \
-                  corrupt, which no caller could handle"
-    )]
-    pub fn load() -> Self {
-        let fonts: Vec<Font> = EMBEDDED_FACES
-            .iter()
-            .map(|face| {
-                Font::new(Bytes::new(*face), 0).expect("an embedded face is a valid font file")
-            })
-            .collect();
+/// A file a theme names as a font that is not one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotAFont {
+    /// The file.
+    pub file: String,
+}
 
-        Self {
-            book: FontBook::from_fonts(&fonts),
-            fonts,
+impl Fonts {
+    /// Loads the fonts of `catalog`, each under the name the catalog has for
+    /// it, whatever the file calls itself, and the last resort after them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotAFont`] when one of its files cannot be read as a font.
+    pub fn load(catalog: &FontCatalog) -> Result<Self, NotAFont> {
+        let mut fonts = Self {
+            book: FontBook::new(),
+            loaded: Vec::new(),
+            names: Vec::new(),
+        };
+        for (family, style, face) in catalog.faces() {
+            let bytes = Bytes::new(face.data.clone());
+            let font = Font::new(bytes, 0).ok_or_else(|| NotAFont {
+                file: face.file.clone(),
+            })?;
+            fonts.add(font, family.clone(), style);
         }
+        if let Some((font, family)) = last_resort()
+            && !catalog.has_family(&family)
+        {
+            fonts.add(font, family, FontStyle::Normal);
+        }
+        Ok(fonts)
+    }
+
+    fn add(&mut self, font: Font, family: FontFamily, style: FontStyle) {
+        self.book.push(FontInfo {
+            family: family.as_str().to_owned(),
+            variant: FontVariant {
+                style: if style.is_italic() {
+                    Slant::Italic
+                } else {
+                    Slant::Normal
+                },
+                weight: if style.is_bold() {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::REGULAR
+                },
+                stretch: FontStretch::NORMAL,
+            },
+            ..font.info().clone()
+        });
+        self.loaded.push(font);
+        self.names.push((family, style));
     }
 
     /// Metadata about every available font.
@@ -93,118 +123,170 @@ impl EmbeddedFonts {
     /// incremental compilation, and that is not an error.
     #[must_use]
     pub fn font(&self, index: usize) -> Option<Font> {
-        self.fonts.get(index).cloned()
+        self.loaded.get(index).cloned()
     }
 
-    /// Whether any embedded face reports this family name.
-    ///
-    /// Compared case-insensitively, as the engine's own lookup is.
+    /// Whether there is a face for `family` in `style`.
     #[must_use]
-    pub fn provides_family(&self, family: &str) -> bool {
-        self.book
-            .families()
-            .any(|(name, _)| name.eq_ignore_ascii_case(family))
+    pub fn provides(&self, family: &FontFamily, style: FontStyle) -> bool {
+        self.find(family, style).is_some()
     }
 
-    /// How many fonts are embedded.
+    /// Whether there is any face for `family`.
+    #[must_use]
+    pub fn provides_family(&self, family: &FontFamily) -> bool {
+        self.names.iter().any(|(name, _)| name == family)
+    }
+
+    /// How far the letters of `family` in `style` reach. One nothing provides
+    /// reaches as far as the last resort does, which is what would be drawn.
+    #[must_use]
+    pub fn reach(&self, family: &FontFamily, style: FontStyle) -> Reach {
+        let font = self.find(family, style).or_else(|| self.loaded.last());
+        font.map_or(
+            Reach {
+                ascent: 1.0,
+                descent: 0.0,
+                line_gap: 0.0,
+            },
+            reach_of,
+        )
+    }
+
+    fn find(&self, family: &FontFamily, style: FontStyle) -> Option<&Font> {
+        let index = self
+            .names
+            .iter()
+            .position(|(name, face)| name == family && *face == style)?;
+        self.loaded.get(index)
+    }
+
+    /// How many fonts there are.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.fonts.len()
+        self.loaded.len()
     }
 
-    /// Whether no fonts are embedded.
+    /// Whether there are none.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.fonts.is_empty()
+        self.loaded.is_empty()
     }
 }
 
-impl Default for EmbeddedFonts {
-    fn default() -> Self {
-        Self::load()
+/// The face behind every other, and its name.
+fn last_resort() -> Option<(Font, FontFamily)> {
+    let font = Font::new(Bytes::new(LAST_RESORT), 0)?;
+    let family = FontFamily::new(LAST_RESORT_FAMILY).ok()?;
+    Some((font, family))
+}
+
+fn reach_of(font: &Font) -> Reach {
+    // The size matters only to a font that changes its letters with it, and
+    // none does that by how far they reach.
+    let variant = font.info().variant;
+    let font = font
+        .clone()
+        .instantiate(variant, Abs::pt(1.0), &FontVariations::default());
+    let metrics = font.metrics();
+    let face = font.ttf();
+    let units = f64::from(face.units_per_em());
+    let line_gap = face
+        .typographic_line_gap()
+        .filter(|gap| *gap != 0)
+        .unwrap_or_else(|| face.line_gap());
+    Reach {
+        ascent: thousandths(metrics.ascender.get()),
+        descent: thousandths(-metrics.descender.get()),
+        line_gap: thousandths(f64::from(line_gap) / units),
     }
+}
+
+/// A share of the size in whole thousandths, the unit Asciidoctor PDF measures
+/// a font in. It drops what is left: with that kept, each line of body text
+/// would be a fiftieth of a point taller, and a full page half a point.
+fn thousandths(share: f64) -> f64 {
+    // What a division leaves behind the last digit is not part of the share.
+    const DUST: f64 = 1e-6;
+    share.mul_add(1000.0, DUST).floor() / 1000.0
 }
 
 #[cfg(test)]
 mod tests {
+    use adocpdf_core::fonts::{FontData, FontFace};
+
     use super::*;
 
-    use typst::text::{FontStretch, FontStyle, FontVariant, FontWeight};
-
-    /// The variants the renderer can ask for, and the family each belongs to.
-    fn requested_variants() -> [(&'static str, FontStyle, FontWeight); 6] {
-        [
-            (BODY_FAMILY, FontStyle::Normal, FontWeight::REGULAR),
-            (BODY_FAMILY, FontStyle::Normal, FontWeight::BOLD),
-            (BODY_FAMILY, FontStyle::Oblique, FontWeight::REGULAR),
-            (BODY_FAMILY, FontStyle::Oblique, FontWeight::BOLD),
-            (MONOSPACE_FAMILY, FontStyle::Normal, FontWeight::REGULAR),
-            (MONOSPACE_FAMILY, FontStyle::Normal, FontWeight::BOLD),
-        ]
+    fn family(name: &str) -> FontFamily {
+        FontFamily::new(name).unwrap()
     }
 
-    #[test]
-    fn every_face_loads_into_the_font_book() {
-        let fonts = EmbeddedFonts::load();
-
-        assert_eq!(fonts.len(), EMBEDDED_FACES.len());
-        for index in 0..fonts.len() {
-            assert!(fonts.font(index).is_some(), "face {index} must load");
+    fn face(bytes: &'static [u8]) -> FontFace {
+        FontFace {
+            file: "some.ttf".to_owned(),
+            data: FontData::new(bytes),
         }
     }
 
     #[test]
-    fn the_book_knows_both_embedded_families_by_name() {
-        let fonts = EmbeddedFonts::load();
+    fn the_last_resort_is_there_without_a_catalog() {
+        let fonts = Fonts::load(&FontCatalog::new()).unwrap();
 
-        let known: Vec<&str> = fonts.book().families().map(|(name, _)| name).collect();
-
-        for family in [BODY_FAMILY, MONOSPACE_FAMILY] {
-            assert!(
-                known.iter().any(|name| name.eq_ignore_ascii_case(family)),
-                "the book must expose {family}, got: {known:?}"
-            );
-        }
+        assert_eq!(fonts.len(), 1);
+        assert!(fonts.provides(&family(LAST_RESORT_FAMILY), FontStyle::Normal));
+        assert!(!fonts.is_empty() && fonts.font(1).is_none());
     }
 
     #[test]
-    fn every_requested_variant_resolves_to_a_distinct_face() {
-        let fonts = EmbeddedFonts::load();
+    fn a_font_is_known_by_the_name_the_catalog_gives_it() {
+        let catalog =
+            FontCatalog::new().with_face(family("Brand"), FontStyle::BoldItalic, face(LAST_RESORT));
+        let fonts = Fonts::load(&catalog).unwrap();
 
-        let mut resolved = Vec::new();
-        for (family, style, weight) in requested_variants() {
-            let variant = FontVariant::new(style, weight, FontStretch::NORMAL);
-            let index = fonts
-                .book()
-                .select(&family.to_lowercase(), variant)
-                .unwrap_or_else(|| panic!("{family} {style:?} {weight:?} must resolve to a face"));
-
-            assert!(
-                !resolved.contains(&index),
-                "{family} {style:?} {weight:?} resolved to a face already used by another \
-                 variant; Typst does not synthesise, so a shared face means that variant \
-                 renders identically to the other"
-            );
-            resolved.push(index);
-        }
+        assert!(fonts.provides(&family("Brand"), FontStyle::BoldItalic));
+        assert!(!fonts.provides(&family("Brand"), FontStyle::Bold));
+        let variant = FontVariant {
+            style: Slant::Italic,
+            weight: FontWeight::BOLD,
+            stretch: FontStretch::NORMAL,
+        };
+        assert_eq!(fonts.book().select("brand", variant), Some(0));
     }
 
     #[test]
-    fn the_embedded_family_matches_the_default_theme() {
+    fn a_catalog_can_have_a_family_by_the_name_of_the_last_resort() {
+        let catalog = FontCatalog::new().with_face(
+            family(LAST_RESORT_FAMILY),
+            FontStyle::Normal,
+            face(LAST_RESORT),
+        );
+
+        assert_eq!(Fonts::load(&catalog).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_file_that_is_no_font_is_named() {
+        let catalog = FontCatalog::new().with_face(
+            family("Brand"),
+            FontStyle::Normal,
+            face(b"not a font at all"),
+        );
+
         assert_eq!(
-            BODY_FAMILY,
-            adocpdf_core::theme::DEFAULT_FONT_FAMILY,
-            "a theme naming a family no embedded font provides would silently fall back"
+            Fonts::load(&catalog).unwrap_err(),
+            NotAFont {
+                file: "some.ttf".to_owned()
+            }
         );
     }
 
     #[test]
-    fn an_index_past_the_end_yields_no_font() {
-        let fonts = EmbeddedFonts::load();
+    fn a_face_reaches_above_and_below_its_baseline() {
+        let fonts = Fonts::load(&FontCatalog::new()).unwrap();
+        let reach = fonts.reach(&family(LAST_RESORT_FAMILY), FontStyle::Normal);
 
-        assert!(
-            fonts.font(99).is_none(),
-            "the engine may ask with an index from a different book; that is not an error"
-        );
+        assert!(reach.ascent > 0.7 && reach.ascent < 1.1, "{reach:?}");
+        assert!(reach.descent > 0.2 && reach.descent < 0.3, "{reach:?}");
+        assert_eq!(reach, fonts.reach(&family("Nope"), FontStyle::Bold));
     }
 }

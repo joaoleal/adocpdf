@@ -1,0 +1,310 @@
+//! Writing a theme's values as engine markup.
+//!
+//! Nothing else writes a size, a colour or a distance. Each value comes from a
+//! type that has checked it, so what is written here is numbers, words from a
+//! closed list, and names that went through [`string_literal`].
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
+use adocpdf_core::fonts::FontCatalog;
+use adocpdf_core::style::{
+    Color, Decoration, DecorationLine, FontStyle, InlineLook, LineStyle, RuleStyle, TextStyle,
+};
+use adocpdf_core::typography::FontFamily;
+
+use crate::fonts::{Fonts, LAST_RESORT_FAMILY, Reach};
+use crate::markup::string_literal;
+
+/// How far below the baseline a line under text is, in points. No key of a
+/// theme changes it, in Asciidoctor PDF either.
+const UNDERLINE_DEPTH: f64 = 1.25;
+
+/// How far up a line through text is, as a share of how far its letters reach.
+const STRIKE_HEIGHT: f64 = 0.3;
+
+/// The size of raised and lowered text, against the text around it.
+const SCRIPT_SIZE: f64 = 0.583;
+
+/// How far raised text is raised, as a share of how far its letters reach.
+const RAISE: f64 = 0.85;
+
+/// Turns styles into markup, and keeps count of the faces they need.
+#[derive(Debug)]
+pub(crate) struct Styles<'a> {
+    fonts: &'a Fonts,
+    /// What follows a typeface in every list of them.
+    behind: Vec<String>,
+    used: RefCell<BTreeSet<(FontFamily, FontStyle)>>,
+}
+
+/// The arguments of a `text` instruction, by name.
+pub(crate) type Arguments = Vec<(&'static str, String)>;
+
+impl<'a> Styles<'a> {
+    pub(crate) fn new(fonts: &'a Fonts, catalog: &FontCatalog) -> Self {
+        let behind = catalog
+            .fallbacks()
+            .iter()
+            .map(FontFamily::as_str)
+            .chain([LAST_RESORT_FAMILY])
+            .map(string_literal)
+            .collect();
+        Self {
+            fonts,
+            behind,
+            used: RefCell::default(),
+        }
+    }
+
+    /// Every face something was set in so far.
+    pub(crate) fn used(&self) -> BTreeSet<(FontFamily, FontStyle)> {
+        self.used.borrow().clone()
+    }
+
+    pub(crate) fn reach(&self, style: &TextStyle) -> Reach {
+        self.fonts.reach(&style.family, style.style)
+    }
+
+    /// Everything the engine has to know to set text in `style`.
+    ///
+    /// The edges of a line are given as lengths and not left to the engine,
+    /// which would take them from whichever font each letter ends up in: a line
+    /// is as tall as its own typeface makes it, whatever is in it. Half of what
+    /// the line height adds is above the letters; the other half is between
+    /// this line and the next, as the paragraph's leading.
+    ///
+    /// `flipped` says that the engine has the opposite of what it is told for
+    /// upright and slanted, as it does inside its own emphasis.
+    pub(crate) fn arguments(&self, style: &TextStyle, flipped: bool) -> Arguments {
+        self.used
+            .borrow_mut()
+            .insert((style.family.clone(), style.style));
+        let reach = self.reach(style);
+        let size = style.size.points();
+        let slanted = style.style.is_italic() != flipped;
+        let mut families = vec![string_literal(style.family.as_str())];
+        families.extend(self.behind.iter().cloned());
+        let word =
+            |condition, yes: &str, no: &str| string_literal(if condition { yes } else { no });
+        vec![
+            ("font", format!("({})", families.join(", "))),
+            ("size", points(size)),
+            ("weight", word(style.style.is_bold(), "bold", "regular")),
+            ("style", word(slanted, "italic", "normal")),
+            ("fill", color(style.color)),
+            ("kerning", style.kerning.to_string()),
+            (
+                "top-edge",
+                points(reach.ascent.mul_add(size, half_leading(style))),
+            ),
+            ("bottom-edge", points(-reach.descent * size)),
+        ]
+    }
+
+    /// The edges of a line set in `style` below one set in `above`, in the same
+    /// paragraph: the distance between the two is the height of the lower.
+    pub(crate) fn edges_below(&self, above: &TextStyle, style: &TextStyle) -> Arguments {
+        let [upper, lower] = [above, style].map(|style| {
+            let reach = self.reach(style);
+            let size = style.size.points();
+            (reach.ascent * size, reach.descent * size)
+        });
+        vec![
+            (
+                "top-edge",
+                points(lower.0 + lower.1 - upper.1 + half_leading(above)),
+            ),
+            ("bottom-edge", points(-lower.1)),
+        ]
+    }
+
+    /// `content` set in `style`, where the text around it is in `around`.
+    pub(crate) fn text(
+        &self,
+        content: &str,
+        around: &TextStyle,
+        style: &TextStyle,
+        flipped: bool,
+    ) -> String {
+        let before = self.arguments(around, flipped);
+        let changed: Arguments = self
+            .arguments(style, flipped)
+            .into_iter()
+            .filter(|argument| !before.contains(argument))
+            // Within a line nothing moves the line: its edges are its own.
+            .filter(|(name, _)| !name.ends_with("-edge"))
+            .collect();
+        if changed.is_empty() {
+            content.to_owned()
+        } else {
+            format!("text({}, {content})", listed(&changed))
+        }
+    }
+
+    /// `content` with a line along it.
+    pub(crate) fn decorated(
+        &self,
+        content: &str,
+        decoration: Decoration,
+        style: &TextStyle,
+    ) -> String {
+        let stroke = format!(
+            "{} + {}",
+            points(decoration.width.points()),
+            color(decoration.color.unwrap_or(style.color))
+        );
+        let (function, offset) = match decoration.line {
+            DecorationLine::Underline => ("underline(evade: false, ", UNDERLINE_DEPTH),
+            DecorationLine::LineThrough => {
+                let height = self.reach(style).ascent * style.size.points();
+                ("strike(", -STRIKE_HEIGHT * height)
+            }
+        };
+        format!(
+            "{function}offset: {}, stroke: {stroke}, {content})",
+            points(offset)
+        )
+    }
+
+    /// `content` with a box behind it, if `look` has anything to draw.
+    ///
+    /// The box reaches past the text on every side, and the text is moved away
+    /// from its neighbours by as much. The engine would divide a word at such a
+    /// space, so where one goes on beside the box it is held together.
+    pub(crate) fn boxed(
+        &self,
+        content: &str,
+        look: &InlineLook,
+        style: &TextStyle,
+        joins: Joins,
+    ) -> String {
+        if look.background.is_none() && look.border.is_none() {
+            return content.to_owned();
+        }
+        let reach = self.reach(style);
+        let size = style.size.points();
+        let offset = look.offset.points();
+        let fill = look.background.map_or_else(|| "none".to_owned(), color);
+        let stroke = look.border.map_or_else(
+            || "none".to_owned(),
+            |border| {
+                format!(
+                    "{} + {}",
+                    points(border.width.points()),
+                    color(border.color)
+                )
+            },
+        );
+        let highlighted = format!(
+            "highlight(fill: {fill}, stroke: {stroke}, radius: {}, extent: {}, \
+             top-edge: {}, bottom-edge: {}, {content})",
+            points(look.radius.points()),
+            points(offset),
+            points(reach.ascent.mul_add(size, offset)),
+            points(-reach.descent.mul_add(size, offset)),
+        );
+        if offset <= 0.0 {
+            return highlighted;
+        }
+        let space = format!("h({})", points(offset));
+        let held = |holds| if holds { HELD } else { "" };
+        format!(
+            "({space}{} + {highlighted} + {space}{})",
+            held(joins.before),
+            held(joins.after)
+        )
+    }
+
+    /// `content` raised above the line or lowered below it, as small as such
+    /// text is, and the style it is in.
+    pub(crate) fn script(style: &TextStyle) -> TextStyle {
+        use adocpdf_core::style::Factor;
+        TextStyle {
+            size: Factor::new(SCRIPT_SIZE).map_or(style.size, |factor| style.size.times(factor)),
+            ..style.clone()
+        }
+    }
+
+    /// The instruction that raises or lowers text set in `style`.
+    pub(crate) fn shifted(&self, content: &str, style: &TextStyle, raised: bool) -> String {
+        let reach = self.reach(style);
+        let size = style.size.points();
+        let (function, baseline) = if raised {
+            ("super", -RAISE * reach.ascent * size)
+        } else {
+            ("sub", reach.descent * size)
+        };
+        format!(
+            "{function}(typographic: false, baseline: {}, size: {}, {content})",
+            points(baseline),
+            points(size)
+        )
+    }
+}
+
+/// What keeps a word whole across a space in it.
+const HELD: &str = " + \"\\u{2060}\"";
+
+/// Whether the text beside a box goes on from it without a space.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Joins {
+    pub(crate) before: bool,
+    pub(crate) after: bool,
+}
+
+/// Half of what the line height of `style` adds to a line. It can take away.
+pub(crate) fn half_leading(style: &TextStyle) -> f64 {
+    style.leading() / 2.0
+}
+
+/// Arguments as they stand in a call.
+pub(crate) fn listed(arguments: &Arguments) -> String {
+    let each: Vec<_> = arguments
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect();
+    each.join(", ")
+}
+
+/// A line the engine strokes, with its thickness, colour and pattern.
+pub(crate) fn stroke(rule: &RuleStyle) -> String {
+    let pattern = match rule.style {
+        LineStyle::Solid | LineStyle::Double => "solid",
+        LineStyle::Dashed => "dashed",
+        LineStyle::Dotted => "dotted",
+    };
+    format!(
+        "(paint: {}, thickness: {}, dash: {})",
+        color(rule.color),
+        points(rule.width.points()),
+        string_literal(pattern)
+    )
+}
+
+/// A colour as an engine value.
+pub(crate) fn color(color: Color) -> String {
+    match color {
+        Color::Rgb { red, green, blue } => format!("rgb(\"#{red:02x}{green:02x}{blue:02x}\")"),
+        Color::Cmyk(shares) => {
+            let shares = shares.map(|share| format!("{}%", share.percent()));
+            format!("cmyk({})", shares.join(", "))
+        }
+    }
+}
+
+/// Formats a length as an engine measurement.
+///
+/// To a millionth of a point, so that arithmetic leaves no trail of digits
+/// behind. Rust's shortest-round-trip formatting for `f64` is deterministic, so
+/// the same length always produces the same characters — which byte-identical
+/// output depends on.
+pub(crate) fn points(value: f64) -> String {
+    const PLACES: f64 = 1_000_000.0;
+    let rounded = (value * PLACES).round() / PLACES;
+    // Adding zero turns a negative zero into zero.
+    format!(
+        "{}pt",
+        if rounded.is_finite() { rounded } else { value } + 0.0
+    )
+}

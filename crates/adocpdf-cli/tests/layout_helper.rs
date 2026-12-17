@@ -16,9 +16,9 @@ fn a_rendered_document_reports_its_text_where_the_page_puts_it() {
     let run = page.runs.first().expect("the paragraph reached the page");
 
     assert!(run.text.contains("Hello"), "got: {:?}", run.text);
-    assert_eq!(run.family, "DejaVu Sans", "the default body family");
+    assert_eq!(run.family, "Noto Serif", "the default body family");
     assert!(
-        (run.size - 11.0).abs() < 0.01,
+        (run.size - 10.5).abs() < 0.01,
         "the default body size, got {}",
         run.size
     );

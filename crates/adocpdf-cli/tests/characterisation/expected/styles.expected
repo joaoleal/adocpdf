@@ -1,22 +1,8 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
-}
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#par("Plain " + strong("strong") + " " + emph("emphasis") + " " + text(font: "DejaVu Sans Mono", "monospace") + " " + super("super") + " " + sub("sub") + " " + highlight("mark") + " text.")
-#par("Unconstrained " + strong("st") + "rong " + emph("un") + "constrained " + text(font: "DejaVu Sans Mono", "mo") + "no " + highlight("ma") + "rk.")
-#par("Nested " + strong("bold " + emph("and italic") + " text") + " and " + text(font: "DejaVu Sans Mono", "code with " + strong("star")) + ".")
+--- 20 lines of preamble.expected ---
+#par("Plain " + strong(delta: 0, text(weight: "bold", "strong")) + " " + emph("emphasis") + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "monospace") + " " + super(typographic: false, baseline: -5.557098pt, size: 6.1215pt, "super") + " " + sub(typographic: false, baseline: 1.787478pt, size: 6.1215pt, "sub") + " " + (h(1pt) + highlight(fill: rgb("#ffff00"), stroke: none, radius: 0pt, extent: 1pt, top-edge: 12.214pt, bottom-edge: -4.066pt, "mark") + h(1pt)) + " text.")
+#v(12.75pt, weak: true)
+#par("Unconstrained " + strong(delta: 0, text(weight: "bold", "st")) + "rong " + emph("un") + "constrained " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "mo") + "no " + (h(1pt) + highlight(fill: rgb("#ffff00"), stroke: none, radius: 0pt, extent: 1pt, top-edge: 12.214pt, bottom-edge: -4.066pt, "ma") + h(1pt) + "\u{2060}") + "rk.")
+#v(12.75pt, weak: true)
+#par("Nested " + strong(delta: 0, text(weight: "bold", "bold " + emph("and italic") + " text")) + " and " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "code with " + strong(delta: 0, text(weight: "bold", "star"))) + ".")
 
 --- skipped ---

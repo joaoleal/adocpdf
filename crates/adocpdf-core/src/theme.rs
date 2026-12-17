@@ -4,9 +4,12 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
+use crate::fonts::FontCatalog;
 use crate::geometry::{Margins, PageGeometry};
 use crate::length::Length;
+use crate::look::Look;
 use crate::settings::DocumentSettings;
+use crate::style::{Color, Factor, FontStyle, TextStyle};
 use crate::typography::{FontFamily, Typography};
 
 /// The name a document uses to refer to a theme.
@@ -99,27 +102,46 @@ impl Error for InvalidThemeId {}
 ///
 /// The two halves are kept separately addressable because changing one has a
 /// consequence changing the other does not: a page-geometry change forces a
-/// page break where a typography change does not.
+/// page break where any other does not.
 ///
 /// Beside them are the settings that belong to a document and not to a passage
 /// of it. Only the theme of the whole document is asked for those.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     geometry: PageGeometry,
+    background: Option<Color>,
     typography: Typography,
+    look: Look,
     settings: DocumentSettings,
 }
 
 impl Theme {
-    /// Creates a theme from a page geometry and a typography setting, with the
-    /// default settings for a document.
+    /// Creates a theme from a page geometry and the style of body text. It sets
+    /// everything else like body text, and has the default settings for a
+    /// document.
     #[must_use]
     pub fn new(geometry: PageGeometry, typography: Typography) -> Self {
         Self {
             geometry,
+            background: None,
             typography,
+            look: Look::default(),
             settings: DocumentSettings::default(),
         }
+    }
+
+    /// Gives the theme a look for what is not body text.
+    #[must_use]
+    pub fn with_look(mut self, look: Look) -> Self {
+        self.look = look;
+        self
+    }
+
+    /// Gives the pages a colour.
+    #[must_use]
+    pub const fn with_background(mut self, background: Option<Color>) -> Self {
+        self.background = background;
+        self
     }
 
     /// Gives the theme its own settings for a document.
@@ -135,10 +157,25 @@ impl Theme {
         &self.geometry
     }
 
-    /// How text is set.
+    /// The colour of the pages, where they have one.
+    ///
+    /// It is the page's, so it changes where the page does: a passage set on
+    /// the page it is already on does not recolour it.
+    #[must_use]
+    pub const fn background(&self) -> Option<Color> {
+        self.background
+    }
+
+    /// How body text is set.
     #[must_use]
     pub fn typography(&self) -> &Typography {
         &self.typography
+    }
+
+    /// How everything else is set.
+    #[must_use]
+    pub const fn look(&self) -> &Look {
+        &self.look
     }
 
     /// What the theme decides for a document as a whole.
@@ -162,7 +199,7 @@ pub enum ThemeTransition {
     ///
     /// Their settings for a document may differ: a passage has no say in them.
     Unchanged,
-    /// Only the typography differs. Text continues on the current page.
+    /// Only how things are set differs. Text continues on the current page.
     TypographyOnly,
     /// The page geometry differs. The following content starts on a new page.
     PageGeometry,
@@ -174,7 +211,7 @@ impl ThemeTransition {
     pub fn classify(previous: &Theme, next: &Theme) -> Self {
         if previous.geometry() != next.geometry() {
             Self::PageGeometry
-        } else if previous.typography() != next.typography() {
+        } else if (previous.typography(), previous.look()) != (next.typography(), next.look()) {
             Self::TypographyOnly
         } else {
             Self::Unchanged
@@ -213,6 +250,7 @@ impl fmt::Display for ThemeTransition {
 pub struct ThemeSet {
     default: Theme,
     named: BTreeMap<ThemeId, Theme>,
+    fonts: FontCatalog,
 }
 
 impl ThemeSet {
@@ -222,7 +260,21 @@ impl ThemeSet {
         Self {
             default,
             named: BTreeMap::new(),
+            fonts: FontCatalog::new(),
         }
+    }
+
+    /// Gives the themes the fonts they name.
+    #[must_use]
+    pub fn with_fonts(mut self, fonts: FontCatalog) -> Self {
+        self.fonts = fonts;
+        self
+    }
+
+    /// The fonts that any of the themes can set text in.
+    #[must_use]
+    pub const fn fonts(&self) -> &FontCatalog {
+        &self.fonts
     }
 
     /// Adds a named theme, replacing any theme already under that identifier.
@@ -255,52 +307,55 @@ impl ThemeSet {
 }
 
 impl Default for ThemeSet {
+    /// The theme that says nothing, and no font to set it in.
     fn default() -> Self {
-        Self::new(built_in_default_theme())
+        Self::new(plain_theme())
     }
 }
 
-/// The theme applied to a document that specifies none.
+/// What a theme begins from that says nothing at all.
 ///
-/// A4 with 20 mm margins, set in the default body face at 11 pt on 15.4 pt
-/// leading. The figures are chosen to produce a readable page with no
-/// configuration, which is what the theming specification requires of the
-/// default.
+/// The values are those Asciidoctor PDF begins from when a theme extends no
+/// other: black Helvetica at 12 points, as close as the typeface allows, on A4
+/// with half an inch of margin. It is not the theme of a document that names
+/// none; that one is a theme file like any other.
 ///
 /// # Panics
 ///
 /// Does not panic. The values are constants known to satisfy every validation
-/// rule, and the test below proves it, but the constructors are fallible so the
+/// rule, and a test below proves it, but the constructors are fallible so the
 /// unwraps are written out rather than hidden.
 #[must_use]
 #[allow(
     clippy::expect_used,
     reason = "the arguments are compile-time constants, and \
-              `the_built_in_default_is_valid_and_a4_sized` proves they satisfy every rule. \
+              `a_theme_that_says_nothing_is_valid_and_a4_sized` proves they satisfy every rule. \
               Making this fallible would push an error that cannot occur onto every caller."
 )]
-pub fn built_in_default_theme() -> Theme {
+pub fn plain_theme() -> Theme {
+    let points = |points| Length::from_points(points).expect("the constant is a valid length");
     let geometry = PageGeometry::new(
-        Length::from_millimeters(210.0).expect("A4 width is a valid length"),
-        Length::from_millimeters(297.0).expect("A4 height is a valid length"),
-        Margins::uniform(Length::from_millimeters(20.0).expect("20mm is a valid length")),
+        points(A4_POINTS.0),
+        points(A4_POINTS.1),
+        Margins::uniform(points(36.0)),
     )
-    .expect("A4 with 20mm margins leaves a printable area");
+    .expect("A4 with half-inch margins leaves a printable area");
 
-    let typography = Typography::new(
-        FontFamily::new(DEFAULT_FONT_FAMILY).expect("the default family name is well formed"),
-        Length::from_points(11.0).expect("11pt is a valid length"),
-        Length::from_points(15.4).expect("15.4pt is a valid length"),
-    );
+    let typography = Typography::new(TextStyle {
+        family: FontFamily::new("Helvetica").expect("the family name is well formed"),
+        size: points(12.0),
+        style: FontStyle::Normal,
+        color: Color::BLACK,
+        line_height: Factor::ONE,
+        kerning: true,
+        letter_case: None,
+    });
 
     Theme::new(geometry, typography)
 }
 
-/// The family name of the body face.
-///
-/// This must name the font the renderer actually embeds; the two are reconciled
-/// when the font is vendored.
-pub const DEFAULT_FONT_FAMILY: &str = "DejaVu Sans";
+/// The width and height of an A4 page as PDF programs round them.
+const A4_POINTS: (f64, f64) = (595.28, 841.89);
 
 #[cfg(test)]
 mod tests {
@@ -313,23 +368,29 @@ mod tests {
             Margins::uniform(Length::from_millimeters(10.0).unwrap()),
         )
         .unwrap();
-        Theme::new(geometry, built_in_default_theme().typography().clone())
+        Theme::new(geometry, plain_theme().typography().clone())
+    }
+
+    fn larger_text() -> Typography {
+        let mut typography = plain_theme().typography().clone();
+        typography.text.size = Length::from_points(18.0).unwrap();
+        typography
     }
 
     #[test]
-    fn the_built_in_default_is_valid_and_a4_sized() {
-        let theme = built_in_default_theme();
+    fn a_theme_that_says_nothing_is_valid_and_a4_sized() {
+        let theme = plain_theme();
 
-        assert!((theme.geometry().width().millimeters() - 210.0).abs() < 1e-9);
-        assert!((theme.geometry().height().millimeters() - 297.0).abs() < 1e-9);
-        assert!((theme.typography().size().points() - 11.0).abs() < 1e-9);
+        assert!((theme.geometry().width().millimeters() - 210.0).abs() < 0.01);
+        assert!((theme.geometry().height().millimeters() - 297.0).abs() < 0.01);
+        assert!((theme.typography().text.size.points() - 12.0).abs() < 1e-9);
     }
 
     #[test]
-    fn a_new_set_falls_back_on_the_built_in_default() {
+    fn a_new_set_falls_back_on_the_theme_that_says_nothing() {
         let set = ThemeSet::default();
 
-        assert_eq!(set.default_theme(), &built_in_default_theme());
+        assert_eq!(set.default_theme(), &plain_theme());
     }
 
     #[test]
@@ -389,14 +450,7 @@ mod tests {
     #[test]
     fn changing_only_the_typography_does_not_force_a_page_break() {
         let base = theme_with_width(210.0);
-        let restyled = Theme::new(
-            *base.geometry(),
-            Typography::new(
-                FontFamily::new("Noto Serif").unwrap(),
-                Length::from_points(13.0).unwrap(),
-                Length::from_points(18.0).unwrap(),
-            ),
-        );
+        let restyled = Theme::new(*base.geometry(), larger_text());
 
         let transition = ThemeTransition::classify(&base, &restyled);
 
@@ -406,6 +460,25 @@ mod tests {
             transition.requires_emission(),
             "the new typography still has to reach the output"
         );
+    }
+
+    #[test]
+    fn a_heading_in_another_colour_is_a_change_that_stays_on_the_page() {
+        let mut look = Look::default();
+        look.codespan.text.color = Some(Color::rgb(1, 2, 3));
+
+        let transition = ThemeTransition::classify(&plain_theme(), &plain_theme().with_look(look));
+
+        assert_eq!(transition, ThemeTransition::TypographyOnly);
+    }
+
+    #[test]
+    fn a_colour_of_the_page_alone_does_not_change_a_passage() {
+        let coloured = plain_theme().with_background(Some(Color::rgb(1, 2, 3)));
+
+        let transition = ThemeTransition::classify(&plain_theme(), &coloured);
+
+        assert_eq!(transition, ThemeTransition::Unchanged);
     }
 
     #[test]
@@ -424,14 +497,7 @@ mod tests {
     #[test]
     fn a_geometry_change_outranks_a_simultaneous_typography_change() {
         let base = theme_with_width(210.0);
-        let both = Theme::new(
-            *theme_with_width(420.0).geometry(),
-            Typography::new(
-                FontFamily::new("Noto Serif").unwrap(),
-                Length::from_points(13.0).unwrap(),
-                Length::from_points(18.0).unwrap(),
-            ),
-        );
+        let both = Theme::new(*theme_with_width(420.0).geometry(), larger_text());
 
         let transition = ThemeTransition::classify(&base, &both);
 
@@ -493,7 +559,7 @@ mod tests {
     fn themes_that_differ_only_in_a_document_s_settings_are_alike_to_a_passage() {
         use crate::settings::Setting;
 
-        let theme = built_in_default_theme();
+        let theme = plain_theme();
         let footless = theme
             .clone()
             .with_settings(theme.settings().clone().with(Setting::FooterShown(false)));

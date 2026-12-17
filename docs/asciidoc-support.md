@@ -269,7 +269,8 @@ as strings, so formatting inside one is not kept.
 
 These belong to the theme, whose defaults are Asciidoctor PDF's, and a document
 attribute overrides each one. `title-page`, `nofooter`, `pagenums` and
-`notitle` are Asciidoctor's attributes. The rest are only theme keys there, so
+`notitle` are Asciidoctor's attributes, and the last four Asciidoctor PDF's. The
+rest are only theme keys there, so
 the attribute is the theme key with hyphens.
 
 | Attribute | Theme setting | Default | Values |
@@ -284,9 +285,14 @@ the attribute is the theme key with hyphens.
 | `page-numbering-start-at` | `page_numbering_start_at` | `body` | `cover`, `title`, `toc`, `after-toc`, `body`, or a page of the body from 1 |
 | `running-content-start-at` | `running_content_start_at` | `body` | the same |
 | `nofooter`, `pagenums!` | the footer | shown | set, or unset |
+| `pdf-page-size` | `page_size` | `A4` | a name Asciidoctor PDF knows, or two lengths: `[8in, 10in]`, `8in x 10in` |
+| `pdf-page-layout` | `page_layout` | `portrait` | `portrait`, `landscape` |
+| `pdf-page-margin` | `page_margin` | `[0.5in, 0.67in, 0.67in, 0.67in]` | one to four lengths, from the top and clockwise |
+| `text-align` | `base_text_align` | `justify` | `left`, `center`, `right`, `justify` |
 
 The document's attribute wins over its theme, and its theme over the default. A
-section's own theme has no say in any of them. The themes are built in, and
+section's own theme has no say in any of them, but it brings its own page: the
+last four do not change that one. The themes are built in, and
 there is no theme file yet; once there is, it will expose the theme side.
 
 - They are read in the header only. One in the body, or one whose value means
@@ -327,9 +333,9 @@ the two in one. What is set before the title is divided with it, so with `:`
 for a separator `Extra` is beneath `Appendix A`. An empty separator divides
 nothing.
 
-**Covers, logos, backgrounds, page sizes and theme files** are asked for with
+**Covers, logos, backgrounds and theme files** are asked for with
 attributes nothing acts on yet (`front-cover-image`, `title-logo-image`,
-`page-background-image`, `pdf-page-size`, `pdf-theme`, `outlinelevels` and
+`page-background-image`, `pdf-theme`, `outlinelevels` and
 their like). Each is reported.
 
 **Section numbering** follows Asciidoctor PDF rather than the parser. A special

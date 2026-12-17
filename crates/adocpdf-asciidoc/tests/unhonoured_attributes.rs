@@ -11,7 +11,8 @@
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{Block, Document, InlineNode};
-use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
+use adocpdf_domain::error::SourceLocation;
+use adocpdf_domain::ports::{Asked, Date, DocumentParser, ParseOutcome, ThemeRequest};
 
 fn parse(source: &str) -> ParseOutcome {
     AsciidocParser::new()
@@ -256,13 +257,9 @@ fn what_a_document_asks_of_the_pages_or_the_theme_is_reported() {
         "page-foreground-image",
         "page-numbering-style",
         "pdf-folio-placement",
-        "pdf-page-layout",
-        "pdf-page-margin",
-        "pdf-page-size",
         "pdf-theme",
         "pdf-themesdir",
         "running-content-height",
-        "text-align",
         "title-logo-image",
         "title-page-background-image",
         "title-page-logo-image",
@@ -276,6 +273,49 @@ fn what_a_document_asks_of_the_pages_or_the_theme_is_reported() {
             skipped(&format!("= T\n\nBody.\n\n:{name}: prepress\n")),
             expected,
             "wherever it stands"
+        );
+    }
+}
+
+#[test]
+fn what_a_header_asks_of_its_pages_is_handed_on_as_it_is_written() {
+    let outcome = parse(
+        "= T\n:pdf-page-size: [8in, 10in]\n:pdf-page-layout: landscape\n\
+         :pdf-page-margin:\n:text-align!:\n\nBody.\n",
+    );
+
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
+    let asked = |value: &str, line| {
+        Some(Asked {
+            value: value.to_owned(),
+            location: SourceLocation::new(line, 1),
+        })
+    };
+    assert_eq!(
+        outcome.theme,
+        ThemeRequest {
+            page_size: asked("[8in, 10in]", 2),
+            page_layout: asked("landscape", 3),
+            page_margin: asked("", 4),
+            text_alignment: None,
+        }
+    );
+}
+
+#[test]
+fn what_is_asked_of_the_pages_after_the_header_comes_too_late() {
+    for name in [
+        "pdf-page-layout",
+        "pdf-page-margin",
+        "pdf-page-size",
+        "text-align",
+    ] {
+        let outcome = parse(&format!("= T\n\nBody.\n\n:{name}: left\n"));
+
+        assert_eq!(outcome.theme, ThemeRequest::default());
+        assert_eq!(
+            skipped(&format!("= T\n\nBody.\n\n:{name}: left\n")),
+            [format!("attribute {name:?} after the header")]
         );
     }
 }

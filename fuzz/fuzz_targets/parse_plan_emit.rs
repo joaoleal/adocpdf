@@ -26,6 +26,7 @@ use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
 use adocpdf_domain::ports::{Date, DocumentParser};
 use adocpdf_typst::emitter::emit;
+use adocpdf_typst::fonts::Fonts;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -50,7 +51,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    let markup = emit(&plan);
+    let Ok(fonts) = Fonts::load(plan.fonts()) else {
+        return;
+    };
+    let markup = emit(&plan, &fonts).markup;
 
     // The one property asserted rather than merely survived: every string
     // literal in the emitted markup is closed. If emission ever produced an

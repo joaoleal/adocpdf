@@ -111,8 +111,11 @@ impl<'a> RenderDocument<'a> {
         let source = self.sources.read(&input)?;
         let outcome = self.parser.parse(&source, input.as_requested(), today)?;
 
-        let themes = self.themes.load()?;
-        let plan = plan_document(&outcome.document, &themes)?;
+        let loaded = self.themes.load(&outcome.theme)?;
+        let plan = plan_document(&outcome.document, &loaded.themes)?;
+        let mut skipped = outcome.skipped;
+        skipped.extend(loaded.skipped);
+        skipped.sort_by_key(|skip| (skip.location.line, skip.location.column));
 
         let bytes = self.renderer.render(&plan, input.as_requested(), today)?;
         self.sources.write(&output, &bytes)?;
@@ -120,7 +123,7 @@ impl<'a> RenderDocument<'a> {
         Ok(RenderReport {
             output: output.as_path().to_path_buf(),
             bytes_written: bytes.len(),
-            skipped: outcome.skipped,
+            skipped,
             forced_page_breaks: plan.forced_page_breaks(),
         })
     }
@@ -132,12 +135,12 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use adocpdf_core::document::{Block, Document, HeadingLevel, InlineText, Paragraph, Section};
-    use adocpdf_core::theme::{ThemeId, ThemeSet, built_in_default_theme};
+    use adocpdf_core::theme::{ThemeId, ThemeSet, plain_theme};
 
     use super::*;
     use crate::document_plan::LayoutPlan;
     use crate::error::SourceLocation;
-    use crate::ports::{Date, ParseOutcome};
+    use crate::ports::{Asked, Date, LoadedThemes, ParseOutcome, ThemeRequest};
     use crate::sandbox::ResolutionError;
 
     /// Resolves anything under `/project`, and nothing else.
@@ -211,7 +214,11 @@ mod tests {
     impl FakeParser {
         fn producing(document: Document, skipped: Vec<SkippedConstruct>) -> Self {
             Self {
-                outcome: Ok(ParseOutcome { document, skipped }),
+                outcome: Ok(ParseOutcome {
+                    document,
+                    theme: ThemeRequest::default(),
+                    skipped,
+                }),
                 seen_date: RefCell::new(None),
             }
         }
@@ -236,11 +243,22 @@ mod tests {
         }
     }
 
+    /// Reports whatever page size it is asked for.
     struct FakeThemes(Result<ThemeSet, DomainError>);
 
     impl ThemeRepository for FakeThemes {
-        fn load(&self) -> Result<ThemeSet, DomainError> {
-            self.0.clone()
+        fn load(&self, request: &ThemeRequest) -> Result<LoadedThemes, DomainError> {
+            Ok(LoadedThemes {
+                themes: self.0.clone()?,
+                skipped: request
+                    .page_size
+                    .iter()
+                    .map(|asked| SkippedConstruct {
+                        construct: asked.value.clone(),
+                        location: asked.location,
+                    })
+                    .collect(),
+            })
         }
     }
 
@@ -387,6 +405,33 @@ mod tests {
     }
 
     #[test]
+    fn what_a_header_asks_of_the_theme_in_vain_is_reported_where_it_stands() {
+        let skip = |construct: &str, line| SkippedConstruct {
+            construct: construct.to_owned(),
+            location: SourceLocation::new(line, 1),
+        };
+        let mut parser =
+            FakeParser::producing(a_document(), vec![skip("a cover", 2), skip("a table", 9)]);
+        if let Ok(outcome) = &mut parser.outcome {
+            outcome.theme.page_size = Some(Asked {
+                value: "Folio9".to_owned(),
+                location: SourceLocation::new(3, 1),
+            });
+        }
+        let fixture = Fixture {
+            parser,
+            ..Fixture::new()
+        };
+
+        let report = fixture.run().unwrap();
+
+        assert_eq!(
+            report.skipped,
+            [skip("a cover", 2), skip("Folio9", 3), skip("a table", 9)]
+        );
+    }
+
+    #[test]
     fn forced_page_breaks_are_counted() {
         let wide = {
             use adocpdf_core::geometry::{Margins, PageGeometry};
@@ -399,7 +444,7 @@ mod tests {
                     Margins::uniform(Length::from_millimeters(20.0).unwrap()),
                 )
                 .unwrap(),
-                built_in_default_theme().typography().clone(),
+                plain_theme().typography().clone(),
             )
         };
         let document = Document::new().with_block(Block::Section(
