@@ -78,6 +78,9 @@ pub const START_ATTRIBUTE: &str = "start";
 /// ```
 pub const THEME_ATTRIBUTE: &str = "theme";
 
+/// The style of a block that sums up what it stands at the head of.
+const ABSTRACT_STYLE: &str = "abstract";
+
 /// Parses AsciiDoc with the upstream parser.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AsciidocParser;
@@ -646,7 +649,7 @@ impl Mapper {
                     CompoundDelimitedContext::Example => ContainerKind::Example,
                     CompoundDelimitedContext::Sidebar => ContainerKind::Sidebar,
                     CompoundDelimitedContext::Open
-                        if block.declared_style() == Some("abstract") =>
+                        if block.declared_style() == Some(ABSTRACT_STYLE) =>
                     {
                         ContainerKind::Abstract
                     }
@@ -852,7 +855,16 @@ impl Mapper {
     /// sections the parser nested in it are its siblings and follow it.
     fn section(&mut self, source: &SectionBlock<'_>) -> Vec<Block> {
         let heading = self.inline(source.section_title_inlines(), location_of(source.span()));
-        let heading = self.divided(heading, source);
+        // Asciidoctor PDF sets an article's abstract as a block with a title,
+        // which is not divided, and has a number only in the numbers of what
+        // it holds.
+        let listed =
+            self.doctype == Doctype::Book || source.declared_style() != Some(ABSTRACT_STYLE);
+        let heading = if listed {
+            self.divided(heading, source)
+        } else {
+            Title::new(heading)
+        };
         self.report_section_style(source);
         if let Some(id) = anchor_after_title(source) {
             self.skip(format!("id {id:?}"), source.span());
@@ -871,9 +883,6 @@ impl Mapper {
                 .and_then(SourceNumber::appendix_letter),
             number_parts: self.current.is_set("partnums"),
         });
-        // Asciidoctor PDF sets an article's abstract as a block with a title,
-        // which has a number only in the numbers of what it holds.
-        let listed = self.doctype == Doctype::Book || source.declared_style() != Some("abstract");
         if !listed || assigned.level > self.headings(assigned.level).levels_numbered() {
             assigned.number = None;
         }

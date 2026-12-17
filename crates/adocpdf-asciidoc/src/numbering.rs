@@ -90,7 +90,7 @@ struct Scope {
     prefix: Prefix,
     special: bool,
     numbered: bool,
-    /// How many numbered sections it directly holds so far.
+    /// How many numbered sections it directly holds so far, parts included.
     counted: usize,
 }
 
@@ -112,7 +112,6 @@ pub(crate) struct Numbering {
     /// The document itself, then every section still open.
     open: Vec<Scope>,
     sections: usize,
-    parts: usize,
     chapters: usize,
     /// The letter of the last appendix, or the one the document says its
     /// appendices come after.
@@ -129,7 +128,6 @@ impl Numbering {
             numbered: Numbered::default(),
             open: vec![Scope::default()],
             sections: 0,
-            parts: 0,
             chapters: 0,
             last_letter: None,
             parser_is_behind: false,
@@ -162,8 +160,7 @@ impl Numbering {
         };
 
         let part = if source.number_parts && self.rules.book && level == 0 {
-            self.parts += 1;
-            PartNumber::new(self.parts).ok()
+            PartNumber::new(self.next_in_scope()).ok()
         } else {
             None
         };
@@ -230,10 +227,7 @@ impl Numbering {
             return SectionNumber::new(vec![self.chapters]).ok();
         }
 
-        let scope = self.open.last_mut()?;
-        scope.counted += 1;
-        let place = scope.counted;
-
+        let place = self.next_in_scope();
         match prefix {
             Prefix::Number(parent) if level > 1 => {
                 let mut components = parent.components().to_vec();
@@ -246,6 +240,16 @@ impl Numbering {
             Prefix::Label(label) if level > 1 => SectionNumber::labelled(label, vec![place]).ok(),
             _ => SectionNumber::new(vec![place]).ok(),
         }
+    }
+
+    /// The place of the next section in the one that is open. The parts of a
+    /// book are counted with whatever other sections are beside them and have
+    /// a number, chapters and appendices apart.
+    fn next_in_scope(&mut self) -> usize {
+        self.open.last_mut().map_or(1, |scope| {
+            scope.counted += 1;
+            scope.counted
+        })
     }
 
     /// The letter of the next appendix.

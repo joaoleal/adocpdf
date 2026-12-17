@@ -109,6 +109,33 @@ fn parts_are_numbered_without_numbering_the_sections() {
 }
 
 #[test]
+fn a_numbered_section_before_the_first_part_is_counted_with_the_parts() {
+    let body = |marks: &str| format!("{marks} x\n\n= P\n\n== c\n\n= Q\n\n== d\n");
+
+    assert_eq!(
+        headings(&book(":sectnums:\n:partnums:\n", &body("==="))),
+        [
+            "1. x",
+            "part: Part II: P",
+            "  Chapter 1. c",
+            "part: Part III: Q",
+            "  Chapter 2. d"
+        ]
+    );
+    for (attributes, body) in [
+        (":partnums:\n", body("===")),
+        // A chapter has a count of its own.
+        (":sectnums:\n:partnums:\n", body("==")),
+    ] {
+        let headings = headings(&book(attributes, &body));
+        assert!(
+            headings.contains(&"part: Part I: P".to_owned()),
+            "{attributes:?}: {headings:?}"
+        );
+    }
+}
+
+#[test]
 fn chapters_count_across_parts_that_have_no_number() {
     assert_eq!(
         headings(&book(":sectnums:\n", TWO_PARTS)),

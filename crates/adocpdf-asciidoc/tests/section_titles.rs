@@ -69,6 +69,16 @@ fn a_section_title_is_divided_only_where_a_separator_is_named() {
 }
 
 #[test]
+fn an_abstract_in_an_article_keeps_its_title_whole() {
+    let source = "= T\n:title-separator: |\n\n[abstract]\n== One | Two\n\nText.\n\n\
+                  == Three | Four\n\nMore.\n";
+
+    assert_eq!(titles(source), ["One | Two", "Three /Four"]);
+    let of_a_book = source.replacen("\n\n", "\n:doctype: book\n\n", 1);
+    assert_eq!(titles(&of_a_book), ["One /Two", "Three /Four"]);
+}
+
+#[test]
 fn a_divided_section_title_keeps_its_formatting_and_is_kept_whole() {
     let section = &sections("= T\n:title-separator: :\n\n== A *b*: C: _d_\n")[0];
 
