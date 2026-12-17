@@ -288,6 +288,16 @@ fn an_appendix_may_sit_deeper_than_the_first_level() {
 }
 
 #[test]
+fn a_chapter_declared_by_its_level_counts_with_the_others() {
+    // Asciidoctor counts it apart and prints `Chapter 1.` twice. The word is
+    // not part of the number here.
+    assert_eq!(
+        headings("= T\n:doctype: book\n:sectnums:\n\n== One\n\na\n\n[sect1]\n== Two\n\nb\n"),
+        ["1. One", "2. Two"]
+    );
+}
+
+#[test]
 fn an_appendix_inside_another_is_lettered_after_it() {
     // Asciidoctor letters the inner one first: `Appendix B: Outer` over
     // `Appendix A: Inner`.

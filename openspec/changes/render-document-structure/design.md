@@ -192,15 +192,10 @@ one unnumbered gives the same page.
    part's numeral in front (`I.1.`, and `I.1.1.` below it), as in Asciidoctor
    PDF, and is counted afresh in each part.
 
-Three outcomes differ from Asciidoctor, and the user has confirmed each:
-
-- A numbered section inside an unnumbered one, an unnumbered part included,
-  prints `1.` rather than `.1.`, which is a number with its first half missing.
-- A subsection of an appendix nested in a chapter prints `A.1.` rather than
-  `1.A.1.`. Letters run through the whole book, so the shorter number is still
-  the only one of its kind.
-- A book's `[sect1]` chapter is counted with the other chapters, where
-  Asciidoctor counts it apart and prints "Chapter 1" twice.
+Three outcomes differ from Asciidoctor, and the user has confirmed each: a
+numbered section inside an unnumbered one, a subsection of a nested appendix,
+and a book's `[sect1]` chapter. `docs/asciidoctor-pdf-differences.md` has the
+examples and the reasons (D19).
 
 The parser's own components are not read at all.
 
@@ -765,21 +760,14 @@ the parser ends blocks where Asciidoctor does.
   but the user asked for the reference's output.
 - *An upstream issue, and the parser's reading until then.* The same.
 
-### D19 — Five differences from Asciidoctor PDF are kept
+### D19 — Differences from Asciidoctor PDF have one list
 
-The rule is to match Asciidoctor PDF. The user compared these five side by side
-and approved keeping ours on 2026-12-17. No other difference is approved by
-this entry.
-
-| Example | Asciidoctor PDF | Ours | Why ours |
-|---|---|---|---|
-| `[appendix]` `=== Inner` inside `[appendix]` `== Outer` | `Appendix B: Outer`, `Appendix A: Inner` | `Appendix A: Outer`, `Appendix B: Inner` | B before A looks like a bug |
-| `* a`, `** b`, `+`, `<<<`, blank line, `.Title`, `** c`, `* d` | `c` in a list at the top, `d` inside it | `c` inside `a`, `d` beside `a` | the reference reverses the levels the author wrote |
-| `= A *B: C* D` with a title page | `A <strong>B` over `C</strong> D` | "A **B**" over "**C** D" | the reference prints raw tags |
-| `toc::[]` inside `====` in a book | the contents without its box, and a page with only an empty box | the contents in its box, and no such page | the reference loses the box and adds a page |
-| `.Notes` before `<1> first` | the list without its title | the title over the list | the reference loses the title |
-
-Each is in the inventory with its source, and pinned by a test.
+The rule is to match Asciidoctor PDF, and only the user can approve keeping a
+difference. `docs/asciidoctor-pdf-differences.md` is the only list of them, with
+an example, both outputs, the reason, the date of the approval and the test that
+pins each. It also lists what is a defect and not accepted, and what is waiting
+for a decision. The inventory, the README and this design refer to it and repeat
+nothing, because two lists would come to say different things.
 
 ### Dependency direction and the guard
 

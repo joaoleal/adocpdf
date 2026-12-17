@@ -86,6 +86,10 @@ honours it, and which later change will. It is not prose that drifts: the rows
 are read by a test that renders each sample and checks the claim, so a row
 cannot say "honoured" without the renderer honouring it.
 
+**[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md)
+lists where the page differs from Asciidoctor PDF's** although the construct is
+honoured: what is kept on purpose, what is a defect, and what is not decided.
+
 The headline gaps, all scheduled there:
 
 - **Tables, cross-references, footnote bodies, images and includes.** The

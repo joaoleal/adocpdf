@@ -496,6 +496,15 @@ later groups start from a skipped report that already names what they fix.
       **Done:** 15 minutes and 512,000 documents without a crash, a timeout or a
       lack of memory. A run before it met the known panic of
       `fuzz/known-crashes.toml`. No mutation-enforced file changed.
+- [x] 14.11 Keep every difference from Asciidoctor PDF in
+      `docs/asciidoctor-pdf-differences.md` and nowhere else (design D19), each
+      rendered in both programs and each approved one pinned by a test. Verified
+      by reading the references in the inventory, the README and D19.
+      **Done:** five had no test and have one now: the date of the document, a
+      `[sect1]` chapter, a tenth list held in place, an attribute in an
+      attribution, and an escape inside `pass:[]`. The user decided the 19 that
+      were open on 2026-12-17: seven are kept, and twelve are open problems, to
+      be corrected in later changes.
 
 ## Workflow follow-up
 

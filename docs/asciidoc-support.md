@@ -2,6 +2,10 @@
 
 Every construct the AsciiDoc language defines, and what `adocpdf` does with it.
 
+Where a construct is honoured and the page still differs from Asciidoctor PDF's,
+[`asciidoctor-pdf-differences.md`](asciidoctor-pdf-differences.md) says how and
+why. This file says only what is rendered.
+
 This file is the scope of every later change, and it is **executable**: the
 `Status` and `Sample` columns are read by `crates/adocpdf-cli/tests/support_inventory.rs`,
 which renders each sample and checks the claim. A row cannot say `honoured`
@@ -120,12 +124,6 @@ put a backslash before it in the value (`:code: \&#167;`), or write `&amp;#167;`
 there. A block whose `subs` leaves replacements out, such as a listing with
 `subs=attributes`, also prints the document's own references as written and
 still resolves the predefined ones.
-
-Three cases differ from Asciidoctor PDF. In a block without replacements, a
-reference that an entry took from `pass:[…]` or from a predefined attribute
-stays a code, and so does a predefined attribute in an indented literal
-paragraph. In `[quote, Ann {co}]` without quotes around the name, `{co}` prints
-its character, because an attribution has the limit described above.
 
 **A soft wrap is not a break.** A newline inside a paragraph is where the
 author's editor wrapped the source, and the renderer fills the paragraph to the
@@ -340,12 +338,11 @@ number and uses none up unless the document says `:sectnums: all`; a manual
 page's name and synopsis sections are treated the same way. The parser numbers
 special sections like any other, so the numbers are counted here.
 
-Three numbers differ from Asciidoctor's on purpose. A numbered section inside an
-unnumbered one, or directly under a part with no number, is `1.` and not `.1.`.
-A subsection of an appendix nested in a chapter is `A.1.` and not `1.A.1.`:
-letters run through the whole document, so no other section has that number.
-And a book's `[sect1]` chapter counts with the other chapters, where
-Asciidoctor counts it apart and prints "Chapter 1" twice.
+Letters of appendices run through the whole document, so a subsection of an
+appendix in a chapter is `A.1.`. A numbered section inside an unnumbered one, or
+directly under a part with no number, is `1.`. Both, and a book's `[sect1]`
+chapter, are among the
+[differences kept on purpose](asciidoctor-pdf-differences.md#kept-on-purpose).
 
 **A skipped level** is reported where Asciidoctor warns about one, in its
 words: `section title out of sequence: expected level 1, got level 2`. The
@@ -475,77 +472,6 @@ They are reported as skipped, and that will not change.
 
 **Docinfo is never supported.** It injects markup into an HTML document's head
 and body; there is no such thing in a PDF.
-
-## Differences from Asciidoctor PDF that the user approved
-
-This renderer follows Asciidoctor PDF. In these five cases its output was
-compared with ours side by side, and the user approved keeping ours on
-2026-12-17.
-
-1. **An appendix inside an appendix** is lettered in reading order. Asciidoctor
-   PDF prints `Appendix B: Outer` over `Appendix A: Inner`, and B before A looks
-   like a bug. Ours prints `Appendix A: Outer` over `Appendix B: Inner`.
-
-   ```asciidoc
-   [appendix]
-   == Outer
-
-   [appendix]
-   === Inner
-   ```
-
-2. **A nested list divided after a page break** keeps the levels the author
-   wrote. Asciidoctor PDF reverses them: `c` becomes a list at the top and `d`
-   is inside it. Ours keeps `c` inside `a`, in a list with the title, and `d`
-   beside `a`.
-
-   ```asciidoc
-   * a
-   ** b
-   +
-   <<<
-
-   .Title
-   ** c
-   * d
-   ```
-
-3. **A title divided inside bold text** is bold on both sides. Asciidoctor PDF
-   prints raw tags: `A <strong>B` over `C</strong> D`. Ours prints "A **B**"
-   over "**C** D".
-
-   ```asciidoc
-   = A *B: C* D
-   :title-page:
-   ```
-
-4. **A table of contents inside a block of a book** is drawn in the block's box.
-   Asciidoctor PDF leaves the contents without its box and adds a page that
-   holds only an empty box.
-
-   ```asciidoc
-   = Title
-   :doctype: book
-   :toc: macro
-
-   == One
-
-   ====
-   Above.
-
-   toc::[]
-
-   Below.
-   ====
-   ```
-
-5. **A title on a callout list** is printed. Asciidoctor PDF loses it.
-
-   ```asciidoc
-   .Notes
-   <1> first
-   <2> second
-   ```
 
 ## What the sandbox refuses regardless
 

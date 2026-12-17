@@ -13,6 +13,9 @@ context file.
   a green run. A failing test is information.
 - **MUST NOT** write project code before an OpenSpec change proposal covering it
   exists. See *Workflow* below.
+- **MUST NOT** introduce or accept a difference from Asciidoctor PDF without
+  the user's explicit approval. Every change that adds, removes or alters one
+  **MUST** update `docs/asciidoctor-pdf-differences.md`.
 - **MUST NOT** add a dependency without adding it to `architecture.toml`. The
   guard will fail, and that is the point.
 - **MUST NOT** lower the coverage floor to make the gate pass. It is 90% line

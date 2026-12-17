@@ -321,3 +321,42 @@ fn appendix_letters_go_on_from_the_last_one_issued() {
         "an appendix the parser does not see first"
     );
 }
+
+#[test]
+fn the_date_of_the_document_is_the_one_given_for_the_render() {
+    // Asciidoctor prints when the source file was last changed. Nothing of the
+    // file but its text reaches the page here.
+    let body = parse("{docdate}, {doctime}, {docdatetime}, {docyear}\n").document;
+    let Some(Block::Paragraph(paragraph)) = body.body().first() else {
+        panic!("not a paragraph: {body:?}");
+    };
+
+    assert_eq!(
+        paragraph.text().plain_text(),
+        "2026-08-16, 00:00:00 UTC, 2026-08-16 00:00:00 UTC, 2026"
+    );
+}
+
+#[test]
+fn an_attribute_in_an_attribution_prints_the_character_it_names() {
+    // Asciidoctor prints `&#167;`, the code the entry was written with.
+    for name in ["Ann {co}", "\"Ann {co}\""] {
+        let source = format!(":co: &#167;\n\n[quote, {name}]\na\n");
+        let document = parse(&source).document;
+        let [Block::Quotation(quotation)] = document.body() else {
+            panic!("not a quotation: {document:?}");
+        };
+        let attribution = quotation.attribution().map(InlineText::plain_text);
+        assert_eq!(attribution.as_deref(), Some("Ann \u{a7}"), "{name}");
+    }
+}
+
+#[test]
+fn an_escape_inside_a_passthrough_in_an_entry_is_not_printed() {
+    // Asciidoctor prints the backslash and the character.
+    let document = parse(":x: pass:[\\&#167;]\n\n{x}\n").document;
+    let [Block::Paragraph(paragraph)] = document.body() else {
+        panic!("not a paragraph: {document:?}");
+    };
+    assert_eq!(paragraph.text().plain_text(), "&#167;");
+}

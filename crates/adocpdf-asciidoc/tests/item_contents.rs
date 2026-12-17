@@ -410,6 +410,29 @@ fn what_is_too_deep_to_be_set_in_place_is_set_and_reported() {
 }
 
 #[test]
+fn a_tenth_list_held_in_place_is_set_beside_the_ninth_and_reported() {
+    // Asciidoctor sets `w10` one list further in. Ours can hold eight lists
+    // together inside one another, and says where the next one stands.
+    let mut source = String::new();
+    for level in 1..10 {
+        write!(source, "* w{level}\n+\n lit{level}\n[square]\n").unwrap();
+    }
+    source.push_str("* w10\n");
+
+    let outline = outline(&source);
+    assert!(
+        outline.ends_with("square(w9 `lit9`, w10)))))))))"),
+        "{outline}"
+    );
+    let found = skipped(&source);
+    let expected = "block inside too many lists to be set where it belongs";
+    assert!(
+        (found.iter()).any(|(construct, line)| construct == expected && *line == 38),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn what_is_reported_is_where_it_is_in_the_source() {
     // The lines before it, and its own indentation, are not what the parser
     // is given.
