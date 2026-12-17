@@ -90,12 +90,16 @@ given, then change the code.
 
 ## 5. Verification
 
-- [ ] 5.1 Run the enforced mutation command from
+- [x] 5.1 Run the enforced mutation command from
       `.github/workflows/mutants.yml` over its three files with
       `PROPTEST_RNG_SEED=1`. Verified by 0 missed and 0 timeouts with no
       exclusion added.
-- [ ] 5.2 Run `scripts/ci/gate.sh` after the last code commit. Verified by all
+      **Outcome:** Done on cbef84f, for both changes: 119 mutants, 112 caught, 7 that
+      do not compile, 0 missed, 0 timeouts. No exclusion added.
+- [x] 5.2 Run `scripts/ci/gate.sh` after the last code commit. Verified by all
       eighteen jobs passing, with line coverage at or above the 90% floor.
+      **Outcome:** Done on cbef84f, for both changes: all eighteen jobs pass, with
+      96.65% line coverage.
 
 ## Workflow follow-up
 

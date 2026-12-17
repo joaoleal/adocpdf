@@ -93,12 +93,16 @@ given, then change the code.
 
 ## 3. Verification
 
-- [ ] 3.1 Run the enforced mutation command with the workflow's seed:
+- [x] 3.1 Run the enforced mutation command with the workflow's seed:
       `PROPTEST_RNG_SEED=1 cargo mutants --no-shuffle --file crates/adocpdf-asciidoc/src/inline.rs`.
       Verified by 0 missed and 0 timeouts with no exclusion added. A survivor is
       killed by a test, not excluded.
-- [ ] 3.2 Run `scripts/ci/gate.sh` after the last commit. Verified by all
+      **Outcome:** Done on cbef84f, for both changes: 119 mutants, 112 caught, 7 that
+      do not compile, 0 missed, 0 timeouts. No exclusion added.
+- [x] 3.2 Run `scripts/ci/gate.sh` after the last commit. Verified by all
       eighteen jobs passing, with line coverage at or above the 90% floor.
+      **Outcome:** Done on cbef84f, for both changes: all eighteen jobs pass, with
+      96.65% line coverage.
 
 ## Workflow follow-up
 
