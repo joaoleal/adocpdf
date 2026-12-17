@@ -286,3 +286,45 @@ fn an_attribute_that_asks_for_nothing_is_not_reported() {
         skipped("= T\n:pdf-theme!:\n:media: screen\n:mine: x\n:Title-Page:\n\nBody.\n").is_empty()
     );
 }
+
+#[test]
+fn an_abstract_is_reported_for_its_style_and_keeps_its_text() {
+    for (block, line) in [
+        ("[abstract]\nText.\n", 3),
+        ("[abstract]\n--\nText.\n--\n", 3),
+        // Its title is where the block begins.
+        (".Title\n[abstract]\nText.\n", 3),
+        ("* a\n+\n[abstract]\nText.\n", 5),
+    ] {
+        let outcome = parse(&format!("= T\n\n{block}"));
+
+        assert_eq!(outcome.skipped.len(), 1, "{block:?}: {:?}", outcome.skipped);
+        let reported = &outcome.skipped[0];
+        assert_eq!(reported.construct, r#"block style "abstract""#);
+        assert_eq!(reported.location.line, line, "{block:?}");
+        assert!(format!("{:?}", outcome.document).contains("Text."));
+    }
+    assert!(skipped("= T\n\n[abstract]\n== Summary\n\nText.\n").is_empty());
+}
+
+#[test]
+fn a_style_that_changes_nothing_is_reported() {
+    for style in ["partintro", "mine", "example", "stem"] {
+        assert_eq!(
+            skipped(&format!("= T\n\n[{style}]\nText.\n")),
+            [format!("block style {style:?}")]
+        );
+    }
+    for (style, text) in [
+        ("normal", " Text."),
+        ("quote", "Text."),
+        ("verse", "Text."),
+        ("NOTE", "Text."),
+        ("source", "Text."),
+        ("listing", "Text."),
+        ("literal", "Text."),
+    ] {
+        let skipped = skipped(&format!("= T\n\n[{style}]\n{text}\n"));
+        assert!(skipped.is_empty(), "{style}: {skipped:?}");
+    }
+}

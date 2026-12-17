@@ -885,6 +885,11 @@ impl<'r> Mapper<'r> {
             return;
         }
 
+        if let Some(style) = block.declared_style()
+            && !is_honoured_style(block, style)
+        {
+            self.skip(format!("block style {style:?}"), block.span());
+        }
         for id in explicit_ids(block) {
             self.skip(format!("id {id:?}"), block.span());
         }
@@ -1494,6 +1499,38 @@ fn explicit_ids<'src>(block: &'src SourceBlock<'src>) -> Vec<&'src str> {
     }
 
     ids
+}
+
+/// Whether the block is set as `style` asks, or the style is reported
+/// elsewhere.
+fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
+    match block {
+        _ if style == "normal" => true,
+        // A section's style and a list's are reported where they are read, and
+        // neither a table nor an image is set at all.
+        SourceBlock::Section(_)
+        | SourceBlock::List(_)
+        | SourceBlock::Table(_)
+        | SourceBlock::Media(_)
+        // Only its style makes it one.
+        | SourceBlock::Admonition(_) => true,
+        SourceBlock::Simple(_) => matches!(style, "source" | "listing" | "literal"),
+        // What it holds is set as it is written, whichever of these it is.
+        SourceBlock::RawDelimited(_) => matches!(
+            style,
+            "source" | "listing" | "literal" | "pass" | "stem" | "latexmath" | "asciimath"
+        ),
+        SourceBlock::Quote(quote) => style == quote.type_().name(),
+        SourceBlock::CompoundDelimited(compound) => {
+            let kind = match compound.context_kind() {
+                CompoundDelimitedContext::Example => "example",
+                CompoundDelimitedContext::Sidebar => "sidebar",
+                CompoundDelimitedContext::Open => "open",
+            };
+            style == kind
+        }
+        _ => false,
+    }
 }
 
 /// Whether `role` means something on this block.

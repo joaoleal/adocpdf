@@ -166,13 +166,11 @@ fn a_preface_leaves_no_place_for_contents_after_the_preamble() {
 fn a_preface_title_that_heads_nothing_is_reported() {
     let unused = [(r#"attribute "preface-title""#.to_owned(), 4)];
 
-    // An abstract, no preamble, and an article.
-    for body in [
-        "[abstract]\nBefore.\n\n== One\n\nText.\n",
-        "== One\n\nText.\n",
-    ] {
-        assert_eq!(skipped(&format!("{BOOK}\n{body}")), unused, "{body:?}");
-    }
+    // An abstract, whose style is reported as well, no preamble, and an article.
+    let with_abstract = format!("{BOOK}\n[abstract]\nBefore.\n\n== One\n\nText.\n");
+    let style = (r#"block style "abstract""#.to_owned(), 6);
+    assert_eq!(skipped(&with_abstract), [style, unused[0].clone()]);
+    assert_eq!(skipped(&format!("{BOOK}\n== One\n\nText.\n")), unused);
     let article = BOOK.replace("book", "article");
     let outcome = parse(&format!("{article}\nBefore.\n\n== One\n\nText.\n"));
     assert_eq!(outcome.skipped.len(), 1, "got {:?}", outcome.skipped);
