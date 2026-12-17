@@ -68,7 +68,8 @@ guard (`xtask/tests/architecture.rs`) reading `architecture.toml`:
   between DTOs and domain types lives in `adocpdf-adapters`, because that is the
   innermost layer that can see both.
 - `adocpdf-adapters` — the interface-adapter ring: the DTO mapping and the
-  calendar arithmetic both engines share. Names no engine, no filesystem.
+  calendar arithmetic the AsciiDoc adapter and the host clock share. Names no
+  engine, no filesystem.
 - `adocpdf-asciidoc` — the AsciiDoc adapter. Maps foreign errors to
   `DomainError` at the boundary.
 - `adocpdf-typst` — the Typst adapter: markup emission, the engine world, the
