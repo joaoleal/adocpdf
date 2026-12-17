@@ -8,10 +8,10 @@
 use std::error::Error;
 use std::fmt;
 
-/// A section's place in the numbering, such as `1.2` or `A.1`.
+/// A section's place in the numbering, such as `1.2`, `A.1` or `I.1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionNumber {
-    letter: Option<String>,
+    label: Option<String>,
     components: Vec<usize>,
 }
 
@@ -30,41 +30,42 @@ impl SectionNumber {
             return Err(InvalidSectionNumber::Zero);
         }
         Ok(Self {
-            letter: None,
+            label: None,
             components,
         })
     }
 
-    /// Creates the number of a section inside the appendix lettered `letter`.
+    /// Creates a number that begins with `label`: the letter of the appendix
+    /// the section is in, or the numeral of the part it is directly under.
     ///
-    /// The letter is whatever the document counts its appendices with, so it
-    /// is text rather than a character from a known alphabet.
+    /// The document chooses what it counts its appendices with, so the label is
+    /// text rather than a character from a known alphabet.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidSectionNumber`] when the letter is blank, or for the
+    /// Returns [`InvalidSectionNumber`] when the label is blank, or for the
     /// reasons [`SectionNumber::new`] does.
-    pub fn in_appendix(
-        letter: impl Into<String>,
+    pub fn labelled(
+        label: impl Into<String>,
         components: Vec<usize>,
     ) -> Result<Self, InvalidSectionNumber> {
-        let letter = letter.into();
-        if letter.trim().is_empty() {
-            return Err(InvalidSectionNumber::BlankLetter);
+        let label = label.into();
+        if label.trim().is_empty() {
+            return Err(InvalidSectionNumber::BlankLabel);
         }
         Ok(Self {
-            letter: Some(letter),
+            label: Some(label),
             ..Self::new(components)?
         })
     }
 
-    /// The appendix letter the number begins with, if it is inside one.
+    /// The letter or numeral the number begins with, if it does.
     #[must_use]
-    pub fn letter(&self) -> Option<&str> {
-        self.letter.as_deref()
+    pub fn label(&self) -> Option<&str> {
+        self.label.as_deref()
     }
 
-    /// The components after any letter, outermost first. Never empty.
+    /// The components after any label, outermost first. Never empty.
     #[must_use]
     pub fn components(&self) -> &[usize] {
         &self.components
@@ -74,8 +75,8 @@ impl SectionNumber {
 /// Every part is followed by a full stop, the last included: `1.2.`.
 impl fmt::Display for SectionNumber {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(letter) = &self.letter {
-            write!(f, "{letter}.")?;
+        if let Some(label) = &self.label {
+            write!(f, "{label}.")?;
         }
         for component in &self.components {
             write!(f, "{component}.")?;
@@ -152,8 +153,8 @@ pub enum InvalidSectionNumber {
     Empty,
     /// A component was zero.
     Zero,
-    /// The appendix letter was blank.
-    BlankLetter,
+    /// The letter or numeral it should begin with was blank.
+    BlankLabel,
 }
 
 impl fmt::Display for InvalidSectionNumber {
@@ -161,7 +162,7 @@ impl fmt::Display for InvalidSectionNumber {
         f.write_str(match self {
             Self::Empty => "a section number needs at least one component",
             Self::Zero => "sections are numbered from one, so no component can be zero",
-            Self::BlankLetter => "an appendix letter cannot be blank",
+            Self::BlankLabel => "the letter a section number begins with cannot be blank",
         })
     }
 }
@@ -183,10 +184,10 @@ mod tests {
 
     #[test]
     fn a_number_inside_an_appendix_begins_with_its_letter() {
-        let number = SectionNumber::in_appendix("B", vec![2, 1]).unwrap();
+        let number = SectionNumber::labelled("B", vec![2, 1]).unwrap();
 
         assert_eq!(number.to_string(), "B.2.1.");
-        assert_eq!(number.letter(), Some("B"));
+        assert_eq!(number.label(), Some("B"));
         assert_eq!(number.components(), [2, 1]);
     }
 
@@ -197,7 +198,7 @@ mod tests {
             Err(InvalidSectionNumber::Empty)
         );
         assert_eq!(
-            SectionNumber::in_appendix("A", Vec::new()),
+            SectionNumber::labelled("A", Vec::new()),
             Err(InvalidSectionNumber::Empty)
         );
     }
@@ -213,10 +214,10 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_appendix_letter_is_refused() {
+    fn a_blank_label_is_refused() {
         assert_eq!(
-            SectionNumber::in_appendix(" ", vec![1]),
-            Err(InvalidSectionNumber::BlankLetter)
+            SectionNumber::labelled(" ", vec![1]),
+            Err(InvalidSectionNumber::BlankLabel)
         );
     }
 
@@ -247,7 +248,7 @@ mod tests {
         for (error, word) in [
             (InvalidSectionNumber::Empty, "at least one"),
             (InvalidSectionNumber::Zero, "zero"),
-            (InvalidSectionNumber::BlankLetter, "letter"),
+            (InvalidSectionNumber::BlankLabel, "letter"),
         ] {
             assert!(error.to_string().contains(word), "got: {error}");
         }

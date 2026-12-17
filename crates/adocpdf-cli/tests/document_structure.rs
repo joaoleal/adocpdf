@@ -329,3 +329,25 @@ fn any_number_of_spans_and_authors_renders() {
     let authors = vec!["Ann Author <a@b.c>"; 5_000].join("; ");
     layout::pdf(&format!("= Title\n{authors}\n:doctype: book\n\nBody.\n"));
 }
+
+#[test]
+fn a_part_s_numeral_is_in_the_heading_the_contents_and_the_outline() {
+    let source = "= Title\n:doctype: book\n:sectnums:\n:partnums:\n:toc:\n\n\
+                  = P\n\n=== Deep One\n\nWords.\n\n= Q\n\n=== Deep Two\n\nWords.\n";
+    let pages = layout::render(source);
+
+    let listed: Vec<String> = entries(&pages[1])
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+    assert_eq!(listed, ["I: P", "I.1. Deep One", "II: Q", "II.1. Deep Two"]);
+    assert!(pages[2].text().contains("I.1. Deep One"));
+    let outline: Vec<String> = layout::bookmarks(source)
+        .into_iter()
+        .map(|(_, title)| title)
+        .collect();
+    assert!(
+        outline.contains(&"II.1. Deep Two".to_owned()),
+        "{outline:?}"
+    );
+}

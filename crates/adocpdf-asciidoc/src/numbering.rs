@@ -10,8 +10,8 @@
 //!
 //! The count departs from Asciidoctor's in three places, where Asciidoctor prints
 //! something no author asked for. A numbered section inside an unnumbered one
-//! begins at its own number (`1.`), not with the stops of the numbers missing
-//! in front of it (`.1.`). A number inside an appendix begins with the
+//! begins at its own number (`1.`), not with the stop of the number missing
+//! in front of it (`.1.`), an unnumbered part included. A number inside an appendix begins with the
 //! appendix's letter (`A.1.`) even where the appendix is itself nested
 //! (`1.A.1.`). And a book's `[sect1]` chapter is counted with the
 //! other chapters, not separately, which gives two chapters one number.
@@ -95,8 +95,8 @@ enum Prefix {
     #[default]
     Nothing,
     Number(SectionNumber),
-    /// An appendix's letter.
-    Letter(String),
+    /// An appendix's letter, or a part's numeral.
+    Label(String),
 }
 
 /// Numbers sections as they are entered, in document order.
@@ -171,7 +171,9 @@ impl Numbering {
         if style == Style::Appendix {
             let (text, letter) = self.letter(source);
             caption = Some(text);
-            prefix = Prefix::Letter(letter);
+            prefix = Prefix::Label(letter);
+        } else if let Some(part) = part {
+            prefix = Prefix::Label(part.to_string());
         } else if numbered {
             number = self.number(level, &parent.prefix);
             prefix = number.clone().map_or(Prefix::Nothing, Prefix::Number);
@@ -233,14 +235,12 @@ impl Numbering {
             Prefix::Number(parent) if level > 1 => {
                 let mut components = parent.components().to_vec();
                 components.push(place);
-                match parent.letter() {
-                    Some(letter) => SectionNumber::in_appendix(letter, components).ok(),
+                match parent.label() {
+                    Some(label) => SectionNumber::labelled(label, components).ok(),
                     None => SectionNumber::new(components).ok(),
                 }
             }
-            Prefix::Letter(letter) if level > 1 => {
-                SectionNumber::in_appendix(letter, vec![place]).ok()
-            }
+            Prefix::Label(label) if level > 1 => SectionNumber::labelled(label, vec![place]).ok(),
             _ => SectionNumber::new(vec![place]).ok(),
         }
     }

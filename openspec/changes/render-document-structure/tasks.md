@@ -277,13 +277,16 @@ later groups start from a skipped report that already names what they fix.
       tighten the inventory's tier rule.
       **Done:** both in place; the raised section needed no fix.
 
-- [ ] 7.8 Put a numbered part's numeral in front of the sections directly
+- [x] 7.8 Put a numbered part's numeral in front of the sections directly
       under it (design D2). Verified by mapper tests, deeper levels and an
       unnumbered part included, and by the heading, contents entry and outline
       on the page.
-- [ ] 7.9 Report a section title out of sequence where Asciidoctor warns
+      **Done.**
+- [x] 7.9 Report a section title out of sequence where Asciidoctor warns
       (design D16). Verified by mapper tests whose expected reports are
       Asciidoctor's own output for the same source.
+      **Done:** `tests/section_sequence.rs`. The parser's own warning was
+      tried and does not match (design D16).
 
 ## 8. Settings
 

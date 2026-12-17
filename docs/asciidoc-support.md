@@ -206,11 +206,18 @@ exist upstream only as strings, so formatting inside one is not kept.
 section, meaning one with a style such as `[preface]` or `[glossary]`, takes no
 number and uses none up unless the document says `:sectnums: all`; a manual
 page's name and synopsis sections are treated the same way. The parser numbers
-special sections like any other, so the numbers are counted here. Two
-differences from Asciidoctor are deliberate, both where it prints something no
-author asked for: a numbered section inside an unnumbered one is `1.` and not
-`.1.`, and a subsection of an appendix nested below the first level starts with
-the appendix's letter (`A.1.`, not `1.A.1.`).
+special sections like any other, so the numbers are counted here.
+
+Three numbers differ from Asciidoctor's on purpose. A numbered section inside an
+unnumbered one, or directly under a part with no number, is `1.` and not `.1.`.
+A subsection of an appendix nested in a chapter is `A.1.` and not `1.A.1.`:
+letters run through the whole document, so no other section has that number.
+And a book's `[sect1]` chapter counts with the other chapters, where
+Asciidoctor counts it apart and prints "Chapter 1" twice.
+
+**A skipped level** is reported where Asciidoctor warns about one, in its
+words: `section title out of sequence: expected level 1, got level 2`. The
+section is set all the same.
 
 **A book** has its header on a title page, and begins every part and chapter
 on a new page. A numbered chapter reads `Chapter 1. Title`, and with
@@ -218,7 +225,7 @@ on a new page. A numbered chapter reads `Chapter 1. Title`, and with
 `part-signifier` change those words, and unsetting one leaves it out. Chapters
 count on from one part to the next. The parser does not number parts, so they
 are numbered here. A level-2 section written straight under a numbered part,
-with no chapter between, is numbered `1.`, where Asciidoctor prints `I.1.`.
+with no chapter between, takes the part's numeral: `I.1.`.
 
 **The table of contents** goes where the document asks: after the header, after
 the preamble (`:toc: preamble`), or where the first `toc::[]` is (`:toc:

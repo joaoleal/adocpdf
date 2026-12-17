@@ -213,7 +213,7 @@ fn an_anchor_at_the_end_of_a_section_title_is_reported_by_its_id() {
         ("== One [[here]]", "here"),
         ("== One [[here,Label]]", "here"),
         ("== One [[here]] ==", "here"),
-        ("=== *One* [[a.b-c]]  ", "a.b-c"),
+        ("== *One* [[a.b-c]]  ", "a.b-c"),
     ] {
         let source = format!("= T\n\n{title}\n\nBody.\n");
         let outcome = parse(&source);

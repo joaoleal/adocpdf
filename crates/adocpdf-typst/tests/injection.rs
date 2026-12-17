@@ -225,7 +225,7 @@ fn neither_a_caption_nor_an_appendix_letter_can_become_an_instruction() {
         ))
         .with_block(Block::Section(
             section(InlineText::new("Two"))
-                .with_number(SectionNumber::in_appendix(HOSTILE, vec![1]).unwrap()),
+                .with_number(SectionNumber::labelled(HOSTILE, vec![1]).unwrap()),
         ));
 
     assert_eq!(times_shown(&document), 2);

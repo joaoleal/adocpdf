@@ -241,3 +241,32 @@ fn neither_doctype_this_renderer_sets_is_reported() {
     // What a manual page would print is nothing to any other document.
     assert_eq!(skipped("= T\n:manname: cmd\n\nText.\n"), []);
 }
+
+#[test]
+fn a_section_directly_under_a_numbered_part_takes_its_numeral() {
+    let body = "= P\n\n=== Deep One\n\n==== Deeper\n\n=== Deep Two\n\n== Chapter\n\n=== In it\n\n\
+                = Q\n\n=== Deep\n";
+
+    let deep: Vec<String> = headings(&book(":sectnums:\n:partnums:\n", body))
+        .into_iter()
+        .map(|heading| heading.trim_start().to_owned())
+        .collect();
+    assert_eq!(
+        deep,
+        [
+            "part: Part I: P",
+            "I.1. Deep One",
+            "I.1.1. Deeper",
+            "I.2. Deep Two",
+            "Chapter 1. Chapter",
+            "1.1. In it",
+            "part: Part II: Q",
+            "II.1. Deep"
+        ]
+    );
+
+    // Asciidoctor prints `.1.` here, a number with its first half missing.
+    let deep = headings(&book(":sectnums:\n", "= P\n\n=== Deep\n\n==== Deeper\n"));
+    assert_eq!(deep[1].trim_start(), "1. Deep");
+    assert_eq!(deep[2].trim_start(), "1.1. Deeper");
+}

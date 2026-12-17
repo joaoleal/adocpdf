@@ -188,6 +188,60 @@ struct Mapper {
     current: Attributes,
     numbering: Numbering,
     contents: Contents,
+    /// The level a section is expected at, where the walk has got to.
+    expected: ExpectedLevel,
+}
+
+/// The level Asciidoctor expects the next section to be written at.
+#[derive(Debug, Clone, Copy)]
+enum ExpectedLevel {
+    /// It does not say.
+    Any,
+    /// A part or a chapter, at the top of a book.
+    PartOrChapter,
+    /// This one.
+    Exactly(usize),
+}
+
+impl ExpectedLevel {
+    /// What is expected at the top of the document.
+    ///
+    /// A document with no title that opens with a section has no level to
+    /// start from, and takes its own.
+    fn at_the_top(parsed: &SourceDocument<'_>, doctype: Doctype) -> Self {
+        let opens_with_a_section = || {
+            parsed
+                .child_blocks()
+                .find(|block| !matches!(block, SourceBlock::DocumentAttribute(_)))
+                .is_some_and(|block| {
+                    matches!(block, SourceBlock::Section(section)
+                        if section.section_type() != SectionType::Discrete)
+                })
+        };
+        if parsed.header().title_source().is_none() && opens_with_a_section() {
+            Self::Any
+        } else if doctype == Doctype::Book {
+            Self::PartOrChapter
+        } else {
+            Self::Exactly(1)
+        }
+    }
+
+    /// What is expected directly inside a section that really is at `level`.
+    fn under(level: usize, style: Option<&str>) -> Self {
+        match style {
+            // Asciidoctor has another complaint about these: that they hold
+            // sections at all.
+            Some(style)
+                if level == 1
+                    && !is_level_style(style)
+                    && !matches!(style, "appendix" | "preface" | "abstract") =>
+            {
+                Self::Any
+            }
+            _ => Self::Exactly(level + 1),
+        }
+    }
 }
 
 /// The document's table of contents, until it is placed.
@@ -236,6 +290,7 @@ impl Mapper {
                 pending: None,
                 settled: !mode.is_enabled(),
             },
+            expected: ExpectedLevel::at_the_top(parsed, doctype),
             current: header.clone(),
             header,
         };
@@ -677,6 +732,12 @@ impl Mapper {
         let theme = self.declared_theme(source);
         let signifier = self.signifier(&assigned);
 
+        self.report_sequence(source);
+        let outer = std::mem::replace(
+            &mut self.expected,
+            ExpectedLevel::under(assigned.level, source.declared_style()),
+        );
+
         let raised = assigned.level > source.level();
         let mut children = source.child_blocks().peekable();
         let mut body = Vec::new();
@@ -684,6 +745,7 @@ impl Mapper {
             body.extend(self.blocks(child));
         }
         self.numbering.leave();
+        self.expected = outer;
 
         let block = if self.doctype == Doctype::Book && assigned.level == 0 {
             Self::part(heading, assigned.part, signifier, theme, body)
@@ -694,6 +756,21 @@ impl Mapper {
         let mut mapped = vec![block];
         mapped.extend(children.flat_map(|sibling| self.blocks(sibling)));
         mapped
+    }
+
+    /// Reports a section written deeper than what it is in allows, in
+    /// Asciidoctor's words.
+    fn report_sequence(&mut self, source: &SectionBlock<'_>) {
+        let level = source.level();
+        let expected = match self.expected {
+            ExpectedLevel::PartOrChapter if level > 1 => "levels 0 or 1".to_owned(),
+            ExpectedLevel::Exactly(expected) if level > expected => format!("level {expected}"),
+            _ => return,
+        };
+        self.skip(
+            format!("section title out of sequence: expected {expected}, got level {level}"),
+            source.section_title_source(),
+        );
     }
 
     /// The word a numbered chapter or part sets before its number, as the
