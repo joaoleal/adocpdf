@@ -509,3 +509,224 @@ fn a_title_line_keeps_its_formatting() {
         )
     );
 }
+
+/// The attribution and citation title of a document's first block.
+fn credits(source: &str) -> (Option<String>, Option<String>) {
+    let outcome = parse(source);
+    let Some(Block::Quotation(quotation)) = outcome.document.body().first() else {
+        panic!("expected a quotation from {source:?}");
+    };
+    (
+        quotation.attribution().map(InlineText::plain_text),
+        quotation.citation().map(InlineText::plain_text),
+    )
+}
+
+#[test]
+fn a_reference_in_an_attribution_and_a_citation_is_the_character_it_names() {
+    for source in [
+        "\"Body.\"\n-- Ann &#167; Bob, A &amp; B",
+        "[quote, 'Ann &#167; Bob', 'A &amp; B']\n____\nBody.\n____",
+        "[quote, Ann &#167; Bob, A &amp; B]\n____\nBody.\n____",
+        "[verse, Ann &#167; Bob, A &amp; B]\n____\nBody.\n____",
+    ] {
+        assert_eq!(
+            credits(source),
+            (Some("Ann \u{a7} Bob".to_owned()), Some("A & B".to_owned())),
+            "for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_reference_in_a_title_set_by_an_attribute_is_the_character_it_names() {
+    let outcome = parse(":doctitle: Ann &#167; Bob\n\nText.\n");
+
+    assert_eq!(
+        outcome.document.title().map(InlineText::plain_text),
+        Some("Ann \u{a7} Bob".to_owned())
+    );
+}
+
+#[test]
+fn an_escaped_reference_is_literal_in_a_paragraph_but_not_in_an_attribution() {
+    // An accepted limit, not a goal: the parser hands an attribution over as a
+    // string in which an escaped reference and a real one are the same
+    // characters. If this starts failing because the parser says which is
+    // which, the attribution should read as the paragraph does.
+    for written in [r"\&#167;", "+&#167;+", "+++&#167;+++"] {
+        assert_eq!(
+            paragraphs(parse(&format!("Ann {written} Bob\n")).document.body()),
+            ["Ann &#167; Bob"],
+            "for {written:?}"
+        );
+        assert_eq!(
+            credits(&format!("\"Body.\"\n-- Ann {written} Bob")).0,
+            Some("Ann \u{a7} Bob".to_owned()),
+            "for {written:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bibliography_entry_shows_its_label_once() {
+    let outcome = parse("[bibliography]\n* [[[ann]]] Ann Smith\n* [[[bob,2]]] Bob\n");
+    let Some(Block::List(list)) = outcome.document.body().first() else {
+        panic!("expected a list");
+    };
+
+    let entries: Vec<String> = list
+        .items()
+        .iter()
+        .flat_map(|item| paragraphs(item.body()))
+        .collect();
+    assert_eq!(entries, ["[ann] Ann Smith", "[2] Bob"]);
+
+    let reported: Vec<&str> = outcome
+        .skipped
+        .iter()
+        .map(|skip| skip.construct.as_str())
+        .collect();
+    assert!(
+        reported.contains(&"anchor \"ann\"") && reported.contains(&"anchor \"bob\""),
+        "got {reported:?}"
+    );
+}
+
+#[test]
+fn an_anchor_in_an_attribution_disappears_without_a_report() {
+    // An accepted limit: an attribution arrives as a string, so there is no
+    // anchor left to report. Reporting it is the better answer once the
+    // parser exposes a tree there, and this is the test to change then.
+    let outcome = parse("\"Body.\"\n-- [[ann]]Ann\n");
+
+    assert_eq!(
+        credits("\"Body.\"\n-- [[ann]]Ann\n").0,
+        Some("Ann".to_owned())
+    );
+    assert!(outcome.skipped.is_empty(), "got {:?}", outcome.skipped);
+}
+
+/// The text of a document's first block, whatever kind it is.
+fn first_text(source: &str) -> String {
+    match parse(source).document.body().first() {
+        Some(Block::Paragraph(paragraph)) => paragraph.text().plain_text(),
+        Some(Block::Verbatim(verbatim)) => verbatim.content().to_owned(),
+        Some(Block::Quotation(quotation)) => paragraphs(quotation.body()).concat(),
+        other => panic!("unexpected first block {other:?} from {source:?}"),
+    }
+}
+
+#[test]
+fn a_block_without_replacements_keeps_its_documents_references_literal() {
+    // What Asciidoctor PDF prints for each. `{co}` is the document's own value,
+    // which only the replacements substitution turns into a reference; `{cpp}`
+    // is predefined, and is always one.
+    for (subs, seen) in [
+        ("subs=attributes", "&#167;|C++|\u{a7}"),
+        ("subs=\"specialchars,attributes\"", "&#167;|C++|&#167;"),
+        ("subs=\"attributes,replacements\"", "\u{a7}|C++|\u{a7}"),
+        ("subs=normal", "\u{a7}|C++|\u{a7}"),
+    ] {
+        let content = "{co}|{cpp}|&#167;";
+        for source in [
+            format!("[{subs}]\n----\n{content}\n----\n"),
+            format!("[{subs}]\n....\n{content}\n....\n"),
+            format!("[{subs}]\n{content}\n"),
+            format!("[{subs}]\n[verse]\n{content}\n"),
+        ] {
+            assert_eq!(
+                first_text(&format!(":co: &#167;\n\n{source}")),
+                seen,
+                "for {source:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_indented_block_without_replacements_is_left_as_written() {
+    // The parser says where each attribute was, except in a block it took an
+    // indent off. `{co}` is right there; `{cpp}` should read `C++`, and stays
+    // a code because it cannot be told from `{co}`.
+    assert_eq!(
+        first_text(":co: &#167;\n\n[subs=attributes]\n {co}|{cpp}\n"),
+        "&#167;|C&#43;&#43;"
+    );
+    assert_eq!(
+        first_text(":co: &#167;\n\n[subs=normal]\n {co}|{cpp}\n"),
+        "\u{a7}|C++"
+    );
+}
+
+#[test]
+fn a_paragraph_that_removes_replacements_keeps_its_documents_references_literal() {
+    assert_eq!(
+        first_text(":co: &#167;\n\n[subs=-replacements]\n{co}|{cpp}\n"),
+        "&#167;|C++"
+    );
+    assert_eq!(
+        first_text(":co: &#167;\n\n[subs=-macros]\n{co}|{cpp}\n"),
+        "\u{a7}|C++"
+    );
+}
+
+#[test]
+fn an_ordinary_listing_shows_references_as_written() {
+    for source in [
+        "----\n{co}|{cpp}|&#167;\n----\n",
+        "....\n{co}|{cpp}|&#167;\n....\n",
+        " {co}|{cpp}|&#167;\n",
+    ] {
+        assert_eq!(
+            first_text(&format!(":co: &#167;\n\n{source}")),
+            "{co}|{cpp}|&#167;",
+            "for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn an_attribute_reference_gives_its_character_wherever_text_is_read() {
+    // `{co}` is the document's own and `{rsquo}` is predefined.
+    for (place, source) in [
+        ("a paragraph", "X{co}{rsquo}Y"),
+        ("a section heading", "== X{co}{rsquo}Y"),
+        ("a block title", ".X{co}{rsquo}Y\nBody."),
+        ("a listing's title", ".X{co}{rsquo}Y\n----\nbody\n----"),
+        ("a list item", "* X{co}{rsquo}Y"),
+        ("a nested list item", ". One\n.. X{co}{rsquo}Y"),
+        ("a term", "X{co}{rsquo}Y:: Description."),
+        ("a description", "Term:: X{co}{rsquo}Y"),
+        ("a quotation", "____\nX{co}{rsquo}Y\n____"),
+        ("a verse", "[verse]\nX{co}{rsquo}Y"),
+        ("an attribution", "\"Body.\"\n-- X{co}{rsquo}Y"),
+        ("a citation", "\"Body.\"\n-- Ann, X{co}{rsquo}Y"),
+        ("an admonition", "NOTE: X{co}{rsquo}Y"),
+        ("an admonition block", "[NOTE]\n====\nX{co}{rsquo}Y\n===="),
+        ("a link's text", "https://example.com[X{co}{rsquo}Y]"),
+        ("a bold span", "*X{co}{rsquo}Y*"),
+        ("an italic span", "_X{co}{rsquo}Y_"),
+        ("a monospace span", "`X{co}{rsquo}Y`"),
+        ("nested spans", "`*_X{co}{rsquo}Y_*`"),
+        ("an image's text", "image:a.png[X{co}{rsquo}Y]"),
+    ] {
+        let outcome = parse(&format!(":co: &#167;\n\n{source}\n"));
+        let document = format!("{:?}", outcome.document);
+
+        assert!(
+            document.contains("\"X\u{a7}\u{2019}Y\""),
+            "in {place}, got {document}"
+        );
+    }
+}
+
+#[test]
+fn an_attribute_reference_gives_its_character_in_the_document_title() {
+    let outcome = parse(":co: &#167;\n= X{co}{rsquo}Y\n\nBody.\n");
+
+    assert_eq!(
+        outcome.document.title().map(InlineText::plain_text),
+        Some("X\u{a7}\u{2019}Y".to_owned())
+    );
+}

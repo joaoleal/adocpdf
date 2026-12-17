@@ -70,17 +70,37 @@ column says when that is.
 | Hard line break | `+` at end of line | yes | honoured | 1 | `line one +\nline two` |
 | Soft wrap (filled) | a newline inside a paragraph | yes | honoured | 1 | `a wrapped\nparagraph` |
 | Attribute reference | `{name}` | yes | honoured | 1 | `:product: adocpdf\n\nBuilt with {product}.` |
+| Predefined character attribute | `{nbsp}` `{rsquo}` | yes | honoured | 1 | `it{rsquo}s {cpp} at 20{nbsp}{deg}C{zwsp}.` |
 | Escape | `\*x*` | yes | honoured | 1 | `Not \*bold* here.` |
 | Inline passthrough | `+x+` `pass:[x]` | yes | partial (tier 3) | 1 | `Verbatim +*text*+ here.` |
 | Custom role span | `[.role]#x#` | yes | scheduled | 5 | — |
 | Underline, strikethrough | `[.underline]#x#` | yes | honoured | 1 | `[.underline]#ruled# and [.line-through]#struck#.` |
 | Counters | `{counter:n}` | yes | scheduled | 5 | — |
 
-**Inline passthrough** is `partial`: content is set verbatim, which is what the
-author asked for, but a literal HTML entity spelling inside a
-no-substitution passthrough (`+++&lt;+++`) decodes to the character. The
-parser hands over no offsets for passthrough regions, so the decoder cannot
-tell that entity from one the parser produced. Tier 3 revisits it.
+**Inline passthrough** is `partial`: content is set verbatim, references
+included (`+++&lt;+++` prints `&lt;`), but a passthrough that names its own
+substitutions, as in `pass:q[*x*]`, does not have them applied. Its text is set
+as written and it is reported. Tier 3 revisits it.
+
+**A reference in an attribution cannot be escaped.** In a quote's attribution
+or citation title, and in a title set with `:doctitle:`, `\&#167;` prints `§`,
+and so does a reference inside a passthrough. The parser hands those over as
+finished strings, in which an escaped reference and a real one look the same.
+In body text an escape works.
+
+**A reference in an attribute's value is the character it names**, whether the
+attribute is predefined, as `{nbsp}` is, or the document's own, as `:co:
+&#167;` is. A line never ends at a no-break space. To keep a reference literal,
+put a backslash before it in the value (`:code: \&#167;`), or write `&amp;#167;`
+there. A block whose `subs` leaves replacements out, such as a listing with
+`subs=attributes`, also prints the document's own references as written and
+still resolves the predefined ones.
+
+Three cases differ from Asciidoctor PDF. In a block without replacements, a
+reference that an entry took from `pass:[…]` or from a predefined attribute
+stays a code, and so does a predefined attribute in an indented literal
+paragraph. In `[quote, Ann {co}]` without quotes around the name, `{co}` prints
+its character, because an attribution has the limit described above.
 
 **A soft wrap is not a break.** A newline inside a paragraph is where the
 author's editor wrapped the source, and the renderer fills the paragraph to the
@@ -176,6 +196,16 @@ inline content is decoded — upstream documents `FootnoteRenderParams::text` as
 carrying the unresolved ID and being "ignored in the other cases", because a
 resolved footnote's content lives in the document's catalog. Tier 3 renders
 footnote bodies properly.
+
+**Inline anchor** is not honoured yet, and it prints nothing: it marks a place.
+In body text the report names it by its id, so the id is not lost.
+
+**Inside an attribution nothing is reported.** In a quote's attribution or
+citation title, and in a title set with `:doctitle:`, an anchor disappears
+without a report. So do a role or an id on a span, where a link points, an
+image and a footnote's body; the text a reader would see is kept, unstyled. The
+parser hands those over as finished strings, with nothing left to say what was
+there.
 
 ## Tables
 
