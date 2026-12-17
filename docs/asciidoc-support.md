@@ -43,16 +43,17 @@ it until cross-references are honoured in tier 3. An option (`[%o]#x#`,
 these reaches the page as text. The same holds for a passthrough with an
 attribute list in front of it, such as `[#here]++x++`.
 
-A block's attribute list is treated the same way, sections and the document
-title included: each explicit ID is reported in an entry of its own, however
-it is spelled (`[#here]`, `[[here]]`, `[id=here]`), and so is every role and
-option this renderer does not act on. An ID the parser generated for a section
+A block's attribute list is treated the same way, for a section and for an item
+of a list too: each explicit ID is reported in an entry of its own, however
+it is spelled (`[#here]`, `[[here]]`, `[id=here]`, or `== Title [[here]]` at
+the end of a section's title), and so is every role and option this renderer
+does not act on. An ID the parser generated for a section
 is not, because no author wrote it. `%hardbreaks` is acted on where the parser
 applies it, on a paragraph and on an admonition, quote or verse written as one
-paragraph under its attribute list, and reported anywhere else. One spelling is missed:
-an anchor embedded at the end of a section title (`== Title [[here]]`) reaches
-this renderer looking exactly like a generated ID, so it is neither honoured
-nor reported.
+paragraph under its attribute list, and reported anywhere else. Above the
+document title one thing goes unreported: the parser hands over the title's
+roles and the last of its IDs, so any other ID, and every option, is lost
+before this renderer sees it.
 
 Skipping is never silent: an unsupported construct is reported by name and
 source location. An unsupported construct used *inline* keeps its text, so a
@@ -235,6 +236,11 @@ page of the file, where Asciidoctor PDF starts a book's count after the front
 matter. Nothing prints page numbers on the pages yet, so the number a viewer
 shows is the one to agree with.
 
+**The header settles** the doctype and everything about the table of contents
+but its title. An entry for one of those in the body changes nothing, as in
+Asciidoctor PDF, and is reported. `sectnums`, `partnums`, the signifiers and
+`appendix-caption` may change anywhere, and hold from there on.
+
 **Doctype** is `partial`. `article` and `book` are honoured. `manpage` is
 reported and laid out as an article: the Name section that Asciidoctor PDF
 generates from `manname` and `manpurpose` is scheduled for tier 5, and until
@@ -251,9 +257,8 @@ glossary, colophon, dedication or acknowledgments section is a section, and a
 generated from elsewhere: a bibliography needs the references of tier 3, and an
 index the index terms of tier 5. Both sections are reported by name, and
 whatever was written inside one is still set. Any other section style is
-reported. Letters come from the parser, `appendix-number` included, until an
-appendix is written at a level where the parser does not see one (`= Title`
-beside a book's parts, or below level 1); from there on they count from A.
+reported. Appendices are lettered in order through the whole document, after
+`appendix-number` if it is set.
 
 ## References
 

@@ -54,8 +54,9 @@ pub enum PlanItem {
         level: HeadingLevel,
         /// Where it sits in the document's outline, counted from one.
         ///
-        /// One more than the level for a section inside a part, since the part
-        /// is at the top. The two are kept apart so that a chapter is set the
+        /// One more than the heading it is under, whatever the two levels are:
+        /// the source may skip one, and a chapter in a part is under a heading
+        /// that has none. The two are kept apart so that a chapter is set the
         /// same whether or not its book has parts.
         depth: u8,
     },
@@ -219,7 +220,6 @@ pub fn plan_document(document: &Document, themes: &ThemeSet) -> Result<LayoutPla
         owed: Owed::default(),
         book: document.doctype() == Doctype::Book,
         contents: contents_depth(document.body()),
-        outline_offset: 0,
         outline_depth: 0,
         in_group: false,
         opened_by_break: false,
@@ -270,9 +270,6 @@ struct Planner {
     book: bool,
     /// How deep the document's table of contents goes, if it has one.
     contents: Option<ContentsDepth>,
-    /// How much deeper than its level a heading sits in the outline: one
-    /// inside a part, which is above it there and has no level of its own.
-    outline_offset: u8,
     /// The outline depth of the heading this content is under, zero for none.
     outline_depth: u8,
     /// Whether a group is being planned.
@@ -559,11 +556,9 @@ impl Planner {
             listing: self.listing(|_| true, spaced([number.as_ref(), Some(part.heading())])),
         });
 
-        self.outline_offset = 1;
         self.outline_depth = 1;
         self.walk(part.body(), themes)?;
         self.outline_depth = 0;
-        self.outline_offset = 0;
 
         self.set_theme(outer);
         Ok(())
@@ -580,7 +575,7 @@ impl Planner {
         });
         let level = section.level();
         let enclosing = self.outline_depth;
-        let depth = level.get() + self.outline_offset;
+        let depth = enclosing + 1;
         if level.get() == HeadingLevel::MIN {
             self.start_page();
         }

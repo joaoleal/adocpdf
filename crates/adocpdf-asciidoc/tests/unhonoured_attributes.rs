@@ -188,3 +188,55 @@ fn a_comment_s_attributes_go_unreported_with_the_comment() {
         "leaving a comment out is doing what the author asked"
     );
 }
+
+#[test]
+fn what_is_asked_of_a_list_item_is_reported() {
+    for source in [
+        "* x\n[#b.r%o]\n* y\n",
+        ". x\n[#b.r%o]\n. y\n",
+        "a:: x\n[#b.r%o]\nb:: y\n",
+        "* [x] x\n[#b.r%o]\n* [ ] y\n",
+        "* x\n[#b.r%o]\n** y\n",
+    ] {
+        assert_eq!(
+            skipped(source),
+            [r#"id "b""#, r#"role "r""#, r#"option "o""#],
+            "{source:?}"
+        );
+    }
+    assert_eq!(skipped(". n\n[[k]]\n. m\n"), [r#"id "k""#]);
+}
+
+#[test]
+fn an_anchor_at_the_end_of_a_section_title_is_reported_by_its_id() {
+    for (title, id) in [
+        ("== One [[here]]", "here"),
+        ("== One [[here,Label]]", "here"),
+        ("== One [[here]] ==", "here"),
+        ("=== *One* [[a.b-c]]  ", "a.b-c"),
+    ] {
+        let source = format!("= T\n\n{title}\n\nBody.\n");
+        let outcome = parse(&source);
+
+        assert_eq!(outcome.skipped.len(), 1, "{title}: {:?}", outcome.skipped);
+        assert_eq!(outcome.skipped[0].construct, format!("id {id:?}"));
+        assert_eq!(outcome.skipped[0].location.line, 3);
+        let Block::Section(section) = &outcome.document.body()[0] else {
+            panic!("expected a section");
+        };
+        assert_eq!(section.heading().plain_text(), "One");
+    }
+}
+
+#[test]
+fn a_title_with_brackets_of_its_own_has_no_anchor() {
+    for title in [
+        "== One [x]",
+        "== One [[ not an id ]]",
+        "== One ==",
+        "== One",
+    ] {
+        let outcome = parse(&format!("= T\n\n{title}\n\nBody.\n"));
+        assert!(outcome.skipped.is_empty(), "{title}: {:?}", outcome.skipped);
+    }
+}

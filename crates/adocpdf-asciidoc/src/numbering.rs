@@ -35,17 +35,13 @@ pub(crate) enum Numbered {
 }
 
 /// What a document's attributes say about numbering, for the whole of it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Rules {
     /// Whether the document is a book, whose level-1 sections are chapters.
     pub book: bool,
     /// Whether the document is a manual page, whose name and synopsis sections
     /// are special.
     pub manual_page: bool,
-    /// Whether a book's parts are numbered, which `sectnums` has no say in.
-    pub number_parts: bool,
-    /// The word set before an appendix's letter, if there is one.
-    pub appendix_caption: Option<String>,
 }
 
 /// What numbering needs to know about one section.
@@ -59,10 +55,13 @@ pub(crate) struct Source<'a> {
     pub title: &'a str,
     /// Whether the parser numbered this section.
     pub numbering_on: bool,
-    /// The caption the parser gave this section, if it saw an appendix.
-    pub caption: Option<&'a str>,
-    /// The appendix letter the parser's number for this section begins with.
+    /// The letter the parser gave this section, if it saw an appendix.
     pub letter: Option<&'a str>,
+    /// Whether a book's parts are numbered here, which `sectnums` has no say
+    /// in.
+    pub number_parts: bool,
+    /// The word set before an appendix's letter here, if there is one.
+    pub appendix_caption: Option<&'a str>,
 }
 
 /// What a section's heading carries.
@@ -96,8 +95,8 @@ enum Prefix {
     #[default]
     Nothing,
     Number(SectionNumber),
-    /// The appendix letter, or `None` where the parser's own is the one to use.
-    Letter(Option<String>),
+    /// An appendix's letter.
+    Letter(String),
 }
 
 /// Numbers sections as they are entered, in document order.
@@ -110,7 +109,9 @@ pub(crate) struct Numbering {
     sections: usize,
     parts: usize,
     chapters: usize,
-    appendices: usize,
+    /// The letter of the last appendix, or the one the document says its
+    /// appendices come after.
+    last_letter: Option<String>,
     /// Whether an appendix the parser does not recognise has gone by, after
     /// which its letters are behind.
     parser_is_behind: bool,
@@ -125,7 +126,7 @@ impl Numbering {
             sections: 0,
             parts: 0,
             chapters: 0,
-            appendices: 0,
+            last_letter: None,
             parser_is_behind: false,
         }
     }
@@ -135,15 +136,16 @@ impl Numbering {
         self.numbered = numbered;
     }
 
+    /// Records that the next appendix takes the letter after this one.
+    pub(crate) fn letter_after(&mut self, letter: &str) {
+        self.last_letter = Some(letter.to_owned());
+    }
+
     /// Opens a section inside whichever is open, and numbers it.
     pub(crate) fn enter(&mut self, source: &Source<'_>) -> Assigned {
         let style = self.style(source);
         self.sections += 1;
-        let level = match style {
-            Style::Chapter => 1,
-            Style::Ordinary => source.level,
-            Style::Special | Style::Appendix => source.level.max(1),
-        };
+        let level = real_level(source.level, source.style, self.rules.book);
 
         let parent = self.open.last().cloned().unwrap_or_default();
         // The parser numbers nothing at level zero, so a section moved up from
@@ -156,7 +158,7 @@ impl Numbering {
             Style::Chapter | Style::Ordinary => on && (!parent.special || parent.numbered),
         };
 
-        let part = if self.rules.number_parts && self.rules.book && level == 0 {
+        let part = if source.number_parts && self.rules.book && level == 0 {
             self.parts += 1;
             PartNumber::new(self.parts).ok()
         } else {
@@ -171,7 +173,7 @@ impl Numbering {
             caption = Some(text);
             prefix = Prefix::Letter(letter);
         } else if numbered {
-            number = self.number(level, source, &parent.prefix);
+            number = self.number(level, &parent.prefix);
             prefix = number.clone().map_or(Prefix::Nothing, Prefix::Number);
         }
 
@@ -217,12 +219,7 @@ impl Numbering {
 
     /// The next number at `level`: chapters count through the whole book, and
     /// every other section among the numbered sections beside it.
-    fn number(
-        &mut self,
-        level: usize,
-        source: &Source<'_>,
-        prefix: &Prefix,
-    ) -> Option<SectionNumber> {
+    fn number(&mut self, level: usize, prefix: &Prefix) -> Option<SectionNumber> {
         if self.rules.book && level == 1 {
             self.chapters += 1;
             return SectionNumber::new(vec![self.chapters]).ok();
@@ -242,34 +239,33 @@ impl Numbering {
                 }
             }
             Prefix::Letter(letter) if level > 1 => {
-                let letter = letter.as_deref().or(source.letter)?;
                 SectionNumber::in_appendix(letter, vec![place]).ok()
             }
             _ => SectionNumber::new(vec![place]).ok(),
         }
     }
 
-    /// The caption of the next appendix, and its letter where the parser's
-    /// cannot be used.
+    /// The caption of the next appendix, and its letter.
     ///
     /// The parser letters an appendix written at level one. One written at
     /// level zero, which is how a book with parts sets an appendix beside
-    /// them, it takes for a part; from there on the letters are counted here.
-    fn letter(&mut self, source: &Source<'_>) -> (String, Option<String>) {
-        self.appendices += 1;
-
-        match source.caption {
-            Some(caption) if !self.parser_is_behind => (caption.trim_end().to_owned(), None),
+    /// them, it takes for a part; from there on the letters are counted here,
+    /// on from the last one it gave.
+    fn letter(&mut self, source: &Source<'_>) -> (String, String) {
+        let letter = match source.letter {
+            Some(letter) if !self.parser_is_behind => letter.to_owned(),
             _ => {
                 self.parser_is_behind = true;
-                let letter = letter_at(self.appendices);
-                let caption = self.rules.appendix_caption.as_ref().map_or_else(
-                    || format!("{letter}."),
-                    |label| format!("{label} {letter}:"),
-                );
-                (caption, Some(letter))
+                letter_following(self.last_letter.as_deref())
             }
-        }
+        };
+        self.last_letter = Some(letter.clone());
+
+        let caption = source.appendix_caption.map_or_else(
+            || format!("{letter}."),
+            |label| format!("{label} {letter}:"),
+        );
+        (caption, letter)
     }
 }
 
@@ -291,16 +287,43 @@ pub(crate) fn is_level_style(style: &str) -> bool {
         .is_some_and(|level| level.len() == 1 && level.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// The letter of the `count`th appendix: A to Z, then AA, AB and on.
-fn letter_at(count: usize) -> String {
-    let mut letters = Vec::new();
-    let mut rest = count;
-    while rest > 0 {
-        rest -= 1;
-        letters.push(char::from(b'A' + u8::try_from(rest % 26).unwrap_or(0)));
-        rest /= 26;
+/// The level a section really has: a part of a book is the only thing at level
+/// zero that is not ordinary, so a special section written there is at level
+/// one, and an abstract is a chapter of the book it is in.
+pub(crate) fn real_level(level: usize, style: Option<&str>, book: bool) -> usize {
+    match style {
+        None => level,
+        Some("abstract") if book => 1,
+        Some(style) if is_level_style(style) => level,
+        Some(_) => level.max(1),
     }
-    letters.iter().rev().collect()
+}
+
+/// The letter an appendix takes after the one that had `last`: A to Z, then
+/// AA, AB and on. A document that counts its appendices in digits has the next
+/// number.
+fn letter_following(last: Option<&str>) -> String {
+    let Some(last) = last.filter(|last| !last.is_empty()) else {
+        return "A".to_owned();
+    };
+    if let Ok(number) = last.parse::<u32>() {
+        return number.saturating_add(1).to_string();
+    }
+
+    // Counted up from the right, carrying as an odometer does.
+    let mut letters: Vec<char> = last.chars().collect();
+    for letter in letters.iter_mut().rev() {
+        match letter {
+            'Z' => *letter = 'A',
+            'z' => *letter = 'a',
+            _ => {
+                *letter = char::from_u32(u32::from(*letter) + 1).unwrap_or('A');
+                return letters.into_iter().collect();
+            }
+        }
+    }
+    letters.insert(0, if last.starts_with('z') { 'a' } else { 'A' });
+    letters.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -331,7 +354,7 @@ mod tests {
                     style,
                     title,
                     numbering_on: numbered != Numbered::Nothing && level > 0,
-                    letter: Some("parser's"),
+                    appendix_caption: Some("Appendix"),
                     ..Source::default()
                 });
                 let prefix = assigned
@@ -343,10 +366,7 @@ mod tests {
     }
 
     fn article() -> Rules {
-        Rules {
-            appendix_caption: Some("Appendix".to_owned()),
-            ..Rules::default()
-        }
+        Rules::default()
     }
 
     #[test]
@@ -514,14 +534,11 @@ mod tests {
     #[test]
     fn parts_are_numbered_in_a_book_that_asks() {
         let parts = |book, number_parts| {
-            let mut numbering = Numbering::new(Rules {
-                book,
-                number_parts,
-                ..article()
-            });
+            let mut numbering = Numbering::new(Rules { book, ..article() });
             [None, Some("preface"), None].map(|style| {
                 let assigned = numbering.enter(&Source {
                     style,
+                    number_parts,
                     ..Source::default()
                 });
                 numbering.leave();
@@ -566,19 +583,25 @@ mod tests {
 
     #[test]
     fn an_appendix_is_lettered_when_nothing_is_numbered() {
-        let rules = Rules {
-            appendix_caption: None,
-            ..article()
-        };
-
         assert_eq!(
             headings(
                 Numbered::Nothing,
-                rules,
+                article(),
                 &[(1, Some("appendix"), "x"), (2, None, "y")]
             ),
-            ["A. x", "y"]
+            ["Appendix A: x", "y"]
         );
+    }
+
+    #[test]
+    fn an_appendix_without_a_caption_keeps_its_letter() {
+        let assigned = Numbering::new(article()).enter(&Source {
+            level: 1,
+            style: Some("appendix"),
+            ..Source::default()
+        });
+
+        assert_eq!(assigned.caption.as_deref(), Some("A."));
     }
 
     #[test]
@@ -603,64 +626,61 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_parser_s_caption_and_letter_are_used_while_it_keeps_count() {
-        let mut numbering = Numbering::new(article());
-        let appendix = Source {
-            level: 1,
-            style: Some("appendix"),
-            caption: Some("Annex \u{3b2}: "),
-            ..Source::default()
-        };
-        let inside = Source {
-            level: 2,
-            numbering_on: true,
-            letter: Some("\u{3b2}"),
-            ..Source::default()
-        };
-
-        assert_eq!(
-            numbering.enter(&appendix).caption.as_deref(),
-            Some("Annex \u{3b2}:")
-        );
-        assert_eq!(
-            numbering.enter(&inside).number,
-            SectionNumber::in_appendix("\u{3b2}", vec![1]).ok()
-        );
-    }
-
-    #[test]
-    fn letters_are_counted_here_once_the_parser_has_missed_one() {
-        let mut numbering = Numbering::new(Rules {
-            book: true,
-            ..article()
-        });
-        let caption = |numbering: &mut Numbering, level, caption| {
+    /// The captions of three appendices, as `letters` from the parser.
+    fn captions(numbering: &mut Numbering, letters: [Option<&str>; 3]) -> [String; 3] {
+        letters.map(|letter| {
             let assigned = numbering.enter(&Source {
-                level,
+                level: 1,
                 style: Some("appendix"),
-                caption,
+                letter,
+                appendix_caption: Some("Annex"),
                 ..Source::default()
             });
             numbering.leave();
             assigned.caption.unwrap()
-        };
+        })
+    }
 
+    #[test]
+    fn the_parser_s_letters_are_used_while_it_keeps_count() {
+        let mut numbering = Numbering::new(article());
         assert_eq!(
-            [
-                caption(&mut numbering, 1, Some("Appendix A: ")),
-                caption(&mut numbering, 0, None),
-                caption(&mut numbering, 1, Some("Appendix B: ")),
-            ],
-            ["Appendix A:", "Appendix B:", "Appendix C:"]
+            captions(&mut numbering, [Some("\u{3b2}"), Some("\u{3b3}"), None]),
+            ["Annex \u{3b2}:", "Annex \u{3b3}:", "Annex \u{3b4}:"]
+        );
+    }
+
+    #[test]
+    fn letters_go_on_here_once_the_parser_has_missed_one() {
+        let mut numbering = Numbering::new(article());
+        assert_eq!(
+            captions(&mut numbering, [Some("D"), None, Some("E")]),
+            ["Annex D:", "Annex E:", "Annex F:"]
+        );
+
+        let mut numbering = Numbering::new(article());
+        numbering.letter_after("C");
+        assert_eq!(
+            captions(&mut numbering, [None, Some("D"), None]),
+            ["Annex D:", "Annex E:", "Annex F:"]
         );
     }
 
     #[test]
     fn letters_go_on_after_z() {
-        for (count, letter) in [(1, "A"), (26, "Z"), (27, "AA"), (52, "AZ"), (54, "BB")] {
-            assert_eq!(letter_at(count), letter);
+        for (last, next) in [
+            ("", "A"),
+            ("A", "B"),
+            ("Z", "AA"),
+            ("BZ", "CA"),
+            ("ZZ", "AAA"),
+            ("c", "d"),
+            ("z", "aa"),
+            ("9", "10"),
+        ] {
+            assert_eq!(letter_following(Some(last)), next, "after {last:?}");
         }
+        assert_eq!(letter_following(None), "A");
     }
 
     #[test]

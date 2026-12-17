@@ -45,10 +45,11 @@ use asciidoc_parser::parser::ModificationContext;
 use asciidoc_parser::warnings::WarningType;
 use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
+use crate::attributes::{Attributes, leading_number, name_of};
 use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
-use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style};
+use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
 use crate::substitutions::{Defaults, replacements};
 
 /// The attribute an ordered list uses to declare the number it counts from.
@@ -180,8 +181,12 @@ fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainEr
 struct Mapper {
     skipped: Vec<SkippedConstruct>,
     doctype: Doctype,
+    /// The attributes as the header leaves them, which settle everything that
+    /// is true of the document as a whole.
+    header: Attributes,
+    /// The attributes where the walk has got to.
+    current: Attributes,
     numbering: Numbering,
-    signifiers: Signifiers,
     contents: Contents,
 }
 
@@ -210,55 +215,29 @@ impl Contents {
     }
 }
 
-/// The words a numbered chapter or part sets before its number.
-#[derive(Debug, Default)]
-struct Signifiers {
-    chapter: Option<String>,
-    part: Option<String>,
-}
-
-impl Signifiers {
-    /// Reads them from the document, which has them only in a book.
-    ///
-    /// "Chapter" and "Part" are what Asciidoctor PDF says when the document is
-    /// silent, so the words belong to this adapter and not to the model.
-    fn of(parsed: &SourceDocument<'_>, doctype: Doctype) -> Self {
-        let signifier = |name: &str, default: &str| {
-            if parsed.has_attribute(name) {
-                // Unset or left empty, the document asks for no word at all.
-                attribute(parsed, name)
-            } else {
-                Some(default.to_owned())
-            }
-        };
-
-        match doctype {
-            Doctype::Article => Self::default(),
-            Doctype::Book => Self {
-                chapter: signifier("chapter-signifier", "Chapter"),
-                part: signifier("part-signifier", "Part"),
-            },
-        }
-    }
-}
-
 impl Mapper {
     /// Reads what the document says about itself as a whole.
     fn new(parsed: &SourceDocument<'_>) -> Self {
-        let doctype = match attribute(parsed, "doctype").as_deref() {
+        let header = Attributes::of_header(parsed.header());
+        let doctype = match header.value("doctype") {
             Some("book") => Doctype::Book,
             _ => Doctype::Article,
         };
+        let mode = header.toc_mode();
         let mut mapper = Self {
             skipped: Vec::new(),
             doctype,
-            numbering: Numbering::new(numbering_rules(parsed)),
-            signifiers: Signifiers::of(parsed, doctype),
+            numbering: Numbering::new(Rules {
+                book: doctype == Doctype::Book,
+                manual_page: header.value("doctype") == Some("manpage"),
+            }),
             contents: Contents {
-                mode: placement(parsed.toc_mode()),
+                mode,
                 pending: None,
-                settled: !parsed.toc_mode().is_enabled(),
+                settled: !mode.is_enabled(),
             },
+            current: header.clone(),
+            header,
         };
         mapper.contents.pending = mapper.requested_contents(parsed);
         mapper
@@ -316,7 +295,8 @@ impl Mapper {
         if let (Some(main), Some(subtitle)) = (header.main_title(), header.subtitle()) {
             // Only where the split cannot be made in the tree are the parser's
             // own strings used: they lose the title's formatting.
-            let (main, subtitle) = split_title(&title, &title_separator(parsed))
+            let separator = self.header.value("title-separator").unwrap_or(":");
+            let (main, subtitle) = split_title(&title, &format!("{separator} "))
                 .unwrap_or_else(|| (self.plain(main), self.plain(subtitle)));
             document = document.with_title(main).with_subtitle(subtitle);
         } else {
@@ -331,21 +311,25 @@ impl Mapper {
             document = document.with_author(mapped);
         }
 
-        // Read from the attributes rather than from the revision line, which
-        // sets them: an author may write `:revnumber:` instead, and then there
-        // is no line.
+        // Read from the attributes rather than from the revision line alone,
+        // since an author may write `:revnumber:` instead.
         let mut revision = Revision::new();
-        if let Some(label) = attribute(parsed, "version-label") {
+        let read = |mapper: &mut Self, name: &str| {
+            let value = mapper.header.value(name)?.to_owned();
+            Some(mapper.plain(&value))
+        };
+        if let Some(label) = self.header.value_or("version-label", "Version") {
+            let label = label.to_owned();
             revision = revision.with_label(self.plain(&label));
         }
-        if let Some(number) = attribute(parsed, "revnumber") {
-            revision = revision.with_number(self.plain(&number));
+        if let Some(number) = read(self, "revnumber") {
+            revision = revision.with_number(number);
         }
-        if let Some(date) = attribute(parsed, "revdate") {
-            revision = revision.with_date(self.plain(&date));
+        if let Some(date) = read(self, "revdate") {
+            revision = revision.with_date(date);
         }
-        if let Some(remark) = attribute(parsed, "revremark") {
-            revision = revision.with_remark(self.plain(&remark));
+        if let Some(remark) = read(self, "revremark") {
+            revision = revision.with_remark(remark);
         }
         document.with_revision(revision)
     }
@@ -356,7 +340,7 @@ impl Mapper {
     /// Asciidoctor PDF makes a section of the latter, so leaving it out loses
     /// something the author wrote.
     fn report_doctype(&mut self, parsed: &SourceDocument<'_>) {
-        let Some(doctype) = attribute(parsed, "doctype") else {
+        let Some(doctype) = self.header.value("doctype").map(str::to_owned) else {
             return;
         };
         if matches!(doctype.as_str(), "article" | "book") {
@@ -369,7 +353,7 @@ impl Mapper {
 
         if doctype == "manpage" {
             for name in ["manname", "manpurpose", "manvolnum"] {
-                if attribute(parsed, name).is_some() {
+                if self.header.value(name).is_some() {
                     self.skip_at(format!("attribute {name:?}"), entry_location(parsed, name));
                 }
             }
@@ -381,7 +365,7 @@ impl Mapper {
     /// A document with no sections has nothing to list. Asciidoctor PDF then
     /// leaves the table out, title and all, and so does this.
     fn requested_contents(&mut self, parsed: &SourceDocument<'_>) -> Option<TableOfContents> {
-        if !parsed.toc_mode().is_enabled() {
+        if !self.contents.mode.is_enabled() {
             return None;
         }
         let sections = parsed.child_blocks().filter_map(|block| match block {
@@ -390,27 +374,34 @@ impl Mapper {
             }
             _ => None,
         });
-        let shallowest = sections.map(SectionBlock::level).min()?;
+        let book = self.doctype == Doctype::Book;
+        let shallowest = sections
+            .map(|section| real_level(section.level(), section.declared_style(), book))
+            .min()?;
 
-        // The parser reads a depth of zero as one, and below that as two, not
-        // having parts to list alone.
-        let none_asked = attribute(parsed, "toclevels")
-            .and_then(|levels| levels.trim().parse::<i32>().ok())
-            .is_some_and(|levels| levels < 1);
-        let depth = match (none_asked, self.doctype) {
-            (true, Doctype::Book) if shallowest == 0 => 0,
-            (true, _) => 1,
-            (false, _) => parsed.toc_levels(),
-        };
+        let asked = self
+            .header
+            .get("toclevels")
+            .map_or(DEFAULT_CONTENTS_DEPTH, leading_number);
+        let least = i64::from(!book || shallowest > 0);
+        let contents = TableOfContents::new(clamp_depth(asked.max(least)));
 
-        let contents = TableOfContents::new(clamp_depth(depth));
-        // The parser gives an unset title its default, where Asciidoctor takes
-        // the author to mean that there should be none.
-        let untitled = parsed.has_attribute("toc-title") && !parsed.is_attribute_set("toc-title");
-        Some(if untitled {
-            contents
-        } else {
-            contents.with_title(self.plain(parsed.toc_title()))
+        // What the document says last, because Asciidoctor PDF reads the title
+        // once it has set the rest.
+        let mut said = self.header.clone();
+        for block in parsed.descendant_blocks() {
+            if let SourceBlock::DocumentAttribute(entry) = block
+                && name_of(entry) == "toc-title"
+            {
+                said.read(entry);
+            }
+        }
+        let title = said
+            .value_or("toc-title", "Table of Contents")
+            .map(str::to_owned);
+        Some(match title {
+            Some(title) => contents.with_title(self.plain(&title)),
+            None => contents,
         })
     }
 
@@ -441,22 +432,36 @@ impl Mapper {
         vec![contents]
     }
 
-    /// Tells the numbering when an attribute entry changes `sectnums`.
+    /// Follows an attribute entry in the body, and reports one that comes too
+    /// late to do anything.
+    fn body_entry(&mut self, entry: &Attribute<'_>) {
+        self.current.read(entry);
+        self.watch_numbering(entry);
+
+        let name = name_of(entry);
+        if SETTLED_BY_THE_HEADER.contains(&name.as_str()) {
+            self.skip(format!("attribute {name:?} after the header"), entry.span());
+        }
+    }
+
+    /// Tells the numbering when an attribute entry changes what it counts.
     ///
     /// The entry is read rather than the attribute's value, because the parser
     /// fills a bare `:sectnums:` in as `all`, the one value that has to be
     /// told apart from it.
     fn watch_numbering(&mut self, entry: &Attribute<'_>) {
-        // `numbered` is the attribute's old name.
-        if !matches!(entry.name().data(), "sectnums" | "numbered") {
-            return;
+        match (name_of(entry).as_str(), entry.value()) {
+            // `numbered` is the attribute's old name.
+            ("sectnums" | "numbered", value) => self.numbering.switch(match value {
+                InterpretedValue::Unset => Numbered::Nothing,
+                InterpretedValue::Value(value) if value == "all" => Numbered::Everything,
+                InterpretedValue::Value(_) | InterpretedValue::Set => Numbered::Ordinary,
+            }),
+            ("appendix-number", InterpretedValue::Value(letter)) => {
+                self.numbering.letter_after(letter);
+            }
+            _ => {}
         }
-
-        self.numbering.switch(match entry.value() {
-            InterpretedValue::Unset => Numbered::Nothing,
-            InterpretedValue::Value(value) if value == "all" => Numbered::Everything,
-            InterpretedValue::Value(_) | InterpretedValue::Set => Numbered::Ordinary,
-        });
     }
 
     /// Maps text that exists only as a string upstream.
@@ -542,9 +547,10 @@ impl Mapper {
             SourceBlock::Toc(toc) => self.contents_macro(toc),
 
             // Already applied by the parser, so nothing is lost by not
-            // rendering it. Numbering alone has to know when one goes by.
+            // rendering it. What is numbered, and how, depends on where one
+            // stands.
             SourceBlock::DocumentAttribute(entry) => {
-                self.watch_numbering(entry);
+                self.body_entry(entry);
                 Vec::new()
             }
 
@@ -649,6 +655,9 @@ impl Mapper {
     fn section(&mut self, source: &SectionBlock<'_>) -> Vec<Block> {
         let heading = self.inline(source.section_title_inlines(), location_of(source.span()));
         self.report_section_style(source);
+        if let Some(id) = anchor_after_title(source) {
+            self.skip(format!("id {id:?}"), source.span());
+        }
 
         let number = source.section_number();
         let assigned = self.numbering.enter(&numbering::Source {
@@ -656,10 +665,17 @@ impl Mapper {
             style: source.declared_style(),
             title: source.section_title(),
             numbering_on: number.is_some(),
-            caption: source.caption(),
-            letter: number.and_then(SourceNumber::appendix_letter),
+            // Only an appendix has a caption. A section inside one has the
+            // letter in its number too.
+            letter: source
+                .caption()
+                .and(number)
+                .and_then(SourceNumber::appendix_letter),
+            number_parts: self.current.is_set("partnums"),
+            appendix_caption: self.current.value_or("appendix-caption", "Appendix"),
         });
         let theme = self.declared_theme(source);
+        let signifier = self.signifier(&assigned);
 
         let raised = assigned.level > source.level();
         let mut children = source.child_blocks().peekable();
@@ -670,9 +686,9 @@ impl Mapper {
         self.numbering.leave();
 
         let block = if self.doctype == Doctype::Book && assigned.level == 0 {
-            self.part(heading, assigned.part, theme, body)
+            Self::part(heading, assigned.part, signifier, theme, body)
         } else {
-            self.numbered_section(heading, assigned, theme, body)
+            self.numbered_section(heading, assigned, signifier, theme, body)
         };
 
         let mut mapped = vec![block];
@@ -680,20 +696,39 @@ impl Mapper {
         mapped
     }
 
+    /// The word a numbered chapter or part sets before its number, as the
+    /// document has it where the heading stands.
+    ///
+    /// "Chapter" and "Part" are what Asciidoctor PDF says when the document is
+    /// silent, so the words belong to this adapter and not to the model.
+    fn signifier(&mut self, assigned: &Assigned) -> Option<InlineText> {
+        let (name, default) = match assigned {
+            Assigned { part: Some(_), .. } => ("part-signifier", "Part"),
+            Assigned {
+                level: 1,
+                number: Some(_),
+                ..
+            } if self.doctype == Doctype::Book => ("chapter-signifier", "Chapter"),
+            _ => return None,
+        };
+        let word = self.current.value_or(name, default)?.to_owned();
+        Some(self.plain(&word))
+    }
+
     /// Builds a part of a book from what its heading and body came to.
     fn part(
-        &mut self,
         heading: InlineText,
         number: Option<PartNumber>,
+        signifier: Option<InlineText>,
         theme: Option<ThemeId>,
         body: Vec<Block>,
     ) -> Block {
         let mut part = Part::new(heading);
         if let Some(number) = number {
             part = part.with_number(number);
-            if let Some(signifier) = self.signifiers.part.clone() {
-                part = part.with_signifier(self.plain(&signifier));
-            }
+        }
+        if let Some(signifier) = signifier {
+            part = part.with_signifier(signifier);
         }
         if let Some(theme) = theme {
             part = part.with_theme(theme);
@@ -706,17 +741,16 @@ impl Mapper {
         &mut self,
         heading: InlineText,
         assigned: Assigned,
+        signifier: Option<InlineText>,
         theme: Option<ThemeId>,
         body: Vec<Block>,
     ) -> Block {
         let mut section = Section::new(heading, clamp_level(assigned.level));
         if let Some(number) = assigned.number {
             section = section.with_number(number);
-            if assigned.level == 1
-                && let Some(signifier) = self.signifiers.chapter.clone()
-            {
-                section = section.with_signifier(self.plain(&signifier));
-            }
+        }
+        if let Some(signifier) = signifier {
+            section = section.with_signifier(signifier);
         }
         if let Some(caption) = assigned.caption {
             section = section.with_caption(self.plain(&caption));
@@ -917,6 +951,7 @@ impl Mapper {
                 continue;
             };
 
+            self.report_unhonoured(child);
             let mut item = ListItem::new(self.children(source_item.child_blocks()));
             if let ListItemMarker::DefinedTerm { term, source, .. } = source_item.list_item_marker()
             {
@@ -1051,39 +1086,10 @@ impl Mapper {
     }
 }
 
-/// The value of a document attribute, if it is set to something.
-fn attribute(parsed: &SourceDocument<'_>, name: &str) -> Option<String> {
-    match parsed.attribute_value(name) {
-        InterpretedValue::Value(value) if !value.is_empty() => Some(value),
-        _ => None,
-    }
-}
-
-/// What the document's attributes say about numbering its sections.
-fn numbering_rules(parsed: &SourceDocument<'_>) -> Rules {
-    let doctype = attribute(parsed, "doctype");
-
-    Rules {
-        book: doctype.as_deref() == Some("book"),
-        number_parts: parsed.is_attribute_set("partnums"),
-        manual_page: doctype.as_deref() == Some("manpage"),
-        appendix_caption: attribute(parsed, "appendix-caption"),
-    }
-}
-
 /// Whether a block is a section the source wrote at level one.
 fn is_level_one(block: &SourceBlock<'_>) -> bool {
     matches!(block, SourceBlock::Section(section)
         if section.level() == 1 && section.section_type() != SectionType::Discrete)
-}
-
-/// Where a table of contents goes on a page, which has no column beside it: a
-/// side column is at the top, as it is for Asciidoctor PDF.
-const fn placement(mode: TocMode) -> TocMode {
-    match mode {
-        TocMode::Left | TocMode::Right | TocMode::Top | TocMode::Bottom => TocMode::Auto,
-        other => other,
-    }
 }
 
 /// Where the header last sets an attribute.
@@ -1091,17 +1097,40 @@ fn entry_location(parsed: &SourceDocument<'_>, name: &str) -> SourceLocation {
     parsed
         .header()
         .attributes()
-        .rfind(|entry| entry.name().data() == name)
+        .rfind(|entry| name_of(entry) == name)
         .map_or(SourceLocation::START, |entry| location_of(entry.span()))
 }
 
 /// What the skipped report calls a table of contents that is not set.
 const CONTENTS: &str = "table of contents";
 
-/// What divides a title from its subtitle in this document.
-fn title_separator(parsed: &SourceDocument<'_>) -> String {
-    let separator = attribute(parsed, "title-separator").unwrap_or_else(|| ":".to_owned());
-    format!("{separator} ")
+/// How deep the table of contents goes when the document does not say.
+const DEFAULT_CONTENTS_DEPTH: i64 = 2;
+
+/// The attributes that mean nothing after the header: what they decide is
+/// decided by then.
+const SETTLED_BY_THE_HEADER: [&str; 6] = [
+    "doctype",
+    "toc",
+    "toc2",
+    "toc-placement",
+    "toc-position",
+    "toclevels",
+];
+
+/// The ID of an anchor written at the end of a section's title.
+///
+/// The parser takes the anchor out of the title, so what is left after the
+/// title on its line is one only if the parser found one. It keeps the ID where
+/// it also keeps the IDs it makes up, so the name is read from the source.
+fn anchor_after_title<'src>(source: &'src SectionBlock<'src>) -> Option<&'src str> {
+    let section = source.span();
+    let title = source.section_title_source();
+    let end = title.byte_offset() + title.data().len() - section.byte_offset();
+    let line = section.data().get(end..)?.lines().next()?;
+
+    let anchor = line.trim_start().strip_prefix("[[")?;
+    anchor.split([',', ']']).next()
 }
 
 /// Divides a title's tree at the last `separator`, keeping its formatting.
@@ -1271,11 +1300,8 @@ fn clamp_level(level: usize) -> HeadingLevel {
         .expect("a clamped level is within the accepted range")
 }
 
-/// Converts a depth to one a table of contents can have.
-///
-/// The parser has already kept it within the range, so this only says so in
-/// the model's terms.
-fn clamp_depth(depth: usize) -> ContentsDepth {
+/// Brings a depth into the range a table of contents can have.
+fn clamp_depth(depth: i64) -> ContentsDepth {
     let clamped = u8::try_from(depth)
         .unwrap_or(ContentsDepth::MAX)
         .min(ContentsDepth::MAX);

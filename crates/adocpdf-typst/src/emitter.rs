@@ -241,11 +241,15 @@ impl Emitter {
     }
 
     fn authors(&mut self, authors: &[Author]) {
-        let content = authors
-            .iter()
-            .map(|author| self.author(author))
-            .collect::<Vec<_>>()
-            .join(r#" + ", " + "#);
+        let separator = string_literal(", ");
+        let mut parts = Vec::new();
+        for author in authors {
+            if !parts.is_empty() {
+                parts.push(separator.clone());
+            }
+            parts.push(self.author(author));
+        }
+        let content = joined(parts);
         self.header_line(&content);
     }
 
@@ -753,11 +757,7 @@ impl Emitter {
 
     /// Renders a sequence of nodes as one concatenated content expression.
     fn nodes(&self, nodes: &[InlineNode]) -> String {
-        nodes
-            .iter()
-            .map(|node| self.node(node))
-            .collect::<Vec<_>>()
-            .join(" + ")
+        joined(nodes.iter().map(|node| self.node(node)).collect())
     }
 
     /// Renders one node.
@@ -868,6 +868,24 @@ impl Emitter {
             typography.is_justified(),
         );
     }
+}
+
+/// How many expressions are joined by one run of `+`.
+const JOINED_AT_ONCE: usize = 64;
+
+/// Joins content expressions into one.
+///
+/// The engine reads `a + b + c` as a tree as deep as the run is long, and
+/// walks it by recursion, so a paragraph of ten thousand spans overflowed the
+/// stack. A long run is joined in groups, and those in groups again.
+fn joined(mut parts: Vec<String>) -> String {
+    while parts.len() > JOINED_AT_ONCE {
+        parts = parts
+            .chunks(JOINED_AT_ONCE)
+            .map(|group| format!("({})", group.join(" + ")))
+            .collect();
+    }
+    parts.join(" + ")
 }
 
 /// Formats a length as an engine measurement.
@@ -993,6 +1011,10 @@ mod tests {
             InlineText::new("Overview"),
             HeadingLevel::new(2).unwrap(),
         )));
+        let document = Document::new().with_block(Block::Section(
+            Section::new(InlineText::new("Above"), HeadingLevel::new(1).unwrap())
+                .with_block(document.body()[0].clone()),
+        ));
 
         let markup = emit_document(&document);
 

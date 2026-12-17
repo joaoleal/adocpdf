@@ -186,7 +186,7 @@ fn every_partial_row_names_a_later_tier() {
             .parse()
             .expect("the tier that finishes it");
         assert!(
-            started <= LAST_TIER_DONE && started < finished,
+            started <= LAST_TIER_DONE && finished > LAST_TIER_DONE,
             "{:?} says tier {started} started it and tier {finished} finishes it",
             row.construct
         );

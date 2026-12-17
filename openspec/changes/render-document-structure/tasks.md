@@ -246,28 +246,36 @@ later groups start from a skipped report that already names what they fix.
 
 ## 7. The header and the page count, from the review
 
-- [ ] 7.1 Read what the header fixes from the header's own entries and what a
+- [x] 7.1 Read what the header fixes from the header's own entries and what a
       heading depends on where it stands, report a body entry that can no
       longer act, and compare names without case (design D13). Verified by
       mapper tests with each attribute set again in the body, `:Toc: macro`,
       `toc-title` set in the body, and `partnums`, a signifier and
       `appendix-caption` changed between two headings.
-- [ ] 7.2 Count appendix letters on from the last one issued (design D14).
+      **Done:** `attributes.rs` and `tests/attribute_entries.rs`, every case
+      rendered with asciidoctor-pdf 2.3.24 as well.
+- [x] 7.2 Count appendix letters on from the last one issued (design D14).
       Verified by a book with `appendix-number` and an appendix beside its
       parts, lettered D, E, F.
-- [ ] 7.3 Take `toclevels` as Asciidoctor PDF does (`abc` is 1), and judge
+      **Done:** the parser's letter is used until it misses an appendix.
+- [x] 7.3 Take `toclevels` as Asciidoctor PDF does (`abc` is 1), and judge
       whether there is a part to list by the level a section really has.
       Verified by mapper tests.
-- [ ] 7.4 Report the ID, roles and options of a list item, in every kind of
+      **Done:** a value is read by the digits it begins with.
+- [x] 7.4 Report the ID, roles and options of a list item, in every kind of
       list, and the anchor at the end of a section's title; correct the
       inventory about the document title (design D9). Verified by mapper tests.
-- [ ] 7.5 Give a heading the outline depth its nesting says (design D4).
+- [x] 7.5 Give a heading the outline depth its nesting says (design D4).
       Verified by the PDF outline of a document opening with a skipped level
       and of an article with a level-0 heading.
-- [ ] 7.6 Join long sequences in groups (design D16). Verified by rendering
+      **Done:** the contents nests the same way.
+- [x] 7.6 Join long sequences in groups (design D16). Verified by rendering
       20,000 spans and 5,000 authors.
-- [ ] 7.7 Cover the raised section's siblings, with and without a theme, and
+      **Done:** `markup.rs` is untouched, and shorter sequences are written as
+      they were.
+- [x] 7.7 Cover the raised section's siblings, with and without a theme, and
       tighten the inventory's tier rule.
+      **Done:** both in place; the raised section needed no fix.
 
 ## 8. Settings
 

@@ -267,3 +267,65 @@ fn a_discrete_heading_leaves_the_outline_around_it_alone() {
         ]
     );
 }
+
+#[test]
+fn a_heading_that_skips_a_level_is_beside_the_contents_in_the_outline() {
+    let source = "= Title\n:toc:\n\n=== Deep\n\nWords.\n\n== A\n\nWords.\n\n==== Far\n\nWords.\n";
+
+    assert_eq!(
+        layout::bookmarks(source),
+        [
+            (1, "Table of Contents".to_owned()),
+            (1, "Deep".to_owned()),
+            (1, "A".to_owned()),
+            (2, "Far".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn the_sections_of_an_article_nest_under_a_level_0_heading() {
+    let source = "= Title\n:toc:\n:sectnums:\n\n= Zero\n\n== A\n\nWords.\n\n=== B\n\nWords.\n";
+
+    assert_eq!(
+        layout::bookmarks(source),
+        [
+            (1, "Table of Contents".to_owned()),
+            (1, "Zero".to_owned()),
+            (2, "1. A".to_owned()),
+            (3, "1.1. B".to_owned()),
+        ]
+    );
+    let page = &layout::render(source)[0];
+    let left = |text| layout::run_containing(page, text).x;
+    assert!(left("Zero") < left("1. A") && left("1. A") < left("1.1. B"));
+}
+
+#[test]
+fn a_special_section_at_level_0_is_beside_the_sections_under_it() {
+    for attributes in ["[appendix]", "[appendix,theme=wide]"] {
+        let source =
+            format!("= Title\n:doctype: book\n\n{attributes}\n= X\n\nWords.\n\n== next\n\nMore.\n");
+
+        assert_eq!(
+            layout::bookmarks(&source),
+            [(1, "Appendix A: X".to_owned()), (1, "next".to_owned())],
+            "{attributes}"
+        );
+        let widths: Vec<bool> = layout::render_with(&source, &layout::built_in_themes())
+            .iter()
+            .map(|page| page.width > page.height)
+            .collect();
+        let wide = attributes.contains("wide");
+        assert_eq!(widths, [false, wide, false], "{attributes}");
+    }
+}
+
+#[test]
+fn any_number_of_spans_and_authors_renders() {
+    let spans = "*a* _b_ ".repeat(10_000);
+    layout::pdf(&format!("= Title\n\n{spans}\n"));
+
+    let authors = vec!["Ann Author <a@b.c>"; 5_000].join("; ");
+    layout::pdf(&format!("= Title\n{authors}\n:doctype: book\n\nBody.\n"));
+}
