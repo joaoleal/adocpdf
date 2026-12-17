@@ -25,6 +25,8 @@ pub struct RenderRequestDto {
     /// `None` asks the application to derive one; it does not mean
     /// "unconstrained".
     pub project_root: Option<String>,
+    /// The theme to use whatever the document asks for: a name, or a file.
+    pub theme: Option<String>,
 }
 
 /// A construct the renderer left out.
@@ -36,6 +38,8 @@ pub struct SkippedConstructDto {
     pub line: u32,
     /// The 1-based column it appeared at.
     pub column: u32,
+    /// The file it is in, where that is not the document: a theme file.
+    pub file: Option<String>,
 }
 
 /// The outcome of a render.
@@ -61,6 +65,7 @@ mod tests {
             input: "book.adoc".to_owned(),
             output: "book.pdf".to_owned(),
             project_root: Some("/project".to_owned()),
+            theme: None,
         };
 
         assert_eq!(request.input, "book.adoc");
@@ -73,6 +78,7 @@ mod tests {
             input: "book.adoc".to_owned(),
             output: "book.pdf".to_owned(),
             project_root: None,
+            theme: None,
         };
 
         assert!(
@@ -103,11 +109,13 @@ mod tests {
                     construct: "table".to_owned(),
                     line: 4,
                     column: 1,
+                    file: None,
                 },
                 SkippedConstructDto {
                     construct: "admonition".to_owned(),
                     line: 9,
                     column: 1,
+                    file: None,
                 },
             ],
             forced_page_breaks: 2,

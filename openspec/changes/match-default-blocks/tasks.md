@@ -67,6 +67,7 @@ unboxed item in a checklist, and numbered captions. The inventory of keys is
       "Kept on purpose". Verified by rendering each
       example named there in both programs and finding what the file says, and by
       nothing under "Open problems" that this change fixes.
+      Done: the approved difference. Open: what it fixes.
 - [ ] 4.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.

@@ -1,11 +1,11 @@
 //! Finding a theme, and every theme it extends.
 
 use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
-use adocpdf_core::fonts::{FontCatalog, FontFace};
-use adocpdf_core::typography::FontFamily;
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::ports::ThemeFiles;
 
 use crate::settings::{File, Settings};
 use crate::shipped;
@@ -18,63 +18,295 @@ const IMPORTANT: &str = " !important";
 /// The theme the reference reads word by word.
 const BASE: &str = "base";
 
-/// How deep one theme may extend another, which only a theme that insists on
-/// itself can reach.
-const MAX_FILES: usize = 32;
+/// How many files one theme may be made of.
+pub(crate) const MAX_FILES: usize = 32;
+
+/// How large one theme file may be.
+pub(crate) const THEME_LIMIT: u64 = 1 << 20;
+
+/// Where a theme is.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Origin {
+    /// One that ships, by its name.
+    Shipped(String),
+    /// An author's file, by its path as written.
+    Authored(PathBuf),
+}
+
+impl Origin {
+    /// The theme called `name`, looked for as Asciidoctor PDF looks for it: a
+    /// name ending in `.yml` is a file in `dir`, or as written where there is
+    /// none; any other is `NAME-theme.yml` in `dir`, or a theme that ships.
+    /// What comes back with it is the directory of the themes it extends.
+    pub(crate) fn find(name: &str, dir: Option<&Path>) -> (Self, Option<PathBuf>) {
+        if names_a_file(name) {
+            dir.map_or_else(
+                || {
+                    let path = normal(Path::new(name));
+                    let parent = path.parent().map(Path::to_path_buf);
+                    (Self::Authored(path), parent)
+                },
+                |dir| {
+                    (
+                        Self::Authored(normal(&dir.join(name))),
+                        Some(dir.to_path_buf()),
+                    )
+                },
+            )
+        } else {
+            dir.map_or_else(
+                || (Self::Shipped(name.to_owned()), None),
+                |dir| {
+                    let path = normal(&dir.join(format!("{name}-theme.yml")));
+                    (Self::Authored(path), Some(dir.to_path_buf()))
+                },
+            )
+        }
+    }
+
+    /// How a reader would name it.
+    pub(crate) fn file_name(&self) -> String {
+        match self {
+            Self::Shipped(name) => format!("{name}-theme.yml"),
+            Self::Authored(path) => path.display().to_string(),
+        }
+    }
+}
+
+/// A theme that was found and read.
+#[derive(Debug)]
+pub(crate) struct Found {
+    /// Everything it says.
+    pub(crate) settings: Settings,
+    /// Its directory, where its fonts are looked for: none for one that ships.
+    pub(crate) dir: Option<PathBuf>,
+}
+
+/// Why a theme could not be had.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// Something no theme may do, which stops the render: a file outside the
+    /// project root, or one over a limit.
+    Stop(DomainError),
+    /// The theme is not there, naming where it was looked for.
+    Missing(String),
+    /// The theme is broken, or something it extends is missing or broken: why,
+    /// naming the file.
+    Unusable(String),
+}
+
+impl Failure {
+    /// Why the theme cannot be had, where it is not a reason to stop.
+    pub(crate) fn reason(self) -> Result<String, DomainError> {
+        match self {
+            Self::Stop(error) => Err(error),
+            Self::Missing(reason) | Self::Unusable(reason) => Ok(reason),
+        }
+    }
+}
 
 /// The settings of the theme that ships under `name`.
 ///
 /// # Errors
 ///
-/// Returns [`DomainError::UnknownTheme`] where none does, and
-/// [`DomainError::InvalidTheme`] where its file cannot be read.
+/// Returns [`DomainError::InvalidTheme`] where no such theme ships or its file
+/// cannot be read.
+#[cfg(test)]
 pub(crate) fn settings(name: &str) -> Result<Settings, DomainError> {
+    load(
+        &Origin::Shipped(name.to_owned()),
+        None,
+        &adocpdf_domain::ports::NoThemeFiles,
+    )
+    .map(|found| found.settings)
+    .map_err(|failure| DomainError::InvalidTheme {
+        id: name.to_owned(),
+        reason: failure.reason().unwrap_or_else(|error| error.to_string()),
+    })
+}
+
+/// The theme at `origin`, and every theme it extends, reading an author's
+/// files from `files`. `dir` is where the themes it extends by name are.
+///
+/// # Errors
+///
+/// Returns [`Failure::Stop`] for a file that may not be read, and
+/// [`Failure::Unusable`] for one that is missing or broken.
+pub(crate) fn load(
+    origin: &Origin,
+    dir: Option<&Path>,
+    files: &dyn ThemeFiles,
+) -> Result<Found, Failure> {
     let mut library = Library {
+        files,
         settings: Settings::default(),
         loaded: BTreeSet::new(),
-        files: 0,
+        count: 0,
     };
-    library.load(name)?;
-    Ok(library.settings)
+    let authored = matches!(origin, Origin::Authored(_));
+    if authored {
+        library
+            .settings
+            .begin_with("base_font_size", Value::Number(12.0));
+    }
+    library.load(origin, dir)?;
+    let mut settings = library.settings;
+    if authored {
+        begin_as_an_author_does(&mut settings);
+    }
+    let dir = match origin {
+        Origin::Shipped(_) => None,
+        Origin::Authored(_) => dir.map(Path::to_path_buf),
+    };
+    Ok(Found { settings, dir })
+}
+
+/// What Asciidoctor PDF gives a theme of an author's that its files leave
+/// out, after reading them.
+fn begin_as_an_author_does(settings: &mut Settings) {
+    let text = |value: &str| Value::Text(value.to_owned());
+    settings.begin_with("base_text_align", text("left"));
+    settings.begin_with("base_line_height", Value::Number(1.0));
+    settings.begin_with(
+        "base_font_color",
+        Value::Text("000000".to_owned()).into_color(),
+    );
+    let code = settings
+        .get("codespan_font_family")
+        .map_or_else(|| text("Courier"), |setting| setting.value.clone());
+    settings.begin_with("code_font_family", code.clone());
+    settings.begin_with("conum_font_family", code);
+    if let Some(heading) = settings
+        .get("heading_font_family")
+        .map(|it| it.value.clone())
+    {
+        settings.begin_with("abstract_title_font_family", heading.clone());
+        settings.begin_with("sidebar_title_font_family", heading);
+    }
 }
 
 /// A theme being loaded.
-struct Library {
+struct Library<'a> {
+    files: &'a dyn ThemeFiles,
     settings: Settings,
-    loaded: BTreeSet<String>,
-    files: usize,
+    loaded: BTreeSet<Origin>,
+    count: usize,
 }
 
-impl Library {
-    fn load(&mut self, name: &str) -> Result<(), DomainError> {
-        let invalid = |reason: String| DomainError::InvalidTheme {
-            id: name.to_owned(),
-            reason,
-        };
-        self.files += 1;
-        if self.files > MAX_FILES {
-            return Err(invalid(format!("it extends more than {MAX_FILES} files")));
+impl Library<'_> {
+    fn load(&mut self, origin: &Origin, dir: Option<&Path>) -> Result<(), Failure> {
+        let name = origin.file_name();
+        self.count += 1;
+        if self.count > MAX_FILES {
+            return Err(Failure::Unusable(format!(
+                "{name} makes the theme more than {MAX_FILES} files"
+            )));
         }
-        self.loaded.insert(name.to_owned());
-        let text = shipped::theme(name).ok_or_else(|| invalid("no such theme".to_owned()))?;
-        let root = yaml::read(text)
-            .map_err(|error| invalid(format!("line {}: {}", error.line, error.reason)))?;
+        self.loaded.insert(origin.clone());
+        let (text, file, own_dir) = self.text(origin, &name)?;
+        let root = yaml::read(&text).map_err(|error| {
+            Failure::Unusable(format!("{name} line {}: {}", error.line, error.reason))
+        })?;
         let Some(mut root) = root else {
             return Ok(());
         };
         for (parent, insists) in take_extends(&mut root) {
+            let (parent, parent_dir) = if parent == BASE || shipped::theme(&parent).is_some() {
+                (Origin::Shipped(parent), None)
+            } else if parent.starts_with("./") {
+                Origin::find(
+                    &parent,
+                    Some(own_dir.as_deref().unwrap_or_else(|| Path::new(""))),
+                )
+            } else {
+                Origin::find(&parent, dir)
+            };
             if insists || !self.loaded.contains(&parent) {
-                self.load(&parent)?;
+                self.load(&parent, parent_dir.as_deref())
+                    .map_err(|failure| match failure {
+                        Failure::Missing(reason) => {
+                            Failure::Unusable(format!("{reason}, which {name} extends"))
+                        }
+                        other => other,
+                    })?;
             }
         }
-        let file = File {
-            name: Rc::from(format!("{name}-theme.yml")),
-            ships: true,
-            literal: name == BASE,
-        };
         self.settings.read(&root, &file);
         Ok(())
     }
+
+    /// The text of the file `origin` names, what to call it, and the
+    /// directory the themes it extends with `./` are in.
+    fn text(
+        &self,
+        origin: &Origin,
+        name: &str,
+    ) -> Result<(String, File, Option<PathBuf>), Failure> {
+        Ok(match origin {
+            Origin::Shipped(shipped_name) => {
+                let text = shipped::theme(shipped_name).ok_or_else(|| {
+                    Failure::Missing(format!("no theme called {shipped_name:?} ships"))
+                })?;
+                let file = File {
+                    name: Rc::from(name),
+                    ships: true,
+                    literal: shipped_name == BASE,
+                };
+                (text.to_owned(), file, None)
+            }
+            Origin::Authored(path) => {
+                let bytes = self
+                    .files
+                    .read(path, THEME_LIMIT)
+                    .map_err(|error| failure(name, error))?;
+                let text = String::from_utf8(bytes)
+                    .map_err(|_| Failure::Unusable(format!("{name} is not UTF-8 text")))?;
+                let file = File {
+                    name: Rc::from(name),
+                    ships: false,
+                    literal: false,
+                };
+                let own_dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                (quote_colours(&text), file, Some(own_dir))
+            }
+        })
+    }
+}
+
+/// What a failure to read the file `name` means for its theme.
+fn failure(name: &str, error: DomainError) -> Failure {
+    match error {
+        DomainError::InputNotFound { .. } => Failure::Missing(format!("{name} does not exist")),
+        DomainError::InputUnreadable { reason, .. } => {
+            Failure::Unusable(format!("{name} cannot be read: {reason}"))
+        }
+        other => Failure::Stop(other),
+    }
+}
+
+/// `path` without the steps that go nowhere: `.`, and a directory followed by
+/// `..`. Two ways of writing one file are then one file, as they are to the
+/// reference, which makes them absolute.
+/// Whether a theme's name is a file's: one whose extension is `yml`, as
+/// written, since Asciidoctor PDF compares the ending without folding case.
+pub(crate) fn names_a_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension == "yml")
+}
+
+pub(crate) fn normal(path: &Path) -> PathBuf {
+    let mut parts: Vec<Component<'_>> = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(parts.last(), Some(Component::Normal(_))) => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.iter().collect()
 }
 
 /// Takes out of a file what it extends: each name, and whether it is loaded
@@ -101,41 +333,302 @@ fn take_extends(root: &mut Node) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// Adds the faces of a theme's catalog to `fonts`.
-///
-/// # Errors
-///
-/// Returns [`DomainError::InvalidTheme`] when a file is not among the fonts
-/// that ship, or a typeface has a name that cannot be one.
-pub(crate) fn add_fonts(
-    mut fonts: FontCatalog,
-    settings: &Settings,
-    theme: &str,
-) -> Result<FontCatalog, DomainError> {
-    let invalid = |reason: String| DomainError::InvalidTheme {
-        id: theme.to_owned(),
-        reason,
+/// An author's file with each bare colour quoted, line by line, as the
+/// reference quotes it before YAML can read `000000` as a number or `#333` as
+/// a comment.
+pub(crate) fn quote_colours(text: &str) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut quoted = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let (body, end) = line
+            .strip_suffix('\n')
+            .map_or((line, ""), |body| (body, "\n"));
+        quoted.push_str(&quote_colour(body).unwrap_or_else(|| body.to_owned()));
+        quoted.push_str(end);
+    }
+    quoted
+}
+
+/// One line with its colour quoted, where it is a key and a colour and
+/// nothing else, by the reference's `HexColorEntryRx`:
+/// `^(?<k> *\p{Graph}+): +(?!null$)(?<q>["']?)(?<h>#)?(?<v>\h{3,6})\k<q> *(?:#.*)?$`.
+fn quote_colour(line: &str) -> Option<String> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    let rest = line.get(indent..)?;
+    let gap = rest.find(char::is_whitespace)?;
+    let key = rest.get(..gap)?.strip_suffix(':')?;
+    if key.is_empty() || key.chars().any(char::is_control) {
+        return None;
+    }
+    let after = rest.get(gap..)?;
+    let value = after.trim_start_matches(' ');
+    if value.len() == after.len() || value == "null" {
+        return None;
+    }
+    let quote = value
+        .chars()
+        .next()
+        .filter(|first| matches!(first, '"' | '\''));
+    let value = quote.map_or(value, |quote| &value[quote.len_utf8()..]);
+    let hash = value.starts_with('#');
+    let value = value.strip_prefix('#').unwrap_or(value);
+    let digits = value.len()
+        - value
+            .trim_start_matches(|letter: char| letter.is_ascii_hexdigit())
+            .len();
+    if !(3..=6).contains(&digits) {
+        return None;
+    }
+    let (hex, tail) = value.split_at(digits);
+    let tail = match quote {
+        Some(quote) => tail.strip_prefix(quote)?,
+        None => tail,
     };
-    for (name, faces) in &settings.catalog {
-        let family = FontFamily::new(name).map_err(|error| invalid(error.to_string()))?;
-        for (style, path) in faces {
-            let Some(style) = crate::reader::style(&Value::Text(style.clone())) else {
-                continue;
-            };
-            let file = path
-                .strip_prefix(shipped::FONTS_DIR)
-                .and_then(|rest| rest.strip_prefix('/'))
-                .unwrap_or(path);
-            // The families the fallback themes add are not in the program yet,
-            // and a family nobody asks for does no harm by being absent.
-            if let Some(data) = shipped::font(file) {
-                let face = FontFace {
-                    file: file.to_owned(),
-                    data,
-                };
-                fonts = fonts.with_face(family.clone(), style, face);
-            }
+    let tail = tail.trim_start_matches(' ');
+    if !(tail.is_empty() || tail.starts_with('#')) {
+        return None;
+    }
+    let key = &line[..indent + key.len()];
+    Some(if hash || key.ends_with("color") {
+        format!("{key}: '{hex}'")
+    } else {
+        format!("{key}: {hex}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    /// Theme files by where they are, and what was read, in order.
+    #[derive(Default)]
+    struct Files {
+        files: BTreeMap<PathBuf, String>,
+        reads: std::cell::RefCell<Vec<PathBuf>>,
+    }
+
+    impl Files {
+        fn with(mut self, path: &str, text: &str) -> Self {
+            self.files.insert(PathBuf::from(path), text.to_owned());
+            self
         }
     }
-    Ok(fonts)
+
+    impl ThemeFiles for Files {
+        fn read(&self, path: &Path, limit: u64) -> Result<Vec<u8>, DomainError> {
+            self.reads.borrow_mut().push(path.to_path_buf());
+            if path.starts_with("/outside") {
+                return Err(DomainError::PathOutsideRoot {
+                    requested: path.display().to_string(),
+                    root: "/project".to_owned(),
+                });
+            }
+            let text = self
+                .files
+                .get(path)
+                .ok_or_else(|| DomainError::InputNotFound {
+                    path: path.display().to_string(),
+                })?;
+            if text.len() as u64 > limit {
+                return Err(DomainError::TooLarge {
+                    path: path.display().to_string(),
+                    limit,
+                });
+            }
+            Ok(text.clone().into_bytes())
+        }
+    }
+
+    fn found(files: &Files, name: &str, dir: Option<&str>) -> Result<Found, Failure> {
+        let dir = dir.map(PathBuf::from);
+        let (origin, dir) = Origin::find(name, dir.as_deref());
+        load(&origin, dir.as_deref(), files)
+    }
+
+    fn number(found: &Found, key: &str) -> Option<f64> {
+        match found.settings.value(key)? {
+            Value::Number(number) => Some(*number),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_name_is_a_file_in_the_themes_directory_and_a_yml_is_a_path() {
+        let (origin, dir) = Origin::find("brand", Some(Path::new("themes")));
+        assert_eq!(
+            origin,
+            Origin::Authored(PathBuf::from("themes/brand-theme.yml"))
+        );
+        assert_eq!(dir, Some(PathBuf::from("themes")));
+        let (origin, dir) = Origin::find("./sub/brand.yml", None);
+        assert_eq!(origin, Origin::Authored(PathBuf::from("sub/brand.yml")));
+        assert_eq!(dir, Some(PathBuf::from("sub")));
+        assert_eq!(
+            Origin::find("default", None).0,
+            Origin::Shipped("default".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_chain_is_read_from_the_far_end_and_each_file_wins_over_the_one_it_extends() {
+        let files = Files::default()
+            .with(
+                "t/b-theme.yml",
+                "extends: ./a-theme.yml\nbase: {font-size: 9}\n",
+            )
+            .with(
+                "t/a-theme.yml",
+                "extends: default\nbase: {font-size: 8, line-height: 2}\n",
+            );
+
+        let found = found(&files, "b", Some("t")).unwrap();
+
+        assert_eq!(number(&found, "base_font_size"), Some(9.0));
+        assert_eq!(number(&found, "base_line_height"), Some(2.0));
+        assert_eq!(
+            number(&found, "heading_h1_font_size"),
+            Some(27.0),
+            "from default"
+        );
+        assert_eq!(found.dir, Some(PathBuf::from("t")));
+    }
+
+    #[test]
+    fn two_files_that_extend_each_other_are_each_read_once() {
+        let files = Files::default()
+            .with("a.yml", "extends: ./b.yml\nx: 1\n")
+            .with("b.yml", "extends: ./a.yml\ny: 2\n");
+
+        let found = found(&files, "a.yml", None).unwrap();
+
+        assert_eq!(number(&found, "y"), Some(2.0));
+        assert_eq!(files.reads.borrow().len(), 2);
+    }
+
+    #[test]
+    fn what_is_important_is_read_again() {
+        let files = Files::default()
+            .with("a.yml", "extends: [./b.yml, ./c.yml, ./b.yml !important]\n")
+            .with("b.yml", "x: 1\n")
+            .with("c.yml", "x: 2\n");
+
+        let found = found(&files, "a.yml", None).unwrap();
+
+        assert_eq!(number(&found, "x"), Some(1.0));
+        assert_eq!(files.reads.borrow().len(), 4);
+    }
+
+    #[test]
+    fn a_theme_that_insists_on_itself_ends_at_the_limit() {
+        let files = Files::default().with("a.yml", "extends: ./a.yml !important\n");
+
+        let Err(Failure::Unusable(reason) | Failure::Missing(reason)) =
+            found(&files, "a.yml", None)
+        else {
+            panic!("a theme without end is unusable");
+        };
+
+        assert!(reason.contains("more than 32 files"), "{reason}");
+    }
+
+    #[test]
+    fn a_name_that_ships_is_the_shipped_theme_even_beside_a_file_of_it() {
+        let files = Files::default()
+            .with("t/me-theme.yml", "extends: default-sans\n")
+            .with("t/default-sans-theme.yml", "base: {font-size: 99}\n");
+
+        let found = found(&files, "me", Some("t")).unwrap();
+
+        assert_eq!(number(&found, "base_font_size"), Some(10.5));
+        assert_eq!(files.reads.borrow().len(), 1);
+    }
+
+    #[test]
+    fn what_cannot_be_found_or_read_names_the_file_and_what_asked_for_it() {
+        let files = Files::default()
+            .with("t/me-theme.yml", "extends: gone\n")
+            .with("broken.yml", "a: [1\n");
+
+        let missing = found(&files, "me", Some("t")).unwrap_err();
+        assert_eq!(
+            missing,
+            Failure::Unusable(
+                "t/gone-theme.yml does not exist, which t/me-theme.yml extends".to_owned()
+            )
+        );
+        let Failure::Unusable(broken) = found(&files, "broken.yml", None).unwrap_err() else {
+            panic!("broken YAML is unusable");
+        };
+        assert!(broken.starts_with("broken.yml line "), "{broken}");
+    }
+
+    #[test]
+    fn a_file_outside_the_root_or_too_large_stops() {
+        let files = Files::default()
+            .with("me.yml", "extends: /outside/x.yml\n")
+            .with("big.yml", &"a: 1\n".repeat(300_000));
+
+        assert!(matches!(
+            found(&files, "me.yml", None),
+            Err(Failure::Stop(DomainError::PathOutsideRoot { .. }))
+        ));
+        assert!(matches!(
+            found(&files, "big.yml", None),
+            Err(Failure::Stop(DomainError::TooLarge { .. }))
+        ));
+    }
+
+    #[test]
+    fn a_theme_that_extends_nothing_begins_where_the_reference_begins() {
+        let files = Files::default().with("me.yml", "heading: {font-family: Times-Roman}\n");
+
+        let found = found(&files, "me.yml", None).unwrap();
+        let text = |key| found.settings.value(key).map(Value::to_text);
+
+        assert_eq!(number(&found, "base_font_size"), Some(12.0));
+        assert_eq!(number(&found, "base_line_height"), Some(1.0));
+        assert_eq!(text("base_text_align").as_deref(), Some("left"));
+        assert_eq!(text("code_font_family").as_deref(), Some("Courier"));
+        assert_eq!(
+            text("sidebar_title_font_family").as_deref(),
+            Some("Times-Roman")
+        );
+        assert_eq!(number(&found, "heading_h1_font_size"), None);
+    }
+
+    #[test]
+    fn colours_are_quoted_as_the_reference_quotes_them() {
+        for (line, expected) in [
+            ("font-color: 000000", "font-color: '000000'"),
+            ("  font_color: #333 # grey", "  font_color: '333'"),
+            ("background-color: \"1e1e10\"", "background-color: '1e1e10'"),
+            ("size: #abc", "size: 'abc'"),
+            ("size: 123", "size: 123"),
+            ("size: '123'", "size: 123"),
+            ("font-color: null", "font-color: null"),
+            ("font-color: 1234567", "font-color: 1234567"),
+            ("font-color: 12", "font-color: 12"),
+            ("font-color: '123\"", "font-color: '123\""),
+            ("a b: 123", "a b: 123"),
+            ("font-color:\t123", "font-color:\t123"),
+        ] {
+            assert_eq!(quote_colours(line), expected, "{line}");
+        }
+        assert_eq!(
+            quote_colours("a: 1\r\nb_color: fff\r\n"),
+            "a: 1\nb_color: 'fff'\n"
+        );
+    }
+
+    #[test]
+    fn steps_that_go_nowhere_are_left_out_of_a_path() {
+        assert_eq!(
+            normal(Path::new("t/./a/../b.yml")),
+            PathBuf::from("t/b.yml")
+        );
+        assert_eq!(normal(Path::new("../b.yml")), PathBuf::from("../b.yml"));
+        assert_eq!(normal(Path::new("/x/../b.yml")), PathBuf::from("/b.yml"));
+    }
 }

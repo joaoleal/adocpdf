@@ -125,22 +125,34 @@ impl DocumentParser for AsciidocParser {
         // past — the parser reports it as a warning, with the name and the
         // place it was referenced. Both are better than anything reconstructed
         // from the rendered text afterwards.
+        //
+        // `{docdir}` in the attributes that name where themes and fonts are
+        // is the one exception: Asciidoctor PDF puts the document's directory
+        // there itself, and so does the theme.
+        let places: Vec<u32> = settings::WITH_DOCDIR
+            .iter()
+            .filter(|name| mapper.header.get(name).is_some())
+            .map(|name| entry_location(&parsed, name).line)
+            .collect();
         let mut referred: BTreeMap<_, usize> = BTreeMap::new();
         for warning in parsed.warnings() {
             if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
                 let start = location_of(warning.source);
+                if name == "docdir" && places.contains(&start.line) {
+                    continue;
+                }
                 let before = referred.entry((start, name.as_str())).or_default();
                 let location = mapper.referred_at(start, name, *before);
                 *before += 1;
-                mapper.skipped.push(SkippedConstruct {
-                    construct: format!("reference to attribute {name:?}, which is not set"),
+                mapper.skipped.push(SkippedConstruct::in_document(
+                    format!("reference to attribute {name:?}, which is not set"),
                     location,
-                });
+                ));
             } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
-                mapper.skipped.push(SkippedConstruct {
-                    construct: format!("what is inside more than {depth} blocks"),
-                    location: location_of(warning.source),
-                });
+                mapper.skipped.push(SkippedConstruct::in_document(
+                    format!("what is inside more than {depth} blocks"),
+                    location_of(warning.source),
+                ));
             }
         }
 
@@ -940,10 +952,13 @@ impl<'r> Mapper<'r> {
         }
 
         let presentation = Self::paragraph_presentation(block);
-        self.titled(
-            block,
-            Block::Paragraph(Paragraph::new(text).with_presentation(presentation)),
-        )
+        let paragraph = Block::Paragraph(Paragraph::new(text).with_presentation(presentation));
+        // An abstract may be one paragraph, as it may be an open block.
+        if block.declared_style() == Some(ABSTRACT_STYLE) {
+            let abstract_block = Container::new(ContainerKind::Abstract, vec![paragraph]);
+            return self.titled(block, Block::Container(abstract_block));
+        }
+        self.titled(block, paragraph)
     }
 
     /// Reads a paragraph's attribute list for how it asked to be set.
@@ -1548,10 +1563,8 @@ impl<'r> Mapper<'r> {
 
     fn decoded(&mut self, decoded: DecodedInline, location: SourceLocation) -> InlineText {
         for construct in decoded.unsupported {
-            self.skipped.push(SkippedConstruct {
-                construct,
-                location,
-            });
+            self.skipped
+                .push(SkippedConstruct::in_document(construct, location));
         }
 
         without_marks(decoded.text, self.reading)
@@ -1562,10 +1575,8 @@ impl<'r> Mapper<'r> {
     }
 
     fn skip_at(&mut self, construct: String, location: SourceLocation) {
-        self.skipped.push(SkippedConstruct {
-            construct,
-            location,
-        });
+        self.skipped
+            .push(SkippedConstruct::in_document(construct, location));
     }
 }
 
@@ -1719,7 +1730,10 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
         | SourceBlock::Media(_)
         // Only its style makes it one.
         | SourceBlock::Admonition(_) => true,
-        SourceBlock::Simple(_) => matches!(style, "source" | "listing" | "literal"),
+        SourceBlock::Simple(simple) => {
+            matches!(style, "source" | "listing" | "literal")
+                || (style == ABSTRACT_STYLE && simple.style() == SimpleBlockStyle::Paragraph)
+        }
         // What it holds is set as it is written, whichever of these it is.
         SourceBlock::RawDelimited(_) => matches!(
             style,
@@ -1730,6 +1744,7 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
             let kind = match compound.context_kind() {
                 CompoundDelimitedContext::Example => "example",
                 CompoundDelimitedContext::Sidebar => "sidebar",
+                CompoundDelimitedContext::Open if style == ABSTRACT_STYLE => ABSTRACT_STYLE,
                 CompoundDelimitedContext::Open => "open",
             };
             style == kind

@@ -60,8 +60,9 @@ roles and the last of its IDs, so any other ID, and every option, is lost
 before this renderer sees it.
 
 A style that nothing acts on is reported, as `block style "abstract"` is for
-`[abstract]` on a paragraph or an open block, and the block's text is set
-without it. So are `[partintro]` and a name this renderer does not know. Where
+`[abstract]` on an example, and the block's text is set without it. So are
+`[partintro]` and a name this renderer does not know. `[abstract]` on a
+paragraph or an open block makes it an abstract, as in Asciidoctor PDF. Where
 a list or a section cannot have the style, as with `[verse]` over one, the
 report says `list style` or `section style`.
 

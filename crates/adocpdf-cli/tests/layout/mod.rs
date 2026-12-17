@@ -21,7 +21,7 @@ use adocpdf_core::look::Look;
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::{LayoutPlan, plan_document};
 use adocpdf_domain::ports::{
-    Date, DocumentParser, DocumentRenderer, ThemeRepository, ThemeRequest,
+    Date, DocumentParser, DocumentRenderer, NoThemeFiles, ThemeRepository, ThemeRequest,
 };
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::emitter::emit;
@@ -190,7 +190,7 @@ pub fn render(source: &str) -> Vec<Page> {
         .parse(source, "layout.adoc", a_date())
         .expect("the fixture parses");
     let loaded = ShippedThemes::new()
-        .load(&outcome.theme)
+        .load(&outcome.theme, &NoThemeFiles)
         .expect("the built-in themes load");
 
     laid_out(&outcome.document, &loaded.themes)
@@ -206,7 +206,7 @@ fn a_date() -> Date {
 /// section theme has to be rendered against these instead.
 pub fn built_in_themes() -> ThemeSet {
     ShippedThemes::new()
-        .load(&ThemeRequest::default())
+        .load(&ThemeRequest::default(), &NoThemeFiles)
         .expect("the built-in themes load")
         .themes
 }
@@ -295,6 +295,7 @@ pub fn pdf(source: &str) -> Vec<u8> {
     TypstRenderer::new()
         .render(&plan, "layout.adoc", today)
         .expect("the fixture renders")
+        .pdf
 }
 
 /// The finished PDF's own outline: each entry's depth, from 1, and its text.

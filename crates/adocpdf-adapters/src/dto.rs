@@ -36,6 +36,7 @@ pub fn to_domain_request(dto: &RenderRequestDto) -> RenderRequest {
         input,
         output: PathBuf::from(&dto.output),
         project_root,
+        theme: dto.theme.clone(),
     }
 }
 
@@ -52,6 +53,7 @@ pub fn from_domain_report(report: &RenderReport) -> RenderReportDto {
                 construct: skipped.construct.clone(),
                 line: skipped.location.line,
                 column: skipped.location.column,
+                file: skipped.file.clone(),
             })
             .collect(),
         forced_page_breaks: u32::try_from(report.forced_page_breaks).unwrap_or(u32::MAX),
@@ -71,6 +73,7 @@ mod tests {
             input: "/project/book.adoc".to_owned(),
             output: "/project/book.pdf".to_owned(),
             project_root: Some("/project".to_owned()),
+            theme: None,
         };
 
         let request = to_domain_request(&dto);
@@ -84,6 +87,7 @@ mod tests {
             input: "/project/chapters/book.adoc".to_owned(),
             output: "/project/chapters/book.pdf".to_owned(),
             project_root: None,
+            theme: None,
         };
 
         let request = to_domain_request(&dto);
@@ -101,6 +105,7 @@ mod tests {
             input: "book.adoc".to_owned(),
             output: "book.pdf".to_owned(),
             project_root: None,
+            theme: None,
         };
 
         let request = to_domain_request(&dto);
@@ -116,6 +121,7 @@ mod tests {
             skipped: vec![SkippedConstruct {
                 construct: "table".to_owned(),
                 location: SourceLocation::new(7, 3),
+                file: Some("my-theme.yml".to_owned()),
             }],
             forced_page_breaks: 2,
         };
@@ -128,6 +134,7 @@ mod tests {
         assert_eq!(dto.skipped.len(), 1);
         assert_eq!(dto.skipped[0].construct, "table");
         assert_eq!((dto.skipped[0].line, dto.skipped[0].column), (7, 3));
+        assert_eq!(dto.skipped[0].file.as_deref(), Some("my-theme.yml"));
     }
 
     #[test]
@@ -148,11 +155,24 @@ mod tests {
             input: "in.adoc".to_owned(),
             output: "out.pdf".to_owned(),
             project_root: Some(".".to_owned()),
+            theme: None,
         };
 
         let request = to_domain_request(&dto);
 
         assert_eq!(request.input, PathBuf::from("in.adoc"));
         assert_eq!(request.output, PathBuf::from("out.pdf"));
+    }
+
+    #[test]
+    fn a_request_carries_the_theme_it_names() {
+        let dto = RenderRequestDto {
+            input: "in.adoc".to_owned(),
+            output: "out.pdf".to_owned(),
+            project_root: None,
+            theme: Some("brand.yml".to_owned()),
+        };
+
+        assert_eq!(to_domain_request(&dto).theme.as_deref(), Some("brand.yml"));
     }
 }

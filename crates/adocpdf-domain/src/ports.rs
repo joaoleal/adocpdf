@@ -5,6 +5,8 @@
 //! composition root. The domain names the contract; it never names the
 //! technology satisfying it.
 
+use std::path::{Path, PathBuf};
+
 use adocpdf_core::theme::ThemeSet;
 
 use crate::document_plan::LayoutPlan;
@@ -84,6 +86,16 @@ pub trait SourceStore {
     /// [`DomainError::InputUnreadable`] when it exists but cannot be read.
     fn read(&self, path: &SandboxedPath) -> Result<String, DomainError>;
 
+    /// Reads a file as bytes, and refuses one larger than `limit` bytes before
+    /// reading all of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::InputNotFound`] when the file does not exist,
+    /// [`DomainError::TooLarge`] when it is larger than `limit`, and
+    /// [`DomainError::InputUnreadable`] when it cannot be read.
+    fn read_bytes(&self, path: &SandboxedPath, limit: u64) -> Result<Vec<u8>, DomainError>;
+
     /// Writes the finished document.
     ///
     /// # Errors
@@ -104,6 +116,20 @@ pub struct SkippedConstruct {
     pub construct: String,
     /// Where it appeared in the source.
     pub location: SourceLocation,
+    /// The file it is in, where that is not the document: a theme file.
+    pub file: Option<String>,
+}
+
+impl SkippedConstruct {
+    /// Something the document has.
+    #[must_use]
+    pub const fn in_document(construct: String, location: SourceLocation) -> Self {
+        Self {
+            construct,
+            location,
+            file: None,
+        }
+    }
 }
 
 /// What a parse produced.
@@ -140,6 +166,22 @@ pub struct ThemeRequest {
     pub page_margin: Option<Asked>,
     /// How the lines of body text sit.
     pub text_alignment: Option<Asked>,
+    /// Its theme, by name or as a file.
+    pub theme: Option<Asked>,
+    /// Where its themes are looked for.
+    pub themes_dir: Option<Asked>,
+    /// Where the fonts of its theme are looked for.
+    pub fonts_dir: Option<Asked>,
+    /// What it is for: `screen`, `print` or `prepress`.
+    pub media: Option<Asked>,
+    /// The theme the command line names. It wins over the document's, and a
+    /// file it names is where the program runs, not beside the document.
+    pub command_line: Option<String>,
+    /// The directory of the document, as written: what `{docdir}` stands for,
+    /// and where a file the document names is looked for.
+    pub document_dir: PathBuf,
+    /// The themes its sections name, each once, in the order they are named.
+    pub sections: Vec<String>,
 }
 
 /// What loading the themes produced.
@@ -149,6 +191,36 @@ pub struct LoadedThemes {
     pub themes: ThemeSet,
     /// What the document asked for that means nothing.
     pub skipped: Vec<SkippedConstruct>,
+}
+
+/// Reads the files a theme names: other themes, and fonts.
+///
+/// The repository of themes never opens a file itself. What it is handed
+/// decides what it may read, so that a theme is confined as a document is.
+pub trait ThemeFiles {
+    /// Reads the file at `path`, written as on a command line: a relative
+    /// path is relative to where the program runs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::InputNotFound`] where there is no such file,
+    /// [`DomainError::PathOutsideRoot`] where it is outside the project root,
+    /// [`DomainError::TooLarge`] where it is larger than `limit` bytes, and
+    /// [`DomainError::InputUnreadable`] where it cannot be read.
+    fn read(&self, path: &Path, limit: u64) -> Result<Vec<u8>, DomainError>;
+}
+
+/// No files at all, where there is nothing to read them from: what ships is
+/// all there is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoThemeFiles;
+
+impl ThemeFiles for NoThemeFiles {
+    fn read(&self, path: &Path, _limit: u64) -> Result<Vec<u8>, DomainError> {
+        Err(DomainError::InputNotFound {
+            path: path.display().to_string(),
+        })
+    }
 }
 
 /// Turns AsciiDoc source into the document model.
@@ -169,13 +241,29 @@ pub trait DocumentParser {
 
 /// Supplies the themes a document may use.
 pub trait ThemeRepository {
-    /// Loads the available themes, the document's own as `request` asks for it.
+    /// Loads the available themes, the document's own as `request` asks for it,
+    /// reading what files it needs from `files`.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::InvalidTheme`] when a theme's settings are not
-    /// usable.
-    fn load(&self, request: &ThemeRequest) -> Result<LoadedThemes, DomainError>;
+    /// usable, and the errors of [`ThemeFiles::read`] that stop a render: a
+    /// file outside the project root, or a font that cannot be read.
+    fn load(
+        &self,
+        request: &ThemeRequest,
+        files: &dyn ThemeFiles,
+    ) -> Result<LoadedThemes, DomainError>;
+}
+
+/// What laying a document out produced.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Rendered {
+    /// The PDF.
+    pub pdf: Vec<u8>,
+    /// The characters no typeface could print, once each, in order of their
+    /// code points.
+    pub missing: Vec<char>,
 }
 
 /// Lays a planned document out and produces PDF bytes.
@@ -190,7 +278,8 @@ pub trait DocumentRenderer {
     ///
     /// Returns [`DomainError::LayoutFailed`] when the document cannot be laid
     /// out.
-    fn render(&self, plan: &LayoutPlan, origin: &str, today: Date) -> Result<Vec<u8>, DomainError>;
+    fn render(&self, plan: &LayoutPlan, origin: &str, today: Date)
+    -> Result<Rendered, DomainError>;
 }
 
 #[cfg(test)]

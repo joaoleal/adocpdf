@@ -53,6 +53,9 @@ adocpdf book.adoc book.pdf
 - The look of Asciidoctor PDF's default theme: its fonts, sizes, colours,
   spacing, title page, contents and footer, and the boxes and rules of code,
   quotes, admonitions, examples, sidebars and lists.
+- Your own theme and fonts, written as for Asciidoctor PDF: `--theme`,
+  `pdf-theme`, `pdf-themesdir` and `pdf-fontsdir` find them as it does, and
+  a theme can extend another.
 - Per-section themes: a section can declare `[theme=wide]` or
   `[theme=large-print]` and the section plus everything nested inside it renders
   under that theme.
@@ -104,9 +107,6 @@ The headline gaps, all scheduled there:
   preview of visible pages — is still an open question, and optimal line
   breaking makes it harder, since a change to one word can reflow a whole
   paragraph.
-- **No theme file of your own.** Themes are the built-in `wide` and
-  `large-print` plus a default. They are written in Asciidoctor PDF's theme
-  language already; reading yours comes next.
 - **No WASM build.** `adocpdf-wasm` compiles but is empty. Whether the Typst
   dependency tree builds for `wasm32-wasip1` is untested.
 

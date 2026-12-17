@@ -99,7 +99,7 @@ fn render_paragraph(text: &str) -> String {
         .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
         .expect("a paragraph renders");
 
-    text_of(&bytes)
+    text_of(&bytes.pdf)
 }
 
 proptest! {
@@ -155,7 +155,7 @@ fn render_styled(style: InlineStyle, text: &str) -> String {
         .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
         .expect("a styled paragraph renders");
 
-    text_of(&bytes)
+    text_of(&bytes.pdf)
 }
 
 proptest! {
@@ -211,7 +211,7 @@ fn render_squeezed(document: &Document) -> String {
         .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
         .expect("the document renders");
 
-    squeeze(&text_of(&bytes))
+    squeeze(&text_of(&bytes.pdf))
 }
 
 fn squeeze(text: &str) -> String {

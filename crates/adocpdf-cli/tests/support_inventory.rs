@@ -21,7 +21,9 @@ use std::path::PathBuf;
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer, ThemeRepository};
+use adocpdf_domain::ports::{
+    Date, DocumentParser, DocumentRenderer, NoThemeFiles, ThemeRepository,
+};
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::renderer::TypstRenderer;
 
@@ -91,7 +93,7 @@ fn skipped_by(sample: &str) -> Vec<String> {
         .unwrap_or_else(|error| panic!("the sample {sample:?} must parse: {error}"));
 
     let loaded = ShippedThemes::new()
-        .load(&outcome.theme)
+        .load(&outcome.theme, &NoThemeFiles)
         .expect("the themes that ship load");
     let plan = plan_document(&outcome.document, &loaded.themes)
         .unwrap_or_else(|error| panic!("the sample {sample:?} must plan: {error}"));

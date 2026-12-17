@@ -32,6 +32,7 @@ pub(crate) fn code_for(error: &DomainError) -> u8 {
         DomainError::InputNotFound { .. } => NO_INPUT,
 
         DomainError::InputUnreadable { .. }
+        | DomainError::TooLarge { .. }
         | DomainError::ParseFailed { .. }
         | DomainError::InvalidTheme { .. }
         | DomainError::UnknownTheme { .. } => DATA_ERROR,
@@ -65,6 +66,10 @@ mod tests {
                 path: "in.adoc".to_owned(),
                 location: SourceLocation::START,
                 reason: "bad".to_owned(),
+            },
+            DomainError::TooLarge {
+                path: "big.ttf".to_owned(),
+                limit: 1,
             },
             DomainError::OutputUnwritable {
                 path: "out.pdf".to_owned(),

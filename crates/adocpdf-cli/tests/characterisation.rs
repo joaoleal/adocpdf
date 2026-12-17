@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentParser, ThemeRepository};
+use adocpdf_domain::ports::{Date, DocumentParser, NoThemeFiles, ThemeRepository};
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::emitter::emit;
 use adocpdf_typst::fonts::Fonts;
@@ -85,7 +85,7 @@ fn render(source: &str, origin: &str) -> String {
     // The themes the binary ships, so a document naming one plans as it would
     // for a user rather than failing on an unknown theme.
     let themes = ShippedThemes::new()
-        .load(&outcome.theme)
+        .load(&outcome.theme, &NoThemeFiles)
         .expect("the built-in themes load")
         .themes;
     match plan_document(&outcome.document, &themes) {

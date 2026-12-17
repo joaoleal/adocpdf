@@ -453,6 +453,84 @@ b
 - **Approved:** 2026-12-17. **Test:**
   `any_other_doctype_is_an_article_and_reported`
 
+### A block's title at the foot of a page goes with its block
+
+```asciidoc
+.The title
+----
+first row
+----
+```
+
+placed so that the title is the last line a page has room for.
+
+- **Asciidoctor PDF:** the title at the foot of one page, the block at the top
+  of the next
+- **Ours:** the title at the top of the next page, above its block
+- **Why:** a title is read with what it names; alone at a page's foot it names
+  nothing.
+- **Approved:** 2026-12-17. **Test:**
+  `a_block_title_at_the_foot_of_a_page_goes_to_the_next_with_its_block`
+
+### No single line of a paragraph is alone on a page
+
+A paragraph of several lines that a page divides after its first line, or
+before its last.
+
+- **Asciidoctor PDF:** the one line alone, at the foot of one page or the top
+  of the next
+- **Ours:** at least two lines on each side, or the paragraph moved whole
+- **Why:** a line alone at the edge of a page is hard to read on from, and the
+  layout engine avoids it at no other cost.
+- **Approved:** 2026-12-17. **Test:** `widow_and_orphan_avoidance_is_emitted`
+
+### Larger or smaller text in a line leaves the lines evenly apart
+
+```asciidoc
+Words and words [.big]#bigger words# and more words, over several lines.
+```
+
+- **Asciidoctor PDF:** the line with the larger text is further from the one
+  above it
+- **Ours:** every line as far from the next as in plain text
+- **Why:** even lines are what the text around has, and the larger words still
+  fit between them.
+- **Approved:** 2026-12-17. **Test:**
+  `larger_text_in_a_line_leaves_the_lines_evenly_apart`
+
+### The dots of a contents entry
+
+```asciidoc
+= T
+:toc:
+
+== A section
+```
+
+- **Asciidoctor PDF:** the dots between the title and the page number begin
+  where it puts them
+- **Ours:** they can begin up to a point away, and be one fewer
+- **Why:** the layout engine places a row of dots by its own measure; the page
+  number and the title are where the reference puts them.
+- **Approved:** 2026-12-17. **Test:** none
+
+### A box in a box, divided by a page
+
+```asciidoc
+====
+****
+Inside, over a page's end.
+****
+====
+```
+
+- **Asciidoctor PDF:** at the page's end, the inner box's dashed edge is drawn
+  over the outer one's
+- **Ours:** the outer box's dashes are drawn over the inner one's
+- **Why:** both mark that the boxes go on; which is above the other shows only
+  where the two edges meet.
+- **Approved:** 2026-12-17. **Test:** none
+
 ## Open problems
 
 None of these is an accepted difference. Each is to be fixed, here or in the

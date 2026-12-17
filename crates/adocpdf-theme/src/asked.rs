@@ -1,6 +1,5 @@
 //! What a document asks of its page, beside what its theme says.
 
-use adocpdf_core::fonts::FontCatalog;
 use adocpdf_core::theme::Theme;
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::{Asked, SkippedConstruct, ThemeRequest};
@@ -8,50 +7,53 @@ use adocpdf_domain::ports::{Asked, SkippedConstruct, ThemeRequest};
 use crate::model::{self, Page};
 use crate::page::{Layout, written, written_margins};
 use crate::reader::{Reader, alignment_named};
-use crate::{invalid, library};
+use crate::settings::Settings;
+use crate::{invalid, report};
 
-/// The theme called `name` with the page `request` asks for, the fonts it
-/// brings added to `fonts`, and what was asked for in vain.
+/// The theme `settings` make, called `name`, with the page `request` asks
+/// for, and what was asked for in vain: by the document, and by an author's
+/// theme file.
 ///
 /// # Errors
 ///
 /// Returns [`DomainError::InvalidTheme`] when the theme itself is unusable.
 pub(crate) fn theme(
+    settings: &Settings,
     name: &str,
     request: &ThemeRequest,
-    fonts: FontCatalog,
-) -> Result<(Theme, FontCatalog, Vec<SkippedConstruct>), DomainError> {
-    let settings = library::settings(name)?;
-    let fonts = library::add_fonts(fonts, &settings, name)?;
-    let reader = Reader::new(&settings);
+) -> Result<(Theme, Vec<SkippedConstruct>), DomainError> {
+    let reader = Reader::new(settings);
     let plain = model::theme(&reader, &Page::default()).map_err(|error| invalid(name, &error))?;
 
     let (page, mut refused) = read(request);
-    if page == Page::default() {
-        return Ok((plain, fonts, refused));
-    }
-    match model::theme(&reader, &page) {
-        Ok(theme) => Ok((theme, fonts, refused)),
-        // Each value means something and together they leave nothing to print
-        // on. No one of them is to blame, so the theme keeps its page.
-        Err(error) => {
-            let reason = error.to_string();
-            let understood = [
-                (SIZE, &request.page_size, page.size.is_some()),
-                (LAYOUT, &request.page_layout, page.layout.is_some()),
-                (MARGIN, &request.page_margin, page.margins.is_some()),
-            ];
-            for (name, asked, _) in understood.into_iter().filter(|(.., read)| *read) {
-                refused.extend(asked.iter().map(|asked| refusal(name, asked, &reason)));
+    let theme = if page == Page::default() {
+        plain
+    } else {
+        match model::theme(&reader, &page) {
+            Ok(theme) => theme,
+            // Each value means something and together they leave nothing to
+            // print on. No one of them is to blame, so the theme keeps its page.
+            Err(error) => {
+                let reason = error.to_string();
+                let understood = [
+                    (SIZE, &request.page_size, page.size.is_some()),
+                    (LAYOUT, &request.page_layout, page.layout.is_some()),
+                    (MARGIN, &request.page_margin, page.margins.is_some()),
+                ];
+                for (name, asked, _) in understood.into_iter().filter(|(.., read)| *read) {
+                    refused.extend(asked.iter().map(|asked| refusal(name, asked, &reason)));
+                }
+                let page = Page {
+                    alignment: page.alignment,
+                    ..Page::default()
+                };
+                model::theme(&reader, &page).map_err(|error| invalid(name, &error))?
             }
-            let page = Page {
-                alignment: page.alignment,
-                ..Page::default()
-            };
-            let theme = model::theme(&reader, &page).map_err(|error| invalid(name, &error))?;
-            Ok((theme, fonts, refused))
         }
-    }
+    };
+    let (meaningless, asked) = reader.finish();
+    refused.extend(report::of(settings, &meaningless, &asked));
+    Ok((theme, refused))
 }
 
 const SIZE: &str = "pdf-page-size";
@@ -112,10 +114,10 @@ fn checked<T>(
 }
 
 fn refusal(name: &str, asked: &Asked, reason: &str) -> SkippedConstruct {
-    SkippedConstruct {
-        construct: format!("attribute {name:?} with value {:?} ({reason})", asked.value),
-        location: asked.location,
-    }
+    SkippedConstruct::in_document(
+        format!("attribute {name:?} with value {:?} ({reason})", asked.value),
+        asked.location,
+    )
 }
 
 #[cfg(test)]
@@ -133,8 +135,8 @@ mod tests {
     }
 
     fn set(request: &ThemeRequest) -> (Theme, Vec<SkippedConstruct>) {
-        let (theme, _, refused) = theme(crate::DEFAULT, request, FontCatalog::new()).unwrap();
-        (theme, refused)
+        let settings = crate::library::settings(crate::DEFAULT).unwrap();
+        theme(&settings, crate::DEFAULT, request).unwrap()
     }
 
     fn size(theme: &Theme) -> (f64, f64) {
@@ -174,6 +176,7 @@ mod tests {
             page_layout: Some(asked(3, "sideways")),
             page_margin: Some(asked(4, "wide")),
             text_alignment: Some(asked(5, "")),
+            ..ThemeRequest::default()
         });
         assert_eq!(theme, set(&ThemeRequest::default()).0);
         let named: Vec<_> = refused
@@ -214,6 +217,7 @@ mod tests {
             page_layout: Some(asked(3, "sideways")),
             page_margin: Some(asked(4, "2in")),
             text_alignment: Some(asked(5, "center")),
+            ..ThemeRequest::default()
         });
         assert_eq!(size(&theme), (595.28, 841.89));
         assert_eq!(theme.typography().alignment, Alignment::Center);

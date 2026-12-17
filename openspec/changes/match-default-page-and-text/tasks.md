@@ -35,6 +35,9 @@ until `match-default-blocks`.
       across the first line's end.
       The first paragraph of a preamble is a lead paragraph without saying so
       only with `fix-captions-titles-and-outline`.
+      `[abstract]` on one paragraph is an abstract too, as in the reference,
+      and neither it nor the open block is reported any more: checked against
+      the reference after tier 2 was merged.
 
 ## 3. Pages
 
@@ -71,6 +74,8 @@ until `match-default-blocks`.
       nothing under "Open problems" that this change fixes.
       After the rebase onto the branch that has that file: put there, under "Kept
       on purpose", the four differences the user approved on 2026-12-17.
+      Done: the four approved differences, three of them with a test that pins
+      them. Open: the rest of the list.
 - [ ] 5.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.

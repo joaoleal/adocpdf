@@ -1,7 +1,7 @@
 //! Reading and writing files, inside the sandbox.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::SourceStore;
@@ -25,18 +25,25 @@ impl FilesystemSourceStore {
 
 impl SourceStore for FilesystemSourceStore {
     fn read(&self, path: &SandboxedPath) -> Result<String, DomainError> {
-        fs::read_to_string(path.as_path()).map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound {
-                DomainError::InputNotFound {
-                    path: path.as_requested().to_owned(),
-                }
-            } else {
-                DomainError::InputUnreadable {
-                    path: path.as_requested().to_owned(),
-                    reason: error.to_string(),
-                }
-            }
-        })
+        fs::read_to_string(path.as_path()).map_err(|error| failed(path, &error))
+    }
+
+    fn read_bytes(&self, path: &SandboxedPath, limit: u64) -> Result<Vec<u8>, DomainError> {
+        let file = fs::File::open(path.as_path()).map_err(|error| failed(path, &error))?;
+        // Reading one byte past the limit is what tells a file at the limit
+        // from a larger one, without trusting a size that can change between
+        // asking and reading.
+        let mut bytes = Vec::new();
+        file.take(limit.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|error| failed(path, &error))?;
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+            return Err(DomainError::TooLarge {
+                path: path.as_requested().to_owned(),
+                limit,
+            });
+        }
+        Ok(bytes)
     }
 
     fn write(&self, path: &SandboxedPath, bytes: &[u8]) -> Result<(), DomainError> {
@@ -48,5 +55,19 @@ impl SourceStore for FilesystemSourceStore {
             path: path.as_requested().to_owned(),
             reason: error.to_string(),
         })
+    }
+}
+
+/// What a failure to read `path` means: absent, or there and unreadable.
+fn failed(path: &SandboxedPath, error: &io::Error) -> DomainError {
+    if error.kind() == io::ErrorKind::NotFound {
+        DomainError::InputNotFound {
+            path: path.as_requested().to_owned(),
+        }
+    } else {
+        DomainError::InputUnreadable {
+            path: path.as_requested().to_owned(),
+            reason: error.to_string(),
+        }
     }
 }

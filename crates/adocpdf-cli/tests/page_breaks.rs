@@ -325,3 +325,26 @@ fn the_contents_inside_a_block_is_in_its_box_and_leaves_no_empty_one() {
         assert!(!text.is_empty(), "{pages:?}");
     }
 }
+
+#[test]
+fn a_block_title_at_the_foot_of_a_page_goes_to_the_next_with_its_block() {
+    // Every place on a page, so that one of them puts the title last.
+    for before in 20..60 {
+        let source = format!(
+            "{}.The title\n----\nfirst row\nsecond row\n----\n",
+            "A line.\n\n".repeat(before)
+        );
+        let pages = layout::render(&source);
+        let page_of = |text: &str| {
+            pages
+                .iter()
+                .position(|page| page.line_texts().iter().any(|line| line.contains(text)))
+        };
+
+        assert_eq!(
+            page_of("The title"),
+            page_of("first row"),
+            "after {before} lines"
+        );
+    }
+}

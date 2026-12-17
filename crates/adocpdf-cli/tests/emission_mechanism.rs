@@ -19,7 +19,7 @@
 
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::ports::Date;
-use adocpdf_domain::ports::{ThemeRepository, ThemeRequest};
+use adocpdf_domain::ports::{NoThemeFiles, ThemeRepository, ThemeRequest};
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::fonts::Fonts;
 use adocpdf_typst::world::InMemoryWorld;
@@ -30,7 +30,7 @@ use typst_layout::PagedDocument;
 /// The themes that ship, with their fonts.
 fn themes() -> ThemeSet {
     ShippedThemes::new()
-        .load(&ThemeRequest::default())
+        .load(&ThemeRequest::default(), &NoThemeFiles)
         .expect("the themes that ship load")
         .themes
 }

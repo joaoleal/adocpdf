@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# The families Asciidoctor PDF's themes with fallbacks name: M+ 1p, for
+# Japanese and much else, and Noto Emoji, 1.9 MB together. The command line has
+# them; a build for the browser may leave them out.
+fallback-fonts = [  ]
+
 [dependencies]
 adocpdf-core = { path = "../adocpdf-core", version = "0.1.0" }
 adocpdf-domain = { path = "../adocpdf-domain", version = "0.1.0" }

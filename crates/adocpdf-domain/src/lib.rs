@@ -21,12 +21,15 @@ pub mod error;
 pub mod ports;
 pub mod render_document;
 pub mod sandbox;
+pub mod theme_files;
 
 pub use document_plan::{LayoutPlan, PlanItem, plan_document};
 pub use error::{DomainError, SourceLocation};
 pub use ports::{
-    Asked, Clock, Date, DocumentParser, DocumentRenderer, InvalidDate, LoadedThemes, ParseOutcome,
-    SkippedConstruct, SourceStore, ThemeRepository, ThemeRequest,
+    Asked, Clock, Date, DocumentParser, DocumentRenderer, InvalidDate, LoadedThemes, NoThemeFiles,
+    ParseOutcome, Rendered, SkippedConstruct, SourceStore, ThemeFiles, ThemeRepository,
+    ThemeRequest,
 };
 pub use render_document::{RenderDocument, RenderReport, RenderRequest};
 pub use sandbox::{PathResolver, ProjectRoot, ResolutionError, SandboxedPath};
+pub use theme_files::ConfinedThemeFiles;

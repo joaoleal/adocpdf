@@ -1,6 +1,7 @@
 //! Reading checked values from the settings of a theme.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 use adocpdf_core::block_look::{BlockLook, Border, BoxLook};
 use adocpdf_core::length::Length;
@@ -47,6 +48,9 @@ const STYLES: [(&str, FontStyle); 5] = [
 pub(crate) struct Reader<'a> {
     settings: &'a Settings,
     meaningless: RefCell<Vec<Meaningless>>,
+    /// Every key asked for, whether it had anything or not: the keys that are
+    /// honoured.
+    asked: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> Reader<'a> {
@@ -54,7 +58,13 @@ impl<'a> Reader<'a> {
         Self {
             settings,
             meaningless: RefCell::new(Vec::new()),
+            asked: RefCell::new(BTreeSet::new()),
         }
+    }
+
+    /// What nothing could be made of, and every key that was asked for.
+    pub(crate) fn finish(self) -> (Vec<Meaningless>, BTreeSet<String>) {
+        (self.meaningless.into_inner(), self.asked.into_inner())
     }
 
     /// The settings it reads from.
@@ -70,6 +80,9 @@ impl<'a> Reader<'a> {
 
     /// What `key` has as `read` understands it, where it has anything.
     pub(crate) fn read<T>(&self, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        if !self.asked.borrow().contains(key) {
+            self.asked.borrow_mut().insert(key.to_owned());
+        }
         let setting = self.settings.get(key)?;
         if setting.value == Value::Null {
             return None;
@@ -92,6 +105,18 @@ impl<'a> Reader<'a> {
     /// What the first of `keys` to have anything has.
     pub(crate) fn first<T>(&self, keys: &[&str], read: impl Fn(&Value) -> Option<T>) -> Option<T> {
         keys.iter().find_map(|key| self.read(key, &read))
+    }
+
+    /// A typeface, where it is one there can be.
+    ///
+    /// `Symbol` and `ZapfDingbats` are in every PDF reader, and the reference
+    /// names them without holding them; the layout engine cannot, and nothing
+    /// stands in for them. Without a catalog that gives them files they mean
+    /// nothing here, and the typeface before stays.
+    pub(crate) fn family(&self, value: &Value) -> Option<FontFamily> {
+        let family = family(value)?;
+        let built_in = ["Symbol", "ZapfDingbats"].contains(&family.as_str());
+        (!built_in || self.settings.catalog.contains_key(family.as_str())).then_some(family)
     }
 
     pub(crate) fn distance(&self, key: &str) -> Option<Distance> {
@@ -130,7 +155,7 @@ impl<'a> Reader<'a> {
                 .collect()
         };
         TextChange {
-            family: self.any(&keys("font_family"), family),
+            family: self.any(&keys("font_family"), |value| self.family(value)),
             size: self.any(&keys("font_size"), |value| self.size(value)),
             style: self.any(&keys("font_style"), style),
             color: self.any(&keys("font_color"), paint).flatten(),

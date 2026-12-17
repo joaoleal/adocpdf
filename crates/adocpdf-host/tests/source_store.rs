@@ -105,3 +105,37 @@ fn a_write_into_a_missing_directory_is_reported_not_created() {
         "a render must not create directories the caller never named"
     );
 }
+
+#[test]
+fn bytes_up_to_the_limit_are_read_and_one_more_is_refused() {
+    let temp = TempDir::new("store-bytes");
+    temp.write("font.ttf", "0123456789");
+    let store = FilesystemSourceStore::new();
+
+    let bytes = store
+        .read_bytes(&sandboxed(&temp, "font.ttf"), 10)
+        .expect("a file at the limit reads");
+    assert_eq!(bytes, b"0123456789");
+
+    let error = store
+        .read_bytes(&sandboxed(&temp, "font.ttf"), 9)
+        .expect_err("a file over the limit is refused");
+    assert_eq!(
+        error,
+        DomainError::TooLarge {
+            path: temp.path().join("font.ttf").display().to_string(),
+            limit: 9,
+        }
+    );
+}
+
+#[test]
+fn missing_bytes_are_reported_as_not_found() {
+    let temp = TempDir::new("store-bytes-missing");
+
+    let error = FilesystemSourceStore::new()
+        .read_bytes(&sandboxed(&temp, "absent.ttf"), 10)
+        .expect_err("a file that is not there cannot be read");
+
+    assert!(matches!(error, DomainError::InputNotFound { .. }));
+}

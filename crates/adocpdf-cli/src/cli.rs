@@ -30,6 +30,14 @@ pub(crate) struct Cli {
     /// produces the same bytes. Without it, the host clock is used.
     #[arg(long, value_name = "YYYY-MM-DD")]
     pub(crate) date: Option<String>,
+
+    /// The theme to use, whatever the document asks for.
+    ///
+    /// A name is a theme that ships, or `NAME-theme.yml` in the document's
+    /// `pdf-themesdir`; a name ending in `.yml` is that file, relative to where
+    /// the program runs. It must be inside the project root.
+    #[arg(long, value_name = "NAME|FILE")]
+    pub(crate) theme: Option<String>,
 }
 
 impl Cli {
@@ -43,6 +51,7 @@ impl Cli {
                 .project_root
                 .as_ref()
                 .map(|root| root.display().to_string()),
+            theme: self.theme.clone(),
         }
     }
 }
@@ -132,6 +141,20 @@ mod tests {
         assert_eq!(request.input, "book.adoc");
         assert_eq!(request.output, "book.pdf");
         assert_eq!(request.project_root.as_deref(), Some("/project"));
+    }
+
+    #[test]
+    fn the_theme_is_carried_across_as_written() {
+        let request =
+            parse(&["adocpdf", "book.adoc", "book.pdf", "--theme", "brand.yml"]).to_request();
+
+        assert_eq!(request.theme.as_deref(), Some("brand.yml"));
+        assert!(
+            parse(&["adocpdf", "book.adoc", "book.pdf"])
+                .to_request()
+                .theme
+                .is_none()
+        );
     }
 
     #[test]

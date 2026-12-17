@@ -60,6 +60,18 @@ macro_rules! fonts {
 
 /// The font files, by name.
 const FONTS: &[(&str, &[u8])] = fonts![
+    "adocpdf-mono-bold.ttf",
+    "adocpdf-mono-bold_italic.ttf",
+    "adocpdf-mono-italic.ttf",
+    "adocpdf-mono-regular.ttf",
+    "adocpdf-sans-bold.ttf",
+    "adocpdf-sans-bold_italic.ttf",
+    "adocpdf-sans-italic.ttf",
+    "adocpdf-sans-regular.ttf",
+    "adocpdf-serif-bold.ttf",
+    "adocpdf-serif-bold_italic.ttf",
+    "adocpdf-serif-italic.ttf",
+    "adocpdf-serif-regular.ttf",
     "mplus1mn-bold-subset.ttf",
     "mplus1mn-bold_italic-subset.ttf",
     "mplus1mn-italic-subset.ttf",
@@ -74,6 +86,23 @@ const FONTS: &[(&str, &[u8])] = fonts![
     "notoserif-regular-subset.ttf",
 ];
 
+/// The fonts the themes with fallbacks name, where this build has them.
+#[cfg(feature = "fallback-fonts")]
+const FALLBACK_FONTS: &[(&str, &[u8])] =
+    fonts!["mplus1p-regular-fallback.ttf", "notoemoji-subset.ttf"];
+
+/// Where this build leaves them out.
+#[cfg(not(feature = "fallback-fonts"))]
+const FALLBACK_FONTS: &[(&str, &[u8])] = &[];
+
+/// The families that stand in for the three a PDF reader has built in, by the
+/// name a theme gives each, and the beginning of the names of their files.
+pub(crate) const STAND_INS: [(&str, &str); 3] = [
+    ("Helvetica", "adocpdf-sans"),
+    ("Times-Roman", "adocpdf-serif"),
+    ("Courier", "adocpdf-mono"),
+];
+
 /// The text of the theme called `name`.
 pub(crate) fn theme(name: &str) -> Option<&'static str> {
     THEMES
@@ -85,6 +114,7 @@ pub(crate) fn theme(name: &str) -> Option<&'static str> {
 pub(crate) fn font(name: &str) -> Option<FontData> {
     FONTS
         .iter()
+        .chain(FALLBACK_FONTS)
         .find_map(|(shipped, bytes)| (*shipped == name).then(|| FontData::new(*bytes)))
 }
 

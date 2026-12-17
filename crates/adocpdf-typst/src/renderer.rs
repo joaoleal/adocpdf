@@ -1,13 +1,15 @@
 //! Laying a plan out with the embedded engine and exporting PDF bytes.
 
+use std::collections::BTreeSet;
 use std::str::FromStr as _;
 
 use adocpdf_domain::document_plan::{LayoutPlan, PageMark, PageStart};
 use adocpdf_domain::error::DomainError;
-use adocpdf_domain::ports::{Date, DocumentRenderer};
+use adocpdf_domain::ports::{Date, DocumentRenderer, Rendered};
 use typst::diag::{EcoVec, SourceDiagnostic};
 use typst::foundations::Label;
 use typst::introspection::Introspector as _;
+use typst::layout::{Frame, FrameItem};
 use typst::model::{Document as _, Numbering, NumberingPattern};
 use typst::utils::PicoStr;
 use typst_layout::{Page, PagedDocument};
@@ -35,7 +37,12 @@ impl TypstRenderer {
 }
 
 impl DocumentRenderer for TypstRenderer {
-    fn render(&self, plan: &LayoutPlan, origin: &str, today: Date) -> Result<Vec<u8>, DomainError> {
+    fn render(
+        &self,
+        plan: &LayoutPlan,
+        origin: &str,
+        today: Date,
+    ) -> Result<Rendered, DomainError> {
         let failed = |reason| DomainError::LayoutFailed {
             path: origin.to_owned(),
             reason,
@@ -56,9 +63,17 @@ impl DocumentRenderer for TypstRenderer {
             .map_err(|diagnostics| failed(describe(&diagnostics)))?;
 
         let document = labelled(&document, plan.pagination().counted_from);
+        let mut missing = BTreeSet::new();
+        for page in document.pages() {
+            unprinted(&page.frame, &mut missing);
+        }
 
-        typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
-            .map_err(|diagnostics| failed(describe(&diagnostics)))
+        let pdf = typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
+            .map_err(|diagnostics| failed(describe(&diagnostics)))?;
+        Ok(Rendered {
+            pdf,
+            missing: missing.into_iter().collect(),
+        })
     }
 }
 
@@ -82,6 +97,27 @@ fn ensure_faces(emitted: &Emitted, fonts: &Fonts) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Adds to `missing` each character `frame` prints as no glyph at all.
+///
+/// The last face of every list has no gap filled by another, since the engine
+/// is told not to look further, so a character it lacks is shaped as the
+/// font's empty glyph, number zero. Spaces and breaks are not printed, so they
+/// are never missing.
+fn unprinted(frame: &Frame, missing: &mut BTreeSet<char>) {
+    for (_, item) in frame.items() {
+        match item {
+            FrameItem::Group(group) => unprinted(&group.frame, missing),
+            FrameItem::Text(text) => {
+                for glyph in text.glyphs.iter().filter(|glyph| glyph.id == 0) {
+                    let letters = text.text.get(glyph.range()).unwrap_or_default();
+                    missing.extend(letters.chars().filter(|letter| !letter.is_whitespace()));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Gives each page, as the label a PDF viewer shows for it, the number its
@@ -173,7 +209,8 @@ mod tests {
 
         let bytes = TypstRenderer::new()
             .render(&plan_of(&document), "book.adoc", a_date())
-            .expect("a plain document lays out");
+            .expect("a plain document lays out")
+            .pdf;
 
         assert!(
             bytes.starts_with(b"%PDF-"),
@@ -207,7 +244,8 @@ mod tests {
     fn an_empty_document_still_renders() {
         let bytes = TypstRenderer::new()
             .render(&plan_of(&Document::new()), "empty.adoc", a_date())
-            .expect("an empty document is not an error");
+            .expect("an empty document is not an error")
+            .pdf;
 
         assert!(bytes.starts_with(b"%PDF-"));
     }
@@ -218,11 +256,25 @@ mod tests {
             InlineText::new(r#"#set page(width: 1cm) *bold* _under_ $x^2$ ") #("#),
         )));
 
-        let bytes = TypstRenderer::new()
+        let rendered = TypstRenderer::new()
             .render(&plan_of(&document), "hostile.adoc", a_date())
             .expect("content that looks like markup must still render");
 
-        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(rendered.pdf.starts_with(b"%PDF-"));
+        assert!(rendered.missing.is_empty());
+    }
+
+    #[test]
+    fn what_no_typeface_has_is_named_once_and_in_order() {
+        let document = Document::new().with_block(Block::Paragraph(Paragraph::new(
+            InlineText::new("本 → 日 and 本 ✓"),
+        )));
+
+        let rendered = TypstRenderer::new()
+            .render(&plan_of(&document), "book.adoc", a_date())
+            .unwrap();
+
+        assert_eq!(rendered.missing, ['日', '本']);
     }
 
     /// What rendering a bold word says in a theme whose family has `faces`.

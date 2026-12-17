@@ -51,11 +51,22 @@ fn omission_lines(report: &RenderReportDto) -> Vec<String> {
     lines
 }
 
-/// One omission, named and placed.
+/// One omission, named and placed. Something in a theme file is placed by the
+/// file and the line, since a theme's value is all of its line.
 fn omission_line(skipped: &SkippedConstructDto) -> String {
-    format!(
-        "adocpdf: skipped {} at line {}, column {}",
-        skipped.construct, skipped.line, skipped.column
+    skipped.file.as_ref().map_or_else(
+        || {
+            format!(
+                "adocpdf: skipped {} at line {}, column {}",
+                skipped.construct, skipped.line, skipped.column
+            )
+        },
+        |file| {
+            format!(
+                "adocpdf: skipped {} at {file} line {}",
+                skipped.construct, skipped.line
+            )
+        },
     )
 }
 
@@ -68,6 +79,7 @@ mod tests {
             construct: construct.to_owned(),
             line,
             column,
+            file: None,
         }
     }
 
@@ -128,6 +140,19 @@ mod tests {
         assert_eq!(
             omission_line(&skipped("admonition", 42, 7)),
             "adocpdf: skipped admonition at line 42, column 7"
+        );
+    }
+
+    #[test]
+    fn something_in_a_theme_file_is_placed_by_the_file_and_the_line() {
+        let in_theme = SkippedConstructDto {
+            file: Some("themes/my-theme.yml".to_owned()),
+            ..skipped("theme key \"base_font_colr\", which is not known", 3, 1)
+        };
+        assert_eq!(
+            omission_line(&in_theme),
+            "adocpdf: skipped theme key \"base_font_colr\", which is not known \
+             at themes/my-theme.yml line 3"
         );
     }
 }

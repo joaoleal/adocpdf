@@ -301,8 +301,6 @@ fn what_a_document_asks_of_the_pages_or_the_theme_is_reported() {
         "page-foreground-image",
         "page-numbering-style",
         "pdf-folio-placement",
-        "pdf-theme",
-        "pdf-themesdir",
         "running-content-height",
         "title-logo-image",
         "title-page-background-image",
@@ -341,17 +339,55 @@ fn what_a_header_asks_of_its_pages_is_handed_on_as_it_is_written() {
             page_size: asked("[8in, 10in]", 2),
             page_layout: asked("landscape", 3),
             page_margin: asked("", 4),
-            text_alignment: None,
+            ..ThemeRequest::default()
         }
+    );
+}
+
+#[test]
+fn what_a_header_asks_of_its_theme_is_handed_on_as_it_is_written() {
+    let outcome = parse(
+        "= T\n:pdf-theme: brand\n:pdf-themesdir: {docdir}/themes\n\
+         :pdf-fontsdir: fonts;GEM_FONTS_DIR\n:media: print\n\nBody.\n",
+    );
+
+    let asked = |value: &str, line| {
+        Some(Asked {
+            value: value.to_owned(),
+            location: SourceLocation::new(line, 1),
+        })
+    };
+    assert_eq!(
+        outcome.theme,
+        ThemeRequest {
+            theme: asked("brand", 2),
+            themes_dir: asked("{docdir}/themes", 3),
+            fonts_dir: asked("fonts;GEM_FONTS_DIR", 4),
+            media: asked("print", 5),
+            ..ThemeRequest::default()
+        }
+    );
+    let reported: Vec<_> = outcome
+        .skipped
+        .iter()
+        .map(|skip| skip.construct.as_str())
+        .collect();
+    assert_eq!(
+        reported,
+        ["attribute \"media\""],
+        "what media changes beside the theme is not done"
     );
 }
 
 #[test]
 fn what_is_asked_of_the_pages_after_the_header_comes_too_late() {
     for name in [
+        "pdf-fontsdir",
         "pdf-page-layout",
         "pdf-page-margin",
         "pdf-page-size",
+        "pdf-theme",
+        "pdf-themesdir",
         "text-align",
     ] {
         let outcome = parse(&format!("= T\n\nBody.\n\n:{name}: left\n"));
@@ -372,23 +408,41 @@ fn an_attribute_that_asks_for_nothing_is_not_reported() {
 }
 
 #[test]
-fn an_abstract_is_reported_for_its_style_and_keeps_its_text() {
-    for (block, line) in [
-        ("[abstract]\nText.\n", 3),
-        ("[abstract]\n--\nText.\n--\n", 3),
-        // The block begins at its title, and the style is on the line below.
-        (".Title\n[abstract]\nText.\n", 4),
-        ("* a\n+\n[abstract]\nText.\n", 5),
+fn an_abstract_is_honoured_on_a_paragraph_and_an_open_block() {
+    for block in [
+        "[abstract]\nText.\n",
+        "[abstract]\n--\nText.\n--\n",
+        ".Title\n[abstract]\nText.\n",
+        "* a\n+\n[abstract]\nText.\n",
     ] {
         let outcome = parse(&format!("= T\n\n{block}"));
 
-        assert_eq!(outcome.skipped.len(), 1, "{block:?}: {:?}", outcome.skipped);
-        let reported = &outcome.skipped[0];
-        assert_eq!(reported.construct, r#"block style "abstract""#);
-        assert_eq!(reported.location.line, line, "{block:?}");
-        assert!(format!("{:?}", outcome.document).contains("Text."));
+        assert!(
+            outcome.skipped.is_empty(),
+            "{block:?}: {:?}",
+            outcome.skipped
+        );
+        let document = format!("{:?}", outcome.document);
+        assert!(
+            document.contains("Abstract") && document.contains("Text."),
+            "{block:?}"
+        );
     }
     assert!(skipped("= T\n\n[abstract]\n== Summary\n\nText.\n").is_empty());
+}
+
+#[test]
+fn abstract_on_a_block_that_cannot_be_one_is_reported() {
+    for block in [
+        "[abstract]\n====\nText.\n====\n",
+        "[abstract]\n----\nText.\n----\n",
+    ] {
+        assert_eq!(
+            skipped(&format!("= T\n\n{block}")),
+            [r#"block style "abstract""#],
+            "{block:?}"
+        );
+    }
 }
 
 #[test]

@@ -156,6 +156,31 @@ fn is_rule(border: &Border) -> bool {
         .all(|width| width.points() <= 0.0)
 }
 
+/// A double rule beside something, as an admonition's between its label and
+/// its text: two lines as thick as the rule, one that far to each side of
+/// where the single one would be, as the reference draws it.
+fn double_rule(border: &Border, fill: &str, sides: &str) -> Frame {
+    let width = border.widths.left.points();
+    let line = on_side(
+        &Border {
+            style: LineStyle::Solid,
+            ..*border
+        },
+        border.widths.left,
+        1.0,
+    );
+    Frame {
+        opening: format!(
+            "block(width: 100%{fill}, stroke: (left: {line}), outset: (left: {}), \
+             block(width: 100%, stroke: (left: {line}), outset: (left: {}), {sides}",
+            points(width),
+            points(-width),
+        ),
+        closing: "))",
+        taken: 0.0,
+    }
+}
+
 /// The blocks that draw `look`, whose content is `left` and `right` in from
 /// their sides. A double border is a block within a block.
 fn frame(look: &BoxLook, left: f64, right: f64) -> Frame {
@@ -174,30 +199,8 @@ fn frame(look: &BoxLook, left: f64, right: f64) -> Frame {
         )
     };
     match &look.border {
-        // A double rule beside something, as an admonition's between its label
-        // and its text: two lines as thick as the rule, one that far to each
-        // side of where the single one would be, as the reference draws it.
         Some(border) if border.style == LineStyle::Double && is_rule(border) => {
-            let width = border.widths.left.points();
-            let line = on_side(
-                &Border {
-                    style: LineStyle::Solid,
-                    ..*border
-                },
-                border.widths.left,
-                1.0,
-            );
-            Frame {
-                opening: format!(
-                    "block(width: 100%{fill}, stroke: (left: {line}), outset: (left: {}), \
-                     block(width: 100%, stroke: (left: {line}), outset: (left: {}), {}",
-                    points(width),
-                    points(-width),
-                    sides(left, right),
-                ),
-                closing: "))",
-                taken: 0.0,
-            }
+            double_rule(border, &fill, &sides(left, right))
         }
         Some(border) if border.style == LineStyle::Double => {
             let line = around(border, THIRD);

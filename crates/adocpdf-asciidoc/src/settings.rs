@@ -161,8 +161,17 @@ pub(crate) fn of_the_theme(
         page_layout: asked("pdf-page-layout"),
         page_margin: asked("pdf-page-margin"),
         text_alignment: asked("text-align"),
+        theme: asked("pdf-theme"),
+        themes_dir: asked("pdf-themesdir"),
+        fonts_dir: asked("pdf-fontsdir"),
+        media: asked("media"),
+        ..ThemeRequest::default()
     }
 }
+
+/// The attributes in whose value the theme puts the document's directory in
+/// the place of `{docdir}`.
+pub(crate) const WITH_DOCDIR: [&str; 3] = ["pdf-fontsdir", "pdf-theme", "pdf-themesdir"];
 
 /// Whether the document shows a footer, if it says.
 ///
@@ -177,12 +186,15 @@ pub(crate) fn shows_footer(attributes: &Attributes) -> Option<bool> {
 
 /// The attributes that mean nothing after the header, beside those of
 /// [`KEYS`]: what they decide is decided by then.
-const SETTLED: [&str; 14] = [
+const SETTLED: [&str; 17] = [
     "doctype",
     "notitle",
+    "pdf-fontsdir",
     "pdf-page-layout",
     "pdf-page-margin",
     "pdf-page-size",
+    "pdf-theme",
+    "pdf-themesdir",
     "preface-title",
     "showtitle",
     "text-align",
@@ -201,7 +213,11 @@ pub(crate) fn is_settled_by_the_header(name: &str) -> bool {
 
 /// What Asciidoctor PDF takes an attribute for, about the pages, the outline or
 /// the theme, and nothing here does.
-const UNHONOURED: [&str; 11] = [
+///
+/// `media` picks the theme where the document names none, and that is all it
+/// does here: what it changes about links, index pages and the sides of
+/// pages is not done, so it is still reported.
+const UNHONOURED: [&str; 8] = [
     "back-cover-image",
     "front-cover-image",
     "hyphens",
@@ -210,9 +226,6 @@ const UNHONOURED: [&str; 11] = [
     "outline-title",
     "outlinelevels",
     "pdf-folio-placement",
-    "pdf-fontsdir",
-    "pdf-theme",
-    "pdf-themesdir",
 ];
 
 /// How the names of more of them begin: those that are theme keys here, and

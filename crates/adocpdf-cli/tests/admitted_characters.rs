@@ -18,7 +18,7 @@
 
 use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentRenderer, ThemeRepository, ThemeRequest};
+use adocpdf_domain::ports::{Date, DocumentRenderer, NoThemeFiles, ThemeRepository, ThemeRequest};
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::emitter::emit;
 use adocpdf_typst::fonts::Fonts;
@@ -37,7 +37,7 @@ fn render(text: &str) -> Rendered {
         text.to_owned(),
     ))));
     let themes = ShippedThemes::new()
-        .load(&ThemeRequest::default())
+        .load(&ThemeRequest::default(), &NoThemeFiles)
         .expect("the built-in themes load")
         .themes;
     let plan = plan_document(&document, &themes).expect("a one-paragraph document plans");
@@ -48,7 +48,7 @@ fn render(text: &str) -> Rendered {
 
     Rendered {
         markup: emit(&plan, &Fonts::load(plan.fonts()).unwrap()).markup,
-        extracted: pdf_extract::extract_text_from_mem(&pdf).expect("the PDF can be read back"),
+        extracted: pdf_extract::extract_text_from_mem(&pdf.pdf).expect("the PDF can be read back"),
     }
 }
 

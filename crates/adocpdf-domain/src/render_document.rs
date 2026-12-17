@@ -2,12 +2,16 @@
 
 use std::path::PathBuf;
 
+use adocpdf_core::document::Block;
+
 use crate::document_plan::plan_document;
 use crate::error::DomainError;
+use crate::error::SourceLocation;
 use crate::ports::{
     Clock, DocumentParser, DocumentRenderer, SkippedConstruct, SourceStore, ThemeRepository,
 };
 use crate::sandbox::{PathResolver, ProjectRoot, SandboxedPath};
+use crate::theme_files::ConfinedThemeFiles;
 
 /// What the caller asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +22,9 @@ pub struct RenderRequest {
     pub output: PathBuf,
     /// The directory both must sit inside.
     pub project_root: PathBuf,
+    /// The theme to use, whatever the document asks for: a name, or a file
+    /// relative to where the program runs.
+    pub theme: Option<String>,
 }
 
 /// What happened.
@@ -111,13 +118,37 @@ impl<'a> RenderDocument<'a> {
         let source = self.sources.read(&input)?;
         let outcome = self.parser.parse(&source, input.as_requested(), today)?;
 
-        let loaded = self.themes.load(&outcome.theme)?;
+        let mut asked = outcome.theme;
+        asked.command_line.clone_from(&request.theme);
+        asked.document_dir = request
+            .input
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        section_themes(outcome.document.body(), &mut asked.sections);
+        let files = ConfinedThemeFiles::new(&root, self.resolver, self.sources);
+        let loaded = self.themes.load(&asked, &files)?;
         let plan = plan_document(&outcome.document, &loaded.themes)?;
+
+        let rendered = self.renderer.render(&plan, input.as_requested(), today)?;
         let mut skipped = outcome.skipped;
         skipped.extend(loaded.skipped);
-        skipped.sort_by_key(|skip| (skip.location.line, skip.location.column));
+        skipped.extend(
+            rendered
+                .missing
+                .iter()
+                .map(|&letter| missing(letter, &source)),
+        );
+        // The document's own first, in its order; then each theme file's.
+        skipped.sort_by(|one, other| {
+            (&one.file, one.location.line, one.location.column).cmp(&(
+                &other.file,
+                other.location.line,
+                other.location.column,
+            ))
+        });
 
-        let bytes = self.renderer.render(&plan, input.as_requested(), today)?;
+        let bytes = rendered.pdf;
         self.sources.write(&output, &bytes)?;
 
         Ok(RenderReport {
@@ -127,6 +158,45 @@ impl<'a> RenderDocument<'a> {
             forced_page_breaks: plan.forced_page_breaks(),
         })
     }
+}
+
+/// Adds to `names` each theme a part or a section in `blocks` names, once.
+fn section_themes(blocks: &[Block], names: &mut Vec<String>) {
+    for block in blocks {
+        let (theme, body) = match block {
+            Block::Part(part) => (part.theme(), part.body()),
+            Block::Section(section) => (section.theme(), section.body()),
+            _ => continue,
+        };
+        if let Some(theme) = theme
+            && !names.iter().any(|name| name == theme.as_str())
+        {
+            names.push(theme.as_str().to_owned());
+        }
+        section_themes(body, names);
+    }
+}
+
+/// The report of a character no typeface has, where the source first has it.
+fn missing(letter: char, source: &str) -> SkippedConstruct {
+    let location = source
+        .lines()
+        .enumerate()
+        .find_map(|(index, line)| {
+            let column = line.chars().position(|other| other == letter)?;
+            Some(SourceLocation::new(
+                u32::try_from(index + 1).unwrap_or(u32::MAX),
+                u32::try_from(column + 1).unwrap_or(u32::MAX),
+            ))
+        })
+        .unwrap_or(SourceLocation::START);
+    SkippedConstruct::in_document(
+        format!(
+            "character {letter:?} (U+{:04X}), which no typeface has",
+            u32::from(letter)
+        ),
+        location,
+    )
 }
 
 #[cfg(test)]
@@ -139,8 +209,9 @@ mod tests {
 
     use super::*;
     use crate::document_plan::LayoutPlan;
-    use crate::error::SourceLocation;
-    use crate::ports::{Asked, Date, LoadedThemes, ParseOutcome, ThemeRequest};
+    use crate::ports::{
+        Asked, Date, LoadedThemes, ParseOutcome, Rendered, ThemeFiles, ThemeRequest,
+    };
     use crate::sandbox::ResolutionError;
 
     /// Resolves anything under `/project`, and nothing else.
@@ -161,6 +232,7 @@ mod tests {
         source: Result<String, DomainError>,
         writes: RefCell<Vec<(PathBuf, usize)>>,
         write_result: Result<(), DomainError>,
+        themes: RefCell<Vec<(PathBuf, Vec<u8>)>>,
     }
 
     impl FakeStore {
@@ -168,6 +240,7 @@ mod tests {
             Self {
                 source: Ok(source.to_owned()),
                 writes: RefCell::new(Vec::new()),
+                themes: RefCell::new(Vec::new()),
                 write_result: Ok(()),
             }
         }
@@ -176,6 +249,7 @@ mod tests {
             Self {
                 source: Err(error),
                 writes: RefCell::new(Vec::new()),
+                themes: RefCell::new(Vec::new()),
                 write_result: Ok(()),
             }
         }
@@ -184,6 +258,7 @@ mod tests {
             Self {
                 source: Ok("= Title\n".to_owned()),
                 writes: RefCell::new(Vec::new()),
+                themes: RefCell::new(Vec::new()),
                 write_result: Err(error),
             }
         }
@@ -196,6 +271,17 @@ mod tests {
     impl SourceStore for FakeStore {
         fn read(&self, _path: &SandboxedPath) -> Result<String, DomainError> {
             self.source.clone()
+        }
+
+        fn read_bytes(&self, path: &SandboxedPath, _limit: u64) -> Result<Vec<u8>, DomainError> {
+            self.themes
+                .borrow()
+                .iter()
+                .find(|(at, _)| at == path.as_path())
+                .map(|(_, bytes)| bytes.clone())
+                .ok_or_else(|| DomainError::InputNotFound {
+                    path: path.as_requested().to_owned(),
+                })
         }
 
         fn write(&self, path: &SandboxedPath, bytes: &[u8]) -> Result<(), DomainError> {
@@ -243,34 +329,49 @@ mod tests {
         }
     }
 
-    /// Reports whatever page size it is asked for.
-    struct FakeThemes(Result<ThemeSet, DomainError>);
+    /// Reports whatever page size it is asked for, and the first line of the
+    /// file its theme names.
+    struct FakeThemes(Result<ThemeSet, DomainError>, RefCell<Option<ThemeRequest>>);
 
     impl ThemeRepository for FakeThemes {
-        fn load(&self, request: &ThemeRequest) -> Result<LoadedThemes, DomainError> {
+        fn load(
+            &self,
+            request: &ThemeRequest,
+            files: &dyn ThemeFiles,
+        ) -> Result<LoadedThemes, DomainError> {
+            *self.1.borrow_mut() = Some(request.clone());
+            let mut skipped: Vec<SkippedConstruct> = request
+                .page_size
+                .iter()
+                .map(|asked| SkippedConstruct::in_document(asked.value.clone(), asked.location))
+                .collect();
+            if let Some(name) = &request.command_line {
+                let bytes = files.read(Path::new(name), 100)?;
+                skipped.push(SkippedConstruct {
+                    construct: String::from_utf8(bytes).unwrap(),
+                    location: SourceLocation::new(3, 1),
+                    file: Some(name.clone()),
+                });
+            }
             Ok(LoadedThemes {
                 themes: self.0.clone()?,
-                skipped: request
-                    .page_size
-                    .iter()
-                    .map(|asked| SkippedConstruct {
-                        construct: asked.value.clone(),
-                        location: asked.location,
-                    })
-                    .collect(),
+                skipped,
             })
         }
     }
 
     struct FakeRenderer {
-        result: Result<Vec<u8>, DomainError>,
+        result: Result<Rendered, DomainError>,
         seen_date: RefCell<Option<Date>>,
     }
 
     impl FakeRenderer {
         fn producing(bytes: &[u8]) -> Self {
             Self {
-                result: Ok(bytes.to_vec()),
+                result: Ok(Rendered {
+                    pdf: bytes.to_vec(),
+                    missing: Vec::new(),
+                }),
                 seen_date: RefCell::new(None),
             }
         }
@@ -289,7 +390,7 @@ mod tests {
             _plan: &LayoutPlan,
             _origin: &str,
             today: Date,
-        ) -> Result<Vec<u8>, DomainError> {
+        ) -> Result<Rendered, DomainError> {
             *self.seen_date.borrow_mut() = Some(today);
             self.result.clone()
         }
@@ -318,6 +419,7 @@ mod tests {
             input: PathBuf::from("/project/book.adoc"),
             output: PathBuf::from("/project/book.pdf"),
             project_root: PathBuf::from("/project"),
+            theme: None,
         }
     }
 
@@ -334,7 +436,7 @@ mod tests {
             Self {
                 store: FakeStore::holding("= Report\n"),
                 parser: FakeParser::producing(a_document(), Vec::new()),
-                themes: FakeThemes(Ok(ThemeSet::default())),
+                themes: FakeThemes(Ok(ThemeSet::default()), RefCell::default()),
                 renderer: FakeRenderer::producing(b"%PDF-1.7 fake"),
                 clock: FixedClock(a_date()),
             }
@@ -351,6 +453,99 @@ mod tests {
             )
             .execute(&a_request())
         }
+
+        fn run_with(&self, request: &RenderRequest) -> Result<RenderReport, DomainError> {
+            RenderDocument::new(
+                &FakeResolver,
+                &self.store,
+                &self.parser,
+                &self.themes,
+                &self.renderer,
+                &self.clock,
+            )
+            .execute(request)
+        }
+    }
+
+    #[test]
+    fn the_theme_is_told_what_the_command_line_names_and_where_the_document_is() {
+        let fixture = Fixture::new();
+        fixture
+            .store
+            .themes
+            .borrow_mut()
+            .push((PathBuf::from("/project/my-theme.yml"), b"a key".to_vec()));
+        let request = RenderRequest {
+            theme: Some("/project/my-theme.yml".to_owned()),
+            ..a_request()
+        };
+
+        let report = fixture.run_with(&request).unwrap();
+
+        let asked = fixture.themes.1.borrow().clone().unwrap();
+        assert_eq!(asked.command_line.as_deref(), Some("/project/my-theme.yml"));
+        assert_eq!(asked.document_dir, PathBuf::from("/project"));
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].construct, "a key");
+        assert_eq!(
+            report.skipped[0].file.as_deref(),
+            Some("/project/my-theme.yml")
+        );
+    }
+
+    #[test]
+    fn a_theme_file_outside_the_root_stops_the_render() {
+        let fixture = Fixture::new();
+        let request = RenderRequest {
+            theme: Some("/elsewhere/my-theme.yml".to_owned()),
+            ..a_request()
+        };
+
+        let error = fixture.run_with(&request).unwrap_err();
+
+        assert!(
+            matches!(error, DomainError::PathOutsideRoot { .. }),
+            "{error}"
+        );
+        assert!(fixture.store.wrote_nothing());
+    }
+
+    #[test]
+    fn a_character_no_typeface_has_is_reported_where_the_source_first_has_it() {
+        let mut fixture = Fixture::new();
+        fixture.store = FakeStore::holding("= Report\n\nOne 日 and 本.\nTwo 日.\n");
+        fixture.renderer = FakeRenderer {
+            result: Ok(Rendered {
+                pdf: b"%PDF".to_vec(),
+                missing: vec!['日', '本', '☃'],
+            }),
+            seen_date: RefCell::new(None),
+        };
+
+        let report = fixture.run().unwrap();
+
+        let found: Vec<_> = report
+            .skipped
+            .iter()
+            .map(|skip| (skip.construct.as_str(), skip.location))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    "character '☃' (U+2603), which no typeface has",
+                    SourceLocation::START
+                ),
+                (
+                    "character '日' (U+65E5), which no typeface has",
+                    SourceLocation::new(3, 5)
+                ),
+                (
+                    "character '本' (U+672C), which no typeface has",
+                    SourceLocation::new(3, 11)
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -392,6 +587,7 @@ mod tests {
         let skipped = vec![SkippedConstruct {
             construct: "table".to_owned(),
             location: SourceLocation::new(9, 1),
+            file: None,
         }];
         let fixture = Fixture {
             parser: FakeParser::producing(a_document(), skipped.clone()),
@@ -409,6 +605,7 @@ mod tests {
         let skip = |construct: &str, line| SkippedConstruct {
             construct: construct.to_owned(),
             location: SourceLocation::new(line, 1),
+            file: None,
         };
         let mut parser =
             FakeParser::producing(a_document(), vec![skip("a cover", 2), skip("a table", 9)]);
@@ -454,9 +651,10 @@ mod tests {
         ));
         let fixture = Fixture {
             parser: FakeParser::producing(document, Vec::new()),
-            themes: FakeThemes(Ok(
-                ThemeSet::default().with(ThemeId::new("wide").unwrap(), wide)
-            )),
+            themes: FakeThemes(
+                Ok(ThemeSet::default().with(ThemeId::new("wide").unwrap(), wide)),
+                RefCell::default(),
+            ),
             ..Fixture::new()
         };
 
@@ -500,10 +698,13 @@ mod tests {
     #[test]
     fn an_invalid_theme_leaves_no_output_file() {
         let fixture = Fixture {
-            themes: FakeThemes(Err(DomainError::InvalidTheme {
-                id: "narrow".to_owned(),
-                reason: "margins leave no printable width".to_owned(),
-            })),
+            themes: FakeThemes(
+                Err(DomainError::InvalidTheme {
+                    id: "narrow".to_owned(),
+                    reason: "margins leave no printable width".to_owned(),
+                }),
+                RefCell::default(),
+            ),
             ..Fixture::new()
         };
 
@@ -565,7 +766,7 @@ mod tests {
     fn an_input_outside_the_project_root_is_refused_before_anything_is_read() {
         let store = FakeStore::holding("= Report\n");
         let parser = FakeParser::producing(a_document(), Vec::new());
-        let themes = FakeThemes(Ok(ThemeSet::default()));
+        let themes = FakeThemes(Ok(ThemeSet::default()), RefCell::default());
         let renderer = FakeRenderer::producing(b"%PDF");
         let clock = FixedClock(a_date());
 
@@ -574,6 +775,7 @@ mod tests {
                 input: PathBuf::from("/elsewhere/book.adoc"),
                 output: PathBuf::from("/project/book.pdf"),
                 project_root: PathBuf::from("/project"),
+                theme: None,
             })
             .unwrap_err();
 
@@ -601,6 +803,7 @@ mod tests {
             input: PathBuf::from("/project/book.adoc"),
             output: PathBuf::from("/elsewhere/book.pdf"),
             project_root: PathBuf::from("/project"),
+            theme: None,
         })
         .unwrap_err();
 
@@ -624,6 +827,7 @@ mod tests {
             input: PathBuf::from("/nowhere/book.adoc"),
             output: PathBuf::from("/nowhere/book.pdf"),
             project_root: PathBuf::from("/nowhere"),
+            theme: None,
         })
         .unwrap_err();
 

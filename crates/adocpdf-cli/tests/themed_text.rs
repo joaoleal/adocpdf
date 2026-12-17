@@ -233,3 +233,18 @@ fn a_section_whose_theme_only_colours_the_page_has_pages_of_that_colour() {
         ]
     );
 }
+
+#[test]
+fn larger_text_in_a_line_leaves_the_lines_evenly_apart() {
+    let words = "word ".repeat(30);
+    let pages = layout::render(&format!(
+        "{words}[.big]#bigger words# {words}[.small]#smaller words# {words}\n"
+    ));
+    let lines = pages[0].lines();
+    assert!(lines.len() > 4, "{lines:?}");
+
+    let gaps: Vec<f64> = lines.windows(2).map(|pair| pair[1].y - pair[0].y).collect();
+    for gap in &gaps {
+        assert!((gap - gaps[0]).abs() < 0.01, "{gaps:?}");
+    }
+}

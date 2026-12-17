@@ -5,7 +5,7 @@
 //! from the first file a theme extends to the theme itself, each value taking
 //! the place of the one before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::arithmetic;
@@ -67,6 +67,19 @@ pub(crate) struct Setting {
     /// What it had in the files that ship, before an author's file gave it
     /// another. It is what counts when the author's means nothing.
     pub(crate) shipped: Option<Value>,
+    /// Whether an author's file gave it, and not one that ships.
+    pub(crate) authored: bool,
+}
+
+/// A name an author's file used that has a newer one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Renamed {
+    /// The name as written, flat.
+    pub(crate) old: String,
+    /// The name it is read as.
+    pub(crate) new: String,
+    /// Where it was written.
+    pub(crate) place: Place,
 }
 
 /// A variable a file names and no key before it has.
@@ -91,6 +104,11 @@ pub(crate) struct Settings {
     pub(crate) fallbacks: Vec<String>,
     /// The variables nothing could be put in the place of.
     pub(crate) unknown: Vec<UnknownVariable>,
+    /// The old names an author's files used.
+    pub(crate) renamed: Vec<Renamed>,
+    /// The keys some value took as a variable, which makes them more than
+    /// unknown keys.
+    pub(crate) variables: BTreeSet<String>,
 }
 
 /// A file whose keys are being read.
@@ -118,6 +136,22 @@ impl Settings {
         self.get(key)
             .map(|setting| &setting.value)
             .filter(|value| **value != Value::Null)
+    }
+
+    /// Gives `key` a value no file has given it yet: where Asciidoctor PDF
+    /// begins a theme of an author's that extends nothing.
+    pub(crate) fn begin_with(&mut self, key: &str, value: Value) {
+        self.values
+            .entry(key.to_owned())
+            .or_insert_with(|| Setting {
+                value,
+                place: Place {
+                    file: Rc::from("(the start of every theme)"),
+                    line: 0,
+                },
+                shipped: None,
+                authored: false,
+            });
     }
 
     /// Every key that has a value, in order.
@@ -156,6 +190,16 @@ impl Settings {
             (_, "font_fallbacks") => self.read_fallbacks(node, file),
             (Kind::Map(entries), _) => {
                 let category = renamed(&RENAMED_CATEGORIES, key).unwrap_or(key);
+                if category != key && !file.ships {
+                    self.renamed.push(Renamed {
+                        old: key.to_owned(),
+                        new: category.to_owned(),
+                        place: Place {
+                            file: Rc::clone(&file.name),
+                            line: node.line,
+                        },
+                    });
+                }
                 for (name, node) in entries {
                     // The name of a role is an author's own, hyphens and all.
                     let name = if category == "role" {
@@ -171,14 +215,22 @@ impl Settings {
     }
 
     fn set(&mut self, key: &str, node: &Node, file: &File) {
-        let key = if file.literal {
-            key.to_owned()
-        } else {
-            current_name(key)
-        };
         let place = Place {
             file: Rc::clone(&file.name),
             line: node.line,
+        };
+        let key = if file.literal {
+            key.to_owned()
+        } else {
+            let new = current_name(key);
+            if new != key && !file.ships {
+                self.renamed.push(Renamed {
+                    old: key.to_owned(),
+                    new: new.clone(),
+                    place: place.clone(),
+                });
+            }
+            new
         };
         let given = node.to_value();
         let value = if key.ends_with("_color") {
@@ -213,6 +265,7 @@ impl Settings {
                 value,
                 place,
                 shipped,
+                authored: !file.ships,
             },
         );
     }
@@ -344,7 +397,9 @@ impl Settings {
                 .get(&renamed.unwrap_or_else(|| current_name(&key)))
         });
         if let Some(setting) = setting {
-            return setting.value.clone();
+            let value = setting.value.clone();
+            self.variables.insert(key);
+            return value;
         }
         let name = format!("${name}");
         self.unknown.push(UnknownVariable {

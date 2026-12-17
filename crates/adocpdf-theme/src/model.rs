@@ -189,7 +189,7 @@ fn ranked(reader: &Reader<'_>, category: &str, rank: u8) -> TextChange {
     let mut text = reader.change(&[&own, category]);
     text.family = text
         .family
-        .or_else(|| reader.read("base_font_family", reader::family));
+        .or_else(|| reader.read("base_font_family", |value| reader.family(value)));
     text.size = text.size.or_else(|| {
         reader
             .read("base_font_size", reader::length)

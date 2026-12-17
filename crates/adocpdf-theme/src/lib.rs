@@ -7,7 +7,7 @@
 //! A theme goes through four steps. `yaml` turns a file into a tree of words.
 //! `settings` makes one flat list of keys out of it and of every file it
 //! extends, with variables and arithmetic done. `reader` checks one value at a
-//! time. `model` puts the checked values into [`Theme`](adocpdf_core::theme::Theme).
+//! time. `model` puts the checked values into [`Theme`].
 #![cfg_attr(
     test,
     allow(
@@ -20,22 +20,35 @@
 
 mod arithmetic;
 mod asked;
+mod catalog;
+mod keys;
 mod library;
 mod model;
 mod page;
 mod reader;
+mod report;
 mod settings;
 mod shipped;
 mod value;
 mod yaml;
 
+use std::path::{Path, PathBuf};
+
 use adocpdf_core::fonts::FontCatalog;
-use adocpdf_core::theme::{ThemeId, ThemeSet};
-use adocpdf_domain::error::DomainError;
-use adocpdf_domain::ports::{LoadedThemes, ThemeRepository, ThemeRequest};
+use adocpdf_core::theme::{Theme, ThemeId, ThemeSet};
+use adocpdf_domain::error::{DomainError, SourceLocation};
+use adocpdf_domain::ports::{
+    Asked, LoadedThemes, SkippedConstruct, ThemeFiles, ThemeRepository, ThemeRequest,
+};
+
+use crate::catalog::{FontDir, Fonts};
+use crate::library::{Found, Origin};
 
 /// The theme of a document that names none.
 pub const DEFAULT: &str = "default";
+
+/// The theme of a document that names none and is to be printed.
+const FOR_PRINT: &str = "default-for-print";
 
 /// The theme with the page on its side. It changes the page, so a section that
 /// declares it starts a new one.
@@ -45,7 +58,7 @@ pub const WIDE: &str = "wide";
 /// declares it goes on where the one before ended.
 pub const LARGE_PRINT: &str = "large-print";
 
-/// Supplies the themes that ship with the program.
+/// Supplies the themes that ship with the program, and those of an author's.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShippedThemes;
 
@@ -58,23 +71,215 @@ impl ShippedThemes {
 }
 
 impl ThemeRepository for ShippedThemes {
-    fn load(&self, request: &ThemeRequest) -> Result<LoadedThemes, DomainError> {
-        let (default, mut fonts, skipped) = asked::theme(DEFAULT, request, FontCatalog::new())?;
+    fn load(
+        &self,
+        request: &ThemeRequest,
+        files: &dyn ThemeFiles,
+    ) -> Result<LoadedThemes, DomainError> {
+        let places = Places::of(request);
+        let (name, found, mut skipped) = document_theme(request, &places, files)?;
+        let mut fonts = Fonts::new(files);
+        let catalog = fonts.add(
+            FontCatalog::new(),
+            &found.settings,
+            &name,
+            &places.font_dirs(found.dir.as_deref()),
+        )?;
+        let (catalog, missing) = catalog::with_fallbacks(catalog, &found.settings);
+        skipped.extend(missing.iter().map(|family| {
+            SkippedConstruct::in_document(
+                format!("font family {family:?}, which the theme falls back on and this build leaves out"),
+                SourceLocation::START,
+            )
+        }));
+        let (default, refused) = asked::theme(&found.settings, &name, request)?;
+        skipped.extend(refused);
         let mut themes = ThemeSet::new(default);
-        // A section with a theme of its own has the page of that theme, and not
-        // the one the document asks for.
-        let unchanged = ThemeRequest::default();
-        for name in [WIDE, LARGE_PRINT] {
-            let (theme, with_its_fonts, _) = asked::theme(name, &unchanged, fonts)?;
-            fonts = with_its_fonts;
-            let id = ThemeId::new(name).map_err(|error| invalid(name, &error))?;
+        let mut catalog = catalog;
+        for name in sections(request) {
+            let Some((theme, with_its_fonts, refused)) =
+                section_theme(&name, &places, files, &mut fonts, catalog.clone())?
+            else {
+                continue;
+            };
+            catalog = with_its_fonts;
+            skipped.extend(refused);
+            let id = ThemeId::new(&name).map_err(|error| invalid(&name, &error))?;
             themes = themes.with(id, theme);
         }
         Ok(LoadedThemes {
-            themes: themes.with_fonts(fonts),
+            themes: themes.with_fonts(catalog::with_stand_ins(catalog)),
             skipped,
         })
     }
+}
+
+/// The names of the themes a section may have: those the sections name, and
+/// the two that ship for them.
+fn sections(request: &ThemeRequest) -> Vec<String> {
+    let mut names = request.sections.clone();
+    for name in [WIDE, LARGE_PRINT] {
+        if !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+/// Where a document's themes and fonts are, as it says.
+struct Places {
+    /// The directory the document is in, never empty.
+    document_dir: PathBuf,
+    /// Its themes directory, as a path.
+    themes_dir: Option<PathBuf>,
+    /// Its fonts directories, where it names them.
+    fonts_dirs: Option<Vec<FontDir>>,
+}
+
+impl Places {
+    fn of(request: &ThemeRequest) -> Self {
+        let document_dir = if request.document_dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            request.document_dir.clone()
+        };
+        let mut places = Self {
+            document_dir,
+            themes_dir: None,
+            fonts_dirs: None,
+        };
+        places.themes_dir = request
+            .themes_dir
+            .as_ref()
+            .map(|asked| places.in_document(&Self::with_docdir(&asked.value)));
+        places.fonts_dirs = request.fonts_dir.as_ref().map(|asked| {
+            catalog::dirs_named(&Self::with_docdir(&asked.value), |dir| {
+                places.in_document(dir)
+            })
+        });
+        places
+    }
+
+    /// `value` with its first `{docdir}` the document's directory, as the
+    /// reference has it. Every path a document writes is relative to that
+    /// directory already, so here it is `.`.
+    fn with_docdir(value: &str) -> String {
+        value.replacen("{docdir}", ".", 1)
+    }
+
+    /// A path the document writes: relative to the document, so that a render
+    /// does not depend on where it is run from.
+    fn in_document(&self, path: &str) -> PathBuf {
+        library::normal(&self.document_dir.join(path))
+    }
+
+    /// Where the fonts of a theme in `theme_dir` are looked for.
+    fn font_dirs(&self, theme_dir: Option<&Path>) -> Vec<FontDir> {
+        self.fonts_dirs
+            .clone()
+            .unwrap_or_else(|| catalog::dirs_of(theme_dir))
+    }
+}
+
+/// The document's theme: its name, what it says, and what to report of
+/// choosing it.
+///
+/// A theme that cannot be found or read is reported, and the default is used
+/// in its place, as the reference does.
+fn document_theme(
+    request: &ThemeRequest,
+    places: &Places,
+    files: &dyn ThemeFiles,
+) -> Result<(String, Found, Vec<SkippedConstruct>), DomainError> {
+    let themes_dir = places.themes_dir.as_deref();
+    let (name, origin, dir, asked) = match (&request.command_line, &request.theme) {
+        (Some(name), _) => {
+            let (origin, dir) = Origin::find(name, themes_dir);
+            (name.clone(), origin, dir, Asking::CommandLine)
+        }
+        (None, Some(asked)) => {
+            let beside =
+                library::names_a_file(&asked.value).then_some(places.document_dir.as_path());
+            let (origin, dir) = Origin::find(&asked.value, themes_dir.or(beside));
+            (asked.value.clone(), origin, dir, Asking::Document(asked))
+        }
+        (None, None) => {
+            let printed = request
+                .media
+                .as_ref()
+                .is_some_and(|media| media.value != "screen");
+            let name = if printed { FOR_PRINT } else { DEFAULT };
+            let (origin, dir) = Origin::find(name, None);
+            (name.to_owned(), origin, dir, Asking::Nobody)
+        }
+    };
+    match library::load(&origin, dir.as_deref(), files) {
+        Ok(found) => Ok((name, found, Vec::new())),
+        Err(failure) => {
+            let reason = failure.reason()?;
+            let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, files).map_err(
+                |failure| invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string())),
+            )?;
+            Ok((
+                DEFAULT.to_owned(),
+                found,
+                vec![asked.refused(&name, &reason)],
+            ))
+        }
+    }
+}
+
+/// Who named the document's theme.
+enum Asking<'a> {
+    CommandLine,
+    Document(&'a Asked),
+    Nobody,
+}
+
+impl Asking<'_> {
+    /// The report of a theme called `name` that could not be had.
+    fn refused(&self, name: &str, reason: &str) -> SkippedConstruct {
+        let (what, location) = match self {
+            Self::CommandLine => ("option \"--theme\"".to_owned(), SourceLocation::START),
+            Self::Document(asked) => ("attribute \"pdf-theme\"".to_owned(), asked.location),
+            Self::Nobody => ("the theme".to_owned(), SourceLocation::START),
+        };
+        SkippedConstruct::in_document(
+            format!("{what} with value {name:?} ({reason}; the default theme is used)"),
+            location,
+        )
+    }
+}
+
+/// A theme a section names, with the fonts it brings added to `catalog`, and
+/// its report; nothing where there is no such theme, which planning reports
+/// with the section.
+fn section_theme(
+    name: &str,
+    places: &Places,
+    files: &dyn ThemeFiles,
+    fonts: &mut Fonts<'_>,
+    catalog: FontCatalog,
+) -> Result<Option<(Theme, FontCatalog, Vec<SkippedConstruct>)>, DomainError> {
+    let (origin, dir) = Origin::find(name, places.themes_dir.as_deref());
+    let found = match library::load(&origin, dir.as_deref(), files) {
+        Ok(found) => found,
+        Err(library::Failure::Missing(_)) => return Ok(None),
+        Err(failure) => {
+            let reason = failure.reason()?;
+            return Err(invalid(name, &reason));
+        }
+    };
+    let catalog = fonts.add(
+        catalog,
+        &found.settings,
+        name,
+        &places.font_dirs(found.dir.as_deref()),
+    )?;
+    // A section with a theme of its own has the page of that theme, and not
+    // the one the document asks for.
+    let (theme, refused) = asked::theme(&found.settings, name, &ThemeRequest::default())?;
+    Ok(Some((theme, catalog, refused)))
 }
 
 /// Refuses the theme called `name`.
@@ -92,6 +297,8 @@ mod tests {
     use adocpdf_core::presentation::Alignment;
     use adocpdf_core::style::{Color, Distance, FontStyle, Place, Size};
     use adocpdf_core::theme::Theme;
+
+    use adocpdf_domain::ports::NoThemeFiles;
 
     use super::*;
     use crate::model::Page;
@@ -200,7 +407,7 @@ mod tests {
 
     fn themes() -> ThemeSet {
         ShippedThemes::new()
-            .load(&ThemeRequest::default())
+            .load(&ThemeRequest::default(), &NoThemeFiles)
             .unwrap()
             .themes
     }
@@ -268,13 +475,16 @@ mod tests {
     #[test]
     fn the_page_a_document_asks_for_is_not_that_of_a_section_with_its_own_theme() {
         let request = ThemeRequest {
-            page_size: Some(adocpdf_domain::ports::Asked {
+            page_size: Some(Asked {
                 value: "A5".to_owned(),
-                location: adocpdf_domain::error::SourceLocation::new(2, 1),
+                location: SourceLocation::new(2, 1),
             }),
             ..ThemeRequest::default()
         };
-        let asked = ShippedThemes::new().load(&request).unwrap().themes;
+        let asked = ShippedThemes::new()
+            .load(&request, &NoThemeFiles)
+            .unwrap()
+            .themes;
         let wide = ThemeId::new(WIDE).unwrap();
         let width = |theme: &Theme| theme.geometry().width();
 

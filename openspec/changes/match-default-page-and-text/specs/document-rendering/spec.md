@@ -71,9 +71,7 @@ theme's used. A section with a theme of its own SHALL keep that theme's page.
 - **THEN** its theme's size is used
 - **AND** the attribute is named in the skipped report, with its location
 
-## MODIFIED Requirements
-
-### Requirement: Presentation attributes nothing acts on are reported
+### Requirement: Attributes this system does not act on are reported
 
 A document attribute that asks Asciidoctor PDF for something about the title
 page, the outline, the page or the theme that this system does not do SHALL be
@@ -84,3 +82,14 @@ named in the skipped report, with its location.
 - **WHEN** a document sets `front-cover-image`
 - **THEN** it renders without a cover
 - **AND** the attribute is named in the skipped report
+
+## REMOVED Requirements
+
+### Requirement: Presentation attributes nothing acts on are reported
+
+**Reason**: A document now sets its own page size, so the scenario that
+reported `pdf-page-size` no longer holds, and a MODIFIED block cannot drop it.
+The requirement is set again, unchanged but for its example, as "Attributes
+this system does not act on are reported".
+**Migration**: None; the same attributes are reported, less the four a
+document now sets.
