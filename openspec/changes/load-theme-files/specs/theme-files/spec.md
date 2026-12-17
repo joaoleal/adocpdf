@@ -112,8 +112,16 @@ mean that file. `{docdir}` SHALL be the document's directory.
 
 #### Scenario: The command line wins
 
-- **WHEN** that document is rendered with `--theme default-sans`
+- **WHEN** a document whose header sets `pdf-theme` to `themes/my-theme.yml` is
+  rendered with `--theme default-sans`
 - **THEN** the theme that ships under that name is used
+
+#### Scenario: The command line's name in the themes directory
+
+- **WHEN** a header sets `pdf-themesdir` and the document is rendered with
+  `--theme default-sans`
+- **THEN** `default-sans-theme.yml` is looked for in that directory, as there,
+  and where it is not found the default theme is used and the report says so
 
 #### Scenario: A theme that cannot be found
 

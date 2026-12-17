@@ -14,6 +14,8 @@ use typst::model::{Document as _, Numbering, NumberingPattern};
 use typst::utils::PicoStr;
 use typst_layout::{Page, PagedDocument};
 
+use adocpdf_core::fonts::FontCatalog;
+
 use crate::emitter::{Emitted, emit};
 use crate::fonts::Fonts;
 use crate::page::label_of;
@@ -50,7 +52,7 @@ impl DocumentRenderer for TypstRenderer {
         let fonts = Fonts::load(plan.fonts())
             .map_err(|error| failed(format!("{:?} cannot be read as a font", error.file)))?;
         let emitted = emit(plan, &fonts);
-        ensure_faces(&emitted, &fonts).map_err(failed)?;
+        ensure_faces(&emitted, &fonts, plan.fonts()).map_err(failed)?;
         let world = InMemoryWorld::new(emitted.markup, fonts, today);
 
         // Warnings are discarded rather than reported. Every one would be about
@@ -81,11 +83,16 @@ impl DocumentRenderer for TypstRenderer {
 ///
 /// The engine would take the closest face there is and say nothing, so a bold
 /// word would not be bold and a reader would not know.
-fn ensure_faces(emitted: &Emitted, fonts: &Fonts) -> Result<(), String> {
+/// Where the theme names a family it does not have, `catalog` says so, and
+/// so does the refusal.
+fn ensure_faces(emitted: &Emitted, fonts: &Fonts, catalog: &FontCatalog) -> Result<(), String> {
     for (family, style) in &emitted.faces {
         if !fonts.provides_family(family) {
+            let place = catalog
+                .place_named(family)
+                .map_or_else(String::new, |place| format!(" ({place})"));
             return Err(format!(
-                "the theme names the font family {:?}, which no font provides",
+                "the theme names the font family {:?}, which no font provides{place}",
                 family.as_str()
             ));
         }

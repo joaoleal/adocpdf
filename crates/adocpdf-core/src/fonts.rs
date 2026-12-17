@@ -54,6 +54,9 @@ pub struct FontFace {
 pub struct FontCatalog {
     families: BTreeMap<FontFamily, BTreeMap<FontStyle, FontFace>>,
     fallbacks: Vec<FontFamily>,
+    /// Where a theme names a family the catalog does not have: the theme stops
+    /// only if text is set in it, as the reference does, and then says where.
+    named: BTreeMap<FontFamily, String>,
 }
 
 impl FontCatalog {
@@ -104,6 +107,20 @@ impl FontCatalog {
     pub fn fallbacks(&self) -> &[FontFamily] {
         &self.fallbacks
     }
+
+    /// Records `place` as where a theme names `family`, unless a place is
+    /// already recorded for it.
+    #[must_use]
+    pub fn with_place_named(mut self, family: FontFamily, place: String) -> Self {
+        self.named.entry(family).or_insert(place);
+        self
+    }
+
+    /// Where a theme names `family`, as recorded.
+    #[must_use]
+    pub fn place_named(&self, family: &FontFamily) -> Option<&str> {
+        self.named.get(family).map(String::as_str)
+    }
 }
 
 #[cfg(test)]
@@ -119,6 +136,25 @@ mod tests {
             file: file.to_owned(),
             data: FontData::new(file.as_bytes().to_vec()),
         }
+    }
+
+    #[test]
+    fn the_first_place_a_family_is_named_is_kept() {
+        let catalog = FontCatalog::new()
+            .with_place_named(
+                family("Nope"),
+                "base_font_family at a.yml line 3".to_owned(),
+            )
+            .with_place_named(
+                family("Nope"),
+                "code_font_family at a.yml line 9".to_owned(),
+            );
+
+        assert_eq!(
+            catalog.place_named(&family("Nope")),
+            Some("base_font_family at a.yml line 3")
+        );
+        assert_eq!(catalog.place_named(&family("Other")), None);
     }
 
     #[test]

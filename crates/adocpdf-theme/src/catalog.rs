@@ -65,6 +65,33 @@ pub(crate) fn dirs_of(theme_dir: Option<&Path>) -> Vec<FontDir> {
 /// `fonts` with the stand-ins for Helvetica, Times and Courier, for each of
 /// them it has no faces for of its own: a catalog that gives one of these
 /// names files wins.
+/// `fonts`, with where `settings` name each family it does not have, so that
+/// text set in one can be refused saying where. A stand-in and a typeface
+/// every PDF reader has are not missing.
+pub(crate) fn with_places_named(mut fonts: FontCatalog, settings: &Settings) -> FontCatalog {
+    for (key, setting) in settings.iter() {
+        if !key.ends_with("font_family") {
+            continue;
+        }
+        let Some(family) = crate::reader::family(&setting.value) else {
+            continue;
+        };
+        let known = fonts.has_family(&family)
+            || shipped::STAND_INS
+                .iter()
+                .any(|(name, _)| *name == family.as_str())
+            || crate::reader::BUILT_IN.contains(&family.as_str());
+        if !known {
+            let place = format!(
+                "{key} at {} line {}",
+                setting.place.file, setting.place.line
+            );
+            fonts = fonts.with_place_named(family, place);
+        }
+    }
+    fonts
+}
+
 pub(crate) fn with_stand_ins(mut fonts: FontCatalog) -> FontCatalog {
     for (name, file) in shipped::STAND_INS {
         let Ok(family) = FontFamily::new(name) else {
@@ -154,7 +181,13 @@ impl<'a> Fonts<'a> {
                 let Some(style) = crate::reader::style(&Value::Text(style.clone())) else {
                     continue;
                 };
-                let Some((file, data)) = self.find(path, dirs)? else {
+                let found = self.find(path, dirs).map_err(|error| {
+                    crate::library::asked_by(
+                        error,
+                        &format!("the font catalog of theme {theme} for {name} {style}"),
+                    )
+                })?;
+                let Some((file, data)) = found else {
                     if path.starts_with(shipped::FONTS_DIR) {
                         // A family the fallback themes add that this build
                         // leaves out: the theme says so in its report.

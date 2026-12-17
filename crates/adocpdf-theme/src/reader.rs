@@ -115,7 +115,7 @@ impl<'a> Reader<'a> {
     /// nothing here, and the typeface before stays.
     pub(crate) fn family(&self, value: &Value) -> Option<FontFamily> {
         let family = family(value)?;
-        let built_in = ["Symbol", "ZapfDingbats"].contains(&family.as_str());
+        let built_in = BUILT_IN.contains(&family.as_str());
         (!built_in || self.settings.catalog.contains_key(family.as_str())).then_some(family)
     }
 
@@ -362,6 +362,9 @@ pub(crate) const fn paint(value: &Value) -> Option<Option<Color>> {
         _ => None,
     }
 }
+
+/// The typefaces every PDF reader has, which the layout engine cannot use.
+pub(crate) const BUILT_IN: [&str; 2] = ["Symbol", "ZapfDingbats"];
 
 pub(crate) fn family(value: &Value) -> Option<FontFamily> {
     FontFamily::new(word(value)?).ok()

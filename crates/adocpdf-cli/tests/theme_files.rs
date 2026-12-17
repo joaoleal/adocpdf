@@ -1,0 +1,729 @@
+//! An author's own theme and font files, through the real binary.
+//!
+//! Each test builds a project of its own: a document, the theme files it names
+//! and the fonts they name. What is checked is what an author sees: the exit
+//! code, the report on standard error and the typefaces in the PDF.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::{fs, process};
+
+/// The date every test renders under, so output never depends on the day.
+const DATE: &str = "2026-08-16";
+
+/// Exit codes, as `exit.rs` gives them.
+const DATA_ERROR: i32 = 65;
+const SOFTWARE: i32 = 70;
+const NO_PERMISSION: i32 = 77;
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+/// A project root of its own, deleted when the test ends.
+struct Project {
+    root: PathBuf,
+}
+
+/// What a render left behind.
+struct Rendered {
+    code: i32,
+    report: String,
+    pdf: Option<Vec<u8>>,
+}
+
+impl Project {
+    fn new() -> Self {
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("adocpdf-theme-files-{}-{unique}", process::id()));
+        drop(fs::remove_dir_all(&root));
+        fs::create_dir_all(&root).expect("can create the project");
+        Self { root }
+    }
+
+    /// Writes `text` to `path` within the project.
+    fn with(self, path: &str, text: &str) -> Self {
+        let at = self.root.join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, text).unwrap();
+        self
+    }
+
+    /// Copies the four faces of a stand-in that ships with the program into
+    /// `dir`, called `brand-STYLE.ttf`: a font no theme that ships names.
+    fn with_fonts(self, dir: &str) -> Self {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../adocpdf-theme/assets/fonts");
+        fs::create_dir_all(self.root.join(dir)).unwrap();
+        for style in ["regular", "bold", "italic", "bold_italic"] {
+            fs::copy(
+                shipped.join(format!("adocpdf-mono-{style}.ttf")),
+                self.root.join(dir).join(format!("brand-{style}.ttf")),
+            )
+            .unwrap();
+        }
+        self
+    }
+
+    fn render(&self, extra: &[&str]) -> Rendered {
+        let output_path = self.root.join("out.pdf");
+        drop(fs::remove_file(&output_path));
+        let output: Output = Command::new(env!("CARGO_BIN_EXE_adocpdf"))
+            .arg(self.root.join("doc.adoc"))
+            .arg(&output_path)
+            .args(["--date", DATE])
+            .args(extra)
+            .current_dir(&self.root)
+            .output()
+            .expect("the binary runs");
+        Rendered {
+            code: output.status.code().expect("an exit code"),
+            report: String::from_utf8_lossy(&output.stderr).into_owned(),
+            pdf: fs::read(&output_path).ok(),
+        }
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        drop(fs::remove_dir_all(&self.root));
+    }
+}
+
+impl Rendered {
+    /// The typefaces in the PDF, without the prefix of a subset.
+    fn faces(&self) -> Vec<String> {
+        let pdf = self.pdf.as_ref().expect("a PDF was written");
+        let text = String::from_utf8_lossy(pdf);
+        let mut faces: Vec<String> = text
+            .split("/BaseFont")
+            .skip(1)
+            .filter_map(|rest| {
+                let name = rest.trim_start().strip_prefix('/')?;
+                let name: String = name
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || "+-_".contains(*c))
+                    .collect();
+                Some(
+                    name.split_once('+')
+                        .map_or_else(|| name.clone(), |(_, face)| face.to_owned()),
+                )
+            })
+            .collect();
+        faces.sort();
+        faces.dedup();
+        faces
+    }
+
+    /// The lines of the report that name something skipped.
+    fn skipped(&self) -> Vec<&str> {
+        self.report
+            .lines()
+            .filter(|line| line.starts_with("adocpdf: skipped"))
+            .collect()
+    }
+
+    fn succeeded(&self) -> &Self {
+        assert_eq!(self.code, 0, "the render failed: {}", self.report);
+        self
+    }
+
+    fn failed_with(&self, code: i32) -> &Self {
+        assert_eq!(self.code, code, "{}", self.report);
+        assert!(self.pdf.is_none(), "a failed render leaves no output");
+        self
+    }
+}
+
+/// A document whose header has `attributes`, with bold and italic text.
+fn document(attributes: &str) -> String {
+    format!("= Title\n{attributes}\n\nSome *bold* and _italic_ text.\n")
+}
+
+const IN_THEMES: &str = ":pdf-themesdir: {docdir}/themes\n";
+
+const BRAND: &str = "extends: default
+font:
+  catalog:
+    Brand:
+      normal: brand-regular.ttf
+      bold: brand-bold.ttf
+      italic: brand-italic.ttf
+      bold_italic: brand-bold_italic.ttf
+page:
+  margin: [1in, 1in]
+base:
+  font-family: Brand
+  font-size: 12
+";
+
+#[test]
+fn an_author_s_theme_and_fonts_are_found_by_name_and_set_the_text() {
+    let project = Project::new()
+        .with("themes/my-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &document(&format!(
+                "{IN_THEMES}:pdf-theme: my\n:pdf-fontsdir: {{docdir}}/fonts"
+            )),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+    let faces = rendered.faces();
+    for face in [
+        "AdocpdfMono-Regular",
+        "AdocpdfMono-Bold",
+        "AdocpdfMono-Italic",
+    ] {
+        assert!(faces.iter().any(|known| known == face), "{faces:?}");
+    }
+}
+
+#[test]
+fn the_command_line_s_theme_wins_over_the_document_s_and_silences_it() {
+    // A themes directory would be where the command line's name is looked for
+    // too, as in the reference, so the document names its theme by its file.
+    let project = Project::new()
+        .with("themes/my-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &document(":pdf-theme: themes/my-theme.yml\n:pdf-fontsdir: {docdir}/fonts"),
+        );
+
+    let rendered = project.render(&["--theme", "default-sans"]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+    let faces = rendered.faces();
+    assert!(
+        faces.iter().any(|face| face.starts_with("NotoSans")),
+        "{faces:?}"
+    );
+    assert!(
+        !faces.iter().any(|face| face.starts_with("AdocpdfMono")),
+        "{faces:?}"
+    );
+}
+
+#[test]
+fn a_theme_file_named_on_the_command_line_is_read() {
+    let project = Project::new()
+        .with(
+            "look.yml",
+            "base:\n  font-family: Courier\n  font-color: 000000\n",
+        )
+        .with("doc.adoc", &document(""));
+
+    let rendered = project.render(&["--theme", "look.yml"]);
+
+    rendered.succeeded();
+    assert!(
+        rendered
+            .faces()
+            .iter()
+            .any(|face| face.starts_with("AdocpdfMono"))
+    );
+}
+
+#[test]
+fn a_theme_that_cannot_be_found_is_reported_and_the_default_is_used() {
+    let project = Project::new().with("doc.adoc", &document(":pdf-theme: nowhere"));
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert_eq!(rendered.skipped().len(), 1, "{}", rendered.report);
+    let line = rendered.skipped()[0];
+    assert!(
+        line.contains(r#"attribute "pdf-theme" with value "nowhere""#),
+        "{line}"
+    );
+    assert!(line.contains("the default theme is used"), "{line}");
+    assert!(line.ends_with("at line 2, column 1"), "{line}");
+    assert!(
+        rendered
+            .faces()
+            .iter()
+            .any(|face| face.starts_with("NotoSerif"))
+    );
+}
+
+#[test]
+fn a_theme_that_is_not_yaml_is_reported_with_its_file_and_line() {
+    let project = Project::new()
+        .with("themes/bad-theme.yml", "base:\n  font-size: [12\n")
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: bad")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(line.contains("themes/bad-theme.yml line 3"), "{line}");
+    assert!(line.contains("the default theme is used"), "{line}");
+}
+
+#[test]
+fn themes_that_extend_each_other_are_each_loaded_once() {
+    let project = Project::new()
+        .with(
+            "themes/a-theme.yml",
+            "extends: ./b-theme.yml\nbase:\n  font-size: 12\n",
+        )
+        .with("themes/b-theme.yml", "extends: [default, ./a-theme.yml]\n")
+        .with("doc.adoc", &document(&format!("{IN_THEMES}:pdf-theme: a")));
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+}
+
+#[test]
+fn a_parent_that_does_not_exist_is_named_with_the_file_that_extends_it() {
+    let project = Project::new()
+        .with("themes/child-theme.yml", "extends: absent\n")
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: child")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(
+        line.contains("themes/absent-theme.yml does not exist, which "),
+        "{line}"
+    );
+    assert!(line.contains("themes/child-theme.yml extends"), "{line}");
+}
+
+#[test]
+fn a_theme_that_extends_out_of_the_root_stops_the_render_naming_who_asked() {
+    let project = Project::new()
+        .with("themes/out-theme.yml", "extends: ../../secret.yml\n")
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: out")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(NO_PERMISSION);
+    let report = &rendered.report;
+    assert!(report.contains("secret.yml, which extends in "), "{report}");
+    assert!(
+        report.contains("themes/out-theme.yml names, is outside the project root"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_theme_named_on_the_command_line_outside_the_root_is_refused() {
+    let project = Project::new().with("doc.adoc", &document(""));
+
+    let rendered = project.render(&["--theme", "../elsewhere.yml"]);
+
+    rendered.failed_with(NO_PERMISSION);
+    assert!(
+        rendered.report.contains(r#"option "--theme""#),
+        "{}",
+        rendered.report
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_font_through_a_link_out_of_the_root_is_refused() {
+    let project = Project::new()
+        .with(
+            "themes/linked-theme.yml",
+            "extends: default\nfont:\n  catalog:\n    L: link.ttf\nbase:\n  font-family: L\n",
+        )
+        .with(
+            "doc.adoc",
+            &document(&format!(
+                "{IN_THEMES}:pdf-theme: linked\n:pdf-fontsdir: {{docdir}}/fonts"
+            )),
+        );
+    let outside = Project::new().with_fonts("fonts");
+    fs::create_dir_all(project.root.join("fonts")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.root.join("fonts/brand-regular.ttf"),
+        project.root.join("fonts/link.ttf"),
+    )
+    .unwrap();
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(NO_PERMISSION);
+    assert!(
+        rendered.report.contains("the font catalog of theme linked"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_remote_font_is_named_and_never_fetched() {
+    let project = Project::new()
+        .with(
+            "themes/remote-theme.yml",
+            "extends: default\nfont:\n  catalog:\n    R: https://example.com/r.ttf\nbase:\n  font-family: R\n",
+        )
+        .with("doc.adoc", &document(&format!("{IN_THEMES}:pdf-theme: remote")));
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered
+            .report
+            .contains("https://example.com/r.ttf not found"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_style_the_family_lacks_stops_the_render_naming_both() {
+    let project = Project::new()
+        .with(
+            "themes/one-theme.yml",
+            "extends: default\nfont:\n  catalog:\n    One:\n      normal: brand-regular.ttf\nbase:\n  font-family: One\n",
+        )
+        .with_fonts("fonts")
+        .with("doc.adoc", &document(&format!("{IN_THEMES}:pdf-theme: one\n:pdf-fontsdir: {{docdir}}/fonts")));
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(SOFTWARE);
+    assert!(
+        rendered
+            .report
+            .contains(r#"the font family "One" has no bold face"#),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_family_nobody_provides_stops_the_render_naming_the_key() {
+    let project = Project::new()
+        .with(
+            "themes/nope-theme.yml",
+            "extends: default\nbase:\n  font-family: Nope\n",
+        )
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: nope")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(SOFTWARE);
+    assert!(
+        rendered
+            .report
+            .contains(r#"the font family "Nope", which no font provides (base_font_family at "#),
+        "{}",
+        rendered.report
+    );
+    assert!(
+        rendered.report.contains("themes/nope-theme.yml line 3)"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_file_that_is_not_a_font_is_named() {
+    let project = Project::new()
+        .with(
+            "themes/text-theme.yml",
+            "extends: default\nfont:\n  catalog:\n    T: text.ttf\nbase:\n  font-family: T\n",
+        )
+        .with("fonts/text.ttf", "not a font")
+        .with(
+            "doc.adoc",
+            &document(&format!(
+                "{IN_THEMES}:pdf-theme: text\n:pdf-fontsdir: {{docdir}}/fonts"
+            )),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(SOFTWARE);
+    assert!(
+        rendered.report.contains("fonts/text.ttf"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn symbol_is_reported_and_the_text_keeps_the_family_it_had() {
+    let project = Project::new()
+        .with(
+            "themes/sym-theme.yml",
+            "extends: default\nbase:\n  font-family: Symbol\n",
+        )
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: sym")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert_eq!(rendered.skipped().len(), 1, "{}", rendered.report);
+    let line = rendered.skipped()[0];
+    assert!(
+        line.contains(r#"key "base_font_family" with value "Symbol", which means nothing to it"#),
+        "{line}"
+    );
+    assert!(line.ends_with("themes/sym-theme.yml line 3"), "{line}");
+    assert!(rendered.faces().iter().any(|face| face == "NotoSerif"));
+}
+
+#[test]
+fn helvetica_needs_no_catalog_and_is_set_in_its_stand_in() {
+    let project = Project::new()
+        .with(
+            "themes/plain-theme.yml",
+            "base:\n  font-family: Helvetica\n",
+        )
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: plain")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+    let faces = rendered.faces();
+    assert!(
+        faces.iter().any(|face| face == "AdocpdfSans-Regular"),
+        "{faces:?}"
+    );
+    assert!(
+        faces.iter().any(|face| face == "AdocpdfSans-Bold"),
+        "{faces:?}"
+    );
+}
+
+#[test]
+fn what_an_author_s_theme_asks_for_in_vain_is_reported_with_its_place() {
+    let project = Project::new()
+        .with(
+            "themes/vain-theme.yml",
+            "extends: default\nbase:\n  font-colr: 333333\ntable:\n  border-color: 000000\nheading:\n  font-color: $nope\n",
+        )
+        .with("doc.adoc", &document(&format!("{IN_THEMES}:pdf-theme: vain")));
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    let report = rendered.skipped().join("\n");
+    for expected in [
+        r#"theme key "base_font_colr", which is not known at "#,
+        "themes/vain-theme.yml line 3",
+        r#"theme key "table_border_color", which has no effect yet at "#,
+        "themes/vain-theme.yml line 5",
+        r#"theme variable "$nope", which no key before it has at "#,
+        "themes/vain-theme.yml line 7",
+    ] {
+        assert!(report.contains(expected), "{expected}\nin\n{report}");
+    }
+}
+
+#[test]
+fn a_variable_of_the_author_s_own_is_used_and_not_reported() {
+    let project = Project::new()
+        .with(
+            "themes/brand-theme.yml",
+            "extends: default\nbrand:\n  blue: 0000AA\nheading:\n  font-color: $brand-blue\n",
+        )
+        .with(
+            "doc.adoc",
+            &document(&format!("{IN_THEMES}:pdf-theme: brand")),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+}
+
+#[test]
+fn aliases_that_multiply_are_refused_quickly_naming_the_file() {
+    let mut bomb = String::from("a: &a [x, x, x, x, x, x, x, x, x, x]\n");
+    for (name, inner) in ["b", "c", "d", "e", "f", "g", "h"]
+        .iter()
+        .zip(["a", "b", "c", "d", "e", "f", "g"])
+    {
+        let list = vec![format!("*{inner}"); 10].join(", ");
+        let _ = writeln!(bomb, "{name}: &{name} [{list}]");
+    }
+    let project = Project::new().with("themes/bomb-theme.yml", &bomb).with(
+        "doc.adoc",
+        &document(&format!("{IN_THEMES}:pdf-theme: bomb")),
+    );
+
+    let started = std::time::Instant::now();
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(started.elapsed().as_secs() < 30);
+    assert!(
+        rendered.skipped()[0].contains("themes/bomb-theme.yml"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_section_is_set_under_a_theme_file_with_its_own_fonts() {
+    let project = Project::new()
+        .with("themes/my-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &format!(
+                "= Title\n{IN_THEMES}:pdf-fontsdir: {{docdir}}/fonts\n\nBefore.\n\n[theme=my]\n== Mine\n\nSome *bold* text.\n"
+            ),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(
+        rendered
+            .faces()
+            .iter()
+            .any(|face| face == "AdocpdfMono-Bold")
+    );
+    assert!(rendered.faces().iter().any(|face| face == "NotoSerif"));
+}
+
+#[test]
+fn a_section_s_theme_file_that_cannot_be_read_names_the_file_and_the_section() {
+    let project = Project::new()
+        .with("themes/broken-theme.yml", "base: [x\n")
+        .with(
+            "doc.adoc",
+            &format!("= Title\n{IN_THEMES}\n[theme=broken]\n== Mine\n\nText.\n"),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered.report.contains("themes/broken-theme.yml line 2"),
+        "{}",
+        rendered.report
+    );
+    assert!(
+        rendered.report.contains(r#"section "Mine" declares it"#),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn an_author_s_own_wide_is_used_for_a_section_declaring_wide() {
+    let project = Project::new()
+        .with("themes/wide-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &format!(
+                "= Title\n{IN_THEMES}:pdf-fontsdir: {{docdir}}/fonts\n\n[theme=wide]\n== Wide\n\nText.\n"
+            ),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(
+        rendered
+            .faces()
+            .iter()
+            .any(|face| face == "AdocpdfMono-Regular")
+    );
+}
+
+#[test]
+fn a_theme_named_after_the_header_changes_nothing_and_is_reported() {
+    let project = Project::new().with(
+        "doc.adoc",
+        "= Title\n\n== One\n\nText.\n\n:pdf-theme: default-sans\n\n== Two\n\nMore.\n",
+    );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert_eq!(
+        rendered.skipped(),
+        [r#"adocpdf: skipped attribute "pdf-theme" after the header at line 7, column 1"#]
+    );
+    assert!(
+        !rendered
+            .faces()
+            .iter()
+            .any(|face| face.starts_with("NotoSans"))
+    );
+}
+
+#[test]
+fn japanese_is_printed_with_the_fallback_fonts_and_reported_without_them() {
+    let project = Project::new().with("doc.adoc", "= T\n\n日本 日本\n");
+
+    let plain = project.render(&[]);
+    let with_fallbacks = project.render(&["--theme", "default-with-font-fallbacks"]);
+
+    plain.succeeded();
+    assert_eq!(plain.skipped().len(), 2, "{}", plain.report);
+    assert!(plain.skipped()[0].contains("U+65E5"));
+    with_fallbacks.succeeded();
+    assert!(
+        with_fallbacks.skipped().is_empty(),
+        "{}",
+        with_fallbacks.report
+    );
+}
+
+#[test]
+fn the_command_line_s_name_is_looked_for_in_the_themes_directory_as_there() {
+    let project = Project::new()
+        .with("themes/my-theme.yml", "extends: default\n")
+        .with("doc.adoc", &document(&format!("{IN_THEMES}:pdf-theme: my")));
+
+    let rendered = project.render(&["--theme", "default-sans"]);
+
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(
+        line.contains(r#"option "--theme" with value "default-sans""#),
+        "{line}"
+    );
+    assert!(
+        line.contains("themes/default-sans-theme.yml does not exist"),
+        "{line}"
+    );
+}

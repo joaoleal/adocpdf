@@ -125,9 +125,14 @@ impl<'a> RenderDocument<'a> {
             .parent()
             .map(PathBuf::from)
             .unwrap_or_default();
-        section_themes(outcome.document.body(), &mut asked.sections);
+        let mut declared = Vec::new();
+        section_themes(outcome.document.body(), &mut declared);
+        asked.sections = declared.iter().map(|(name, _)| name.clone()).collect();
         let files = ConfinedThemeFiles::new(&root, self.resolver, self.sources);
-        let loaded = self.themes.load(&asked, &files)?;
+        let loaded = self
+            .themes
+            .load(&asked, &files)
+            .map_err(|error| declared_by(error, &declared))?;
         let plan = plan_document(&outcome.document, &loaded.themes)?;
 
         let rendered = self.renderer.render(&plan, input.as_requested(), today)?;
@@ -160,20 +165,36 @@ impl<'a> RenderDocument<'a> {
     }
 }
 
-/// Adds to `names` each theme a part or a section in `blocks` names, once.
-fn section_themes(blocks: &[Block], names: &mut Vec<String>) {
+/// Adds to `declared` each theme a part or a section in `blocks` names, once,
+/// with the heading of the first that names it.
+fn section_themes(blocks: &[Block], declared: &mut Vec<(String, String)>) {
     for block in blocks {
-        let (theme, body) = match block {
-            Block::Part(part) => (part.theme(), part.body()),
-            Block::Section(section) => (section.theme(), section.body()),
+        let (theme, heading, body) = match block {
+            Block::Part(part) => (part.theme(), part.heading(), part.body()),
+            Block::Section(section) => (section.theme(), section.heading(), section.body()),
             _ => continue,
         };
         if let Some(theme) = theme
-            && !names.iter().any(|name| name == theme.as_str())
+            && !declared.iter().any(|(name, _)| name == theme.as_str())
         {
-            names.push(theme.as_str().to_owned());
+            declared.push((theme.as_str().to_owned(), heading.to_string()));
         }
-        section_themes(body, names);
+        section_themes(body, declared);
+    }
+}
+
+/// `error`, naming the first section that declares the theme at fault where
+/// one does: an author looks for a section's theme from the section.
+fn declared_by(error: DomainError, declared: &[(String, String)]) -> DomainError {
+    match error {
+        DomainError::InvalidTheme { id, reason } => {
+            let reason = declared.iter().find(|(name, _)| *name == id).map_or_else(
+                || reason.clone(),
+                |(_, heading)| format!("{reason}; section {heading:?} declares it"),
+            );
+            DomainError::InvalidTheme { id, reason }
+        }
+        other => other,
     }
 }
 
@@ -729,6 +750,67 @@ mod tests {
 
         assert!(matches!(error, DomainError::UnknownTheme { .. }));
         assert!(fixture.store.wrote_nothing());
+    }
+
+    #[test]
+    fn a_theme_file_a_section_declares_is_refused_naming_the_section() {
+        let section = |title: &str| {
+            Section::new(InlineText::new(title), HeadingLevel::new(1).unwrap())
+                .with_theme(ThemeId::new("broken").unwrap())
+        };
+        let document = Document::new()
+            .with_block(Block::Section(section("First")))
+            .with_block(Block::Section(section("Second")));
+        let fixture = Fixture {
+            parser: FakeParser::producing(document, Vec::new()),
+            themes: FakeThemes(
+                Err(DomainError::InvalidTheme {
+                    id: "broken".to_owned(),
+                    reason: "broken-theme.yml line 2: not YAML".to_owned(),
+                }),
+                RefCell::default(),
+            ),
+            ..Fixture::new()
+        };
+
+        let error = fixture.run().unwrap_err();
+
+        assert_eq!(
+            error,
+            DomainError::InvalidTheme {
+                id: "broken".to_owned(),
+                reason: "broken-theme.yml line 2: not YAML; section \"First\" declares it"
+                    .to_owned(),
+            }
+        );
+        assert_eq!(
+            fixture.themes.1.borrow().as_ref().unwrap().sections,
+            ["broken"]
+        );
+    }
+
+    #[test]
+    fn a_document_theme_that_is_refused_names_no_section() {
+        let fixture = Fixture {
+            themes: FakeThemes(
+                Err(DomainError::InvalidTheme {
+                    id: "mine".to_owned(),
+                    reason: "unusable".to_owned(),
+                }),
+                RefCell::default(),
+            ),
+            ..Fixture::new()
+        };
+
+        let error = fixture.run().unwrap_err();
+
+        assert_eq!(
+            error,
+            DomainError::InvalidTheme {
+                id: "mine".to_owned(),
+                reason: "unusable".to_owned(),
+            }
+        );
     }
 
     #[test]

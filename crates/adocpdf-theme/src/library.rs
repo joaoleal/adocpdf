@@ -117,6 +117,7 @@ pub(crate) fn settings(name: &str) -> Result<Settings, DomainError> {
         &Origin::Shipped(name.to_owned()),
         None,
         &adocpdf_domain::ports::NoThemeFiles,
+        "a test",
     )
     .map(|found| found.settings)
     .map_err(|failure| DomainError::InvalidTheme {
@@ -136,6 +137,7 @@ pub(crate) fn load(
     origin: &Origin,
     dir: Option<&Path>,
     files: &dyn ThemeFiles,
+    asker: &str,
 ) -> Result<Found, Failure> {
     let mut library = Library {
         files,
@@ -149,7 +151,7 @@ pub(crate) fn load(
             .settings
             .begin_with("base_font_size", Value::Number(12.0));
     }
-    library.load(origin, dir)?;
+    library.load(origin, dir, asker)?;
     let mut settings = library.settings;
     if authored {
         begin_as_an_author_does(&mut settings);
@@ -194,7 +196,8 @@ struct Library<'a> {
 }
 
 impl Library<'_> {
-    fn load(&mut self, origin: &Origin, dir: Option<&Path>) -> Result<(), Failure> {
+    /// Loads the theme at `origin`, which `asker` named, and those it extends.
+    fn load(&mut self, origin: &Origin, dir: Option<&Path>, asker: &str) -> Result<(), Failure> {
         let name = origin.file_name();
         self.count += 1;
         if self.count > MAX_FILES {
@@ -203,7 +206,10 @@ impl Library<'_> {
             )));
         }
         self.loaded.insert(origin.clone());
-        let (text, file, own_dir) = self.text(origin, &name)?;
+        let (text, file, own_dir) = self.text(origin, &name).map_err(|failure| match failure {
+            Failure::Stop(error) => Failure::Stop(asked_by(error, asker)),
+            other => other,
+        })?;
         let root = yaml::read(&text).map_err(|error| {
             Failure::Unusable(format!("{name} line {}: {}", error.line, error.reason))
         })?;
@@ -222,13 +228,17 @@ impl Library<'_> {
                 Origin::find(&parent, dir)
             };
             if insists || !self.loaded.contains(&parent) {
-                self.load(&parent, parent_dir.as_deref())
-                    .map_err(|failure| match failure {
-                        Failure::Missing(reason) => {
-                            Failure::Unusable(format!("{reason}, which {name} extends"))
-                        }
-                        other => other,
-                    })?;
+                self.load(
+                    &parent,
+                    parent_dir.as_deref(),
+                    &format!("extends in {name}"),
+                )
+                .map_err(|failure| match failure {
+                    Failure::Missing(reason) => {
+                        Failure::Unusable(format!("{reason}, which {name} extends"))
+                    }
+                    other => other,
+                })?;
             }
         }
         self.settings.read(&root, &file);
@@ -287,6 +297,18 @@ fn failure(name: &str, error: DomainError) -> Failure {
 /// `path` without the steps that go nowhere: `.`, and a directory followed by
 /// `..`. Two ways of writing one file are then one file, as they are to the
 /// reference, which makes them absolute.
+/// `error`, saying who asked for the path where it is one outside the root:
+/// the path alone does not tell an author which line to change.
+pub(crate) fn asked_by(error: DomainError, asker: &str) -> DomainError {
+    match error {
+        DomainError::PathOutsideRoot { requested, root } => DomainError::PathOutsideRoot {
+            requested: format!("{requested}, which {asker} names,"),
+            root,
+        },
+        other => other,
+    }
+}
+
 /// Whether a theme's name is a file's: one whose extension is `yml`, as
 /// written, since Asciidoctor PDF compares the ending without folding case.
 pub(crate) fn names_a_file(name: &str) -> bool {
@@ -444,7 +466,7 @@ mod tests {
     fn found(files: &Files, name: &str, dir: Option<&str>) -> Result<Found, Failure> {
         let dir = dir.map(PathBuf::from);
         let (origin, dir) = Origin::find(name, dir.as_deref());
-        load(&origin, dir.as_deref(), files)
+        load(&origin, dir.as_deref(), files, "a test")
     }
 
     fn number(found: &Found, key: &str) -> Option<f64> {

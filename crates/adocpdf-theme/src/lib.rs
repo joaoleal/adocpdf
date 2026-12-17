@@ -85,6 +85,7 @@ impl ThemeRepository for ShippedThemes {
             &name,
             &places.font_dirs(found.dir.as_deref()),
         )?;
+        let catalog = catalog::with_places_named(catalog, &found.settings);
         let (catalog, missing) = catalog::with_fallbacks(catalog, &found.settings);
         skipped.extend(missing.iter().map(|family| {
             SkippedConstruct::in_document(
@@ -213,13 +214,14 @@ fn document_theme(
             (name.to_owned(), origin, dir, Asking::Nobody)
         }
     };
-    match library::load(&origin, dir.as_deref(), files) {
+    match library::load(&origin, dir.as_deref(), files, &asked.asker()) {
         Ok(found) => Ok((name, found, Vec::new())),
         Err(failure) => {
             let reason = failure.reason()?;
-            let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, files).map_err(
-                |failure| invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string())),
-            )?;
+            let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, files, DEFAULT)
+                .map_err(|failure| {
+                invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string()))
+            })?;
             Ok((
                 DEFAULT.to_owned(),
                 found,
@@ -237,6 +239,15 @@ enum Asking<'a> {
 }
 
 impl Asking<'_> {
+    /// Who asked, as an error names them.
+    fn asker(&self) -> String {
+        match self {
+            Self::CommandLine => "option \"--theme\"".to_owned(),
+            Self::Document(asked) => format!("attribute \"pdf-theme\" at {}", asked.location),
+            Self::Nobody => "the theme".to_owned(),
+        }
+    }
+
     /// The report of a theme called `name` that could not be had.
     fn refused(&self, name: &str, reason: &str) -> SkippedConstruct {
         let (what, location) = match self {
@@ -262,7 +273,8 @@ fn section_theme(
     catalog: FontCatalog,
 ) -> Result<Option<(Theme, FontCatalog, Vec<SkippedConstruct>)>, DomainError> {
     let (origin, dir) = Origin::find(name, places.themes_dir.as_deref());
-    let found = match library::load(&origin, dir.as_deref(), files) {
+    let asker = format!("section theme {name:?}");
+    let found = match library::load(&origin, dir.as_deref(), files, &asker) {
         Ok(found) => found,
         Err(library::Failure::Missing(_)) => return Ok(None),
         Err(failure) => {
@@ -278,6 +290,7 @@ fn section_theme(
     )?;
     // A section with a theme of its own has the page of that theme, and not
     // the one the document asks for.
+    let catalog = catalog::with_places_named(catalog, &found.settings);
     let (theme, refused) = asked::theme(&found.settings, name, &ThemeRequest::default())?;
     Ok(Some((theme, catalog, refused)))
 }
