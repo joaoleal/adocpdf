@@ -2614,9 +2614,10 @@ mod tests {
             }
 
             /// No construct leaks markup into the model. A `<` in the model's
-            /// text is one the source typed, or one a character reference in
-            /// it names — every reference starts with an ampersand, so their
-            /// count bounds how many there can be. The passthrough that names
+            /// text is one the source typed, or one a character reference or
+            /// the attribute `lt` in it names — every character reference
+            /// starts with an ampersand, so their count bounds how many there
+            /// can be. The passthrough that names
             /// its own substitutions is checked explicitly: its rendered value
             /// is the one place HTML could come from.
             #[test]
@@ -2625,7 +2626,9 @@ mod tests {
                     let (nodes, _) = mapped_all(&source);
 
                     let angles = plain(&nodes).matches('<').count();
-                    let allowed = source.matches('<').count() + source.matches('&').count();
+                    let allowed = source.matches('<').count()
+                        + source.matches('&').count()
+                        + source.to_lowercase().matches("{lt}").count();
 
                     prop_assert!(angles <= allowed, "markup leaked from {:?}", source);
                 }
