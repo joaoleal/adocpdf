@@ -2,6 +2,7 @@
 
 use super::item;
 use super::line::{self, Line, Marker, delimiter, term};
+use super::style::ADMONITIONS;
 
 /// How many lines the document's header has.
 pub(super) fn header_length(lines: &[Line<'_>]) -> usize {
@@ -121,4 +122,20 @@ pub(super) fn is_counted(lines: &[Line<'_>]) -> bool {
 /// Whether the first of these lines is indented.
 pub(super) fn begins_indented(lines: &[Line<'_>]) -> bool {
     (lines.first()).is_some_and(|line| line::is_indented(line.text))
+}
+
+/// Whether the paragraph says itself that it is a note or a quotation.
+pub(super) fn is_note_or_quote(lines: &[Line<'_>]) -> bool {
+    let mut said = (lines.iter().map(|line| line.text)).filter(|text| !line::is_line_comment(text));
+    let Some(first) = said.next() else {
+        return false;
+    };
+    let is_note = first
+        .split_once(':')
+        .is_some_and(|(label, text)| ADMONITIONS.contains(&label) && text.starts_with([' ', '\t']));
+    let (last, above) = (said.next_back(), said.next_back().unwrap_or(first));
+    let is_quote = first.starts_with('"')
+        && above.ends_with('"')
+        && last.is_some_and(|last| last.starts_with("-- "));
+    is_note || is_quote || first.starts_with("> ")
 }

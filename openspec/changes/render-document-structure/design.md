@@ -735,7 +735,9 @@ and looks for comments in them afterwards. So:
 - whatever is open in an item ends with it: a comment, a paragraph, and what is
   declared. The next item begins afresh, and so do its attributes;
 - a comment under the text of an item is no block, and what comes after it can
-  still be that text.
+  still be that text, unless it says itself that it is a note or a quotation;
+- a comment in a term without text leaves the term as it is, and what comes after
+  the item is not in it.
 
 A review found that the first version carried a comment and its state past the
 end of an item. Text in a conditional that is not met was printed, and an
@@ -768,11 +770,22 @@ change and 95,991 have it now. Text that Asciidoctor PDF leaves out was printed
 in 19,008 and is in 5, and text was lost in 4,425 and is in 4. These are six
 documents. Five have the approved difference about a comment after an empty term.
 In the sixth such a comment is below a `+` in an item around the term, where
-Asciidoctor prints the text of the comment; that is not decided. Two that did have lost it, each a case where two
-mistakes had cancelled out: `______` as text in a verse, of which the parser
-prints two characters and Asciidoctor none (it does so in any paragraph), and an
-escaped `ifdef` of which Asciidoctor prints the backslash. It can go once
-the parser ends blocks where Asciidoctor does.
+Asciidoctor prints the text of the comment; that difference is approved too.
+
+The last check compared the structure of 126,868 documents: each kind of item
+with each kind of comment, each block after it, and up to two blank lines and a
+`+` between them. 71,966 had the same structure before this change and 123,442
+have it now. Twelve that had it do not. They have a comment below a `+` and a
+term without text, and then a `+` and a table, an image or `toc::[]`, which
+Asciidoctor loses and we do not support. The second `+` is printed, as it is
+above a paragraph there.
+
+Two of the random documents that did have the same structure have lost it, each
+a case where two mistakes had cancelled out: `______` as text in a verse, of
+which the parser prints two characters and Asciidoctor none (it does so in any
+paragraph), and an escaped `ifdef` of which Asciidoctor prints the backslash.
+
+It can go once the parser ends blocks where Asciidoctor does.
 
 **Alternatives rejected.**
 
@@ -787,7 +800,7 @@ the parser ends blocks where Asciidoctor does.
 The rule is to match Asciidoctor PDF, and only the user can approve keeping a
 difference. `docs/asciidoctor-pdf-differences.md` is the only list of them, with
 an example, both outputs, the reason, the date of the approval and the test that
-pins each. It also lists what is a defect and not accepted, and what is waiting
+pins each, if it has one. It also lists what is a defect and not accepted, and what is waiting
 for a decision. The inventory, the README and this design refer to it and repeat
 nothing, because two lists would come to say different things.
 

@@ -12,7 +12,7 @@ about most of what it ignores.
 
 | Section | What is in it |
 |---|---|
-| [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each is pinned by a test. |
+| [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
 | [Not decided yet](#not-decided-yet) | Differences the user has not been asked about. None at present. |
 
@@ -207,6 +207,65 @@ c
 - **Why:** the reference loses the rest of the document.
 - **Approved:** 2026-12-17. **Test:**
   `a_comment_after_a_term_and_two_blank_lines_takes_no_text_with_it`
+
+### A comment after an empty term and a `+` is left out whole
+
+```asciidoc
+* Tools
+Hammer::
+
++
+////
+Check the price.
+
+Ask Ann.
+////
+
+End.
+```
+
+- **Asciidoctor PDF:** `Tools`, `Hammer`, `Ask Ann.` and `End.`
+- **Ours:** `Tools`, `Hammer` and `End.`
+- **Why:** the reference prints text from inside the comment, from its first
+  blank line on. A comment is not meant to be read.
+- **Approved:** 2026-12-17. **Test:** none yet.
+
+### A heading underlined on a second line is no heading
+
+```asciidoc
+Section One
+-----------
+
+Text.
+```
+
+- **Asciidoctor PDF:** the heading `Section One`, then `Text.`
+- **Ours:** `Section One` as plain text, then `Text.` as code
+- **Why:** the parser does not know this older way to write a heading. The
+  first line is text, and the underline begins a code block, which goes on to
+  the next line of the same dashes or to the end of the document. **Nothing is
+  reported.** An underline of `=` or `+` begins another kind of block in the same
+  way, and one of `~` or `^` is printed as text.
+- **What to write:** `== Section One`, which is a heading in both.
+- **Approved:** 2026-12-17. **Test:** none yet.
+
+### A title above a section heading is left out
+
+```asciidoc
+.Title
+== Section
+
+Text.
+```
+
+- **Asciidoctor PDF:** the heading `Section`, then `Title` above `Text.`
+- **Ours:** the heading `Section`, then `Text.`, and the report says `title
+  "Title"`, with its line
+- **Why:** a section has no title of this kind, and the reference gives it to a
+  block that the author did not write it above.
+- **To do:** a report that says what is wrong and what to write.
+- **Approved:** 2026-12-17. **Test:**
+  `a_report_names_the_line_that_asks_for_it`
 
 ### At most eight lists are held in place inside one another
 

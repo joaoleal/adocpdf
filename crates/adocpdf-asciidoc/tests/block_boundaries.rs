@@ -359,6 +359,103 @@ fn text_after_a_comment_under_an_item_is_still_the_text_of_the_item() {
 }
 
 #[test]
+fn a_note_or_a_quotation_after_a_comment_under_an_item_is_no_text_of_it() {
+    let quote = "\"b c\"\n-- d\n";
+    for (block, expected) in [
+        ("NOTE: b\n", "!(b)"),
+        ("TIP: b\nc\n", "!(b c)"),
+        ("IMPORTANT:\tb\n", "!(b)"),
+        (".t\nWARNING: b\n", "\"t\" !(b)"),
+        (quote, "«b c»"),
+        ("> b\n", "«b»"),
+    ] {
+        for (above, around) in [
+            ("* a\n[comment]\nx\n+\n", "*(a {}, z)"),
+            ("* a\n[comment]\nx\n\n+\n", "*(a {}, z)"),
+            ("* a\n[comment]\nx\n+\n\n", "*(a {}, z)"),
+            ("* a\n\n+\n[comment]\nx\n+\n", "*(a {}, z)"),
+            ("* a\n+\n[comment]\n--\nx\n--\n+\n", "*(a {}, z)"),
+            (
+                "* a\n[comment]\nx\nifdef::y[]\ny\nendif::[]\n+\n",
+                "*(a {}, z)",
+            ),
+            ("* a\n** b\n[comment]\nx\n+\n", "*(a *(b {}, z))"),
+            (". a\n[comment]\nx\n+\n", "1.(a {}, z)"),
+            ("a::\n\n\n[comment]\nx\n+\n", "::(a: {}, z: )"),
+        ] {
+            let next = match around {
+                _ if around.starts_with("::") => "z::\n",
+                _ if around.contains("*(b") => "** z\n",
+                _ if around.starts_with('1') => ". z\n",
+                _ => "* z\n",
+            };
+            let source = format!("{above}{block}{next}");
+            let expected = around.replace("{}", expected);
+            assert_eq!(outline(&source), expected, "{source:?}");
+        }
+    }
+    // It is text where nothing says otherwise, as it is without the comment.
+    assert_outlines(&[
+        ("* a\n[comment]\nx\n+\nNOTE:b\n", "*(a NOTE:b)"),
+        ("* a\n[comment]\nx\n+\n\"b\"\nc\n", "*(a \"b\" c)"),
+        ("* a\nNOTE: b\n", "*(a NOTE: b)"),
+    ]);
+}
+
+#[test]
+fn an_attribute_in_a_comment_under_an_item_is_not_set_after_a_continuation() {
+    let after = "* d\nifdef::x[]\nwrong\nendif::[]\ne\n";
+    assert_outlines(&[
+        (
+            &format!(". a\n[comment]\n+\n:x: y\n====\nb\n====\n* c\n\n[comment]\n{after}"),
+            "1.(a {b} *(c)) *(d e)",
+        ),
+        (
+            &format!(". a\n[comment]\n\n+\n:x: y\n====\nb\n====\n* c\n\n{after}"),
+            "1.(a {b} *(c, d e))",
+        ),
+    ]);
+}
+
+#[test]
+fn a_comment_after_a_term_with_no_text_leaves_the_term_alone() {
+    for (block, expected) in [
+        ("== b\n\nc\n", "= b c"),
+        ("b\n", "b"),
+        ("NOTE: b\n", "!(b)"),
+        ("<<<\n", "<<<"),
+        (".t\nb\n", "\"t\" b"),
+        ("\"b c\"\n-- d\n", "«b c»"),
+        (".t\n----\nb\n----\n", "\"t\" `b`"),
+    ] {
+        for (above, around) in [
+            ("a::\n\n[comment]\nx\n\n", "::(a: )"),
+            ("a::\n\n\n[comment]\nx\n\n", "::(a: )"),
+            ("a::\n\n\n\n[comment]\nx\n\n\n", "::(a: )"),
+            ("a:: b\nc::\n\n\n[comment]\nx\n\n", "::(a: b, c: )"),
+            (
+                "a::\n\n\n[comment]\nx\nifdef::y[]\ny\nendif::[]\n\n",
+                "::(a: )",
+            ),
+            ("* a\nb::\n\n+\n[comment]\nx\n\n", "*(a ::(b: ))"),
+        ] {
+            let source = format!("{above}{block}");
+            let expected = format!("{around} {expected}");
+            assert_eq!(outline(&source), expected, "{source:?}");
+        }
+    }
+    for (block, construct) in [
+        ("|===\n|b\n|===\n", "table"),
+        ("toc::[]\n", "table of contents"),
+        ("image::b.png[]\n", "image, video or audio block"),
+    ] {
+        let source = format!("a::\n\n\n[comment]\nx\n\n{block}");
+        assert_eq!(outline(&source), "::(a: )", "{source:?}");
+        assert_eq!(skipped(&source), [(construct.to_owned(), 9)], "{source:?}");
+    }
+}
+
+#[test]
 fn what_comes_after_a_comment_stays_in_the_item_it_is_in() {
     let comment = "////\nx\n////\n";
     for (source, expected) in [

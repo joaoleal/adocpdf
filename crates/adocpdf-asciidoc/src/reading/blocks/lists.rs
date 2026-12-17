@@ -1,7 +1,7 @@
 //! Lists, and what it takes to keep each block in the item it belongs to.
 
 use super::{Before, Head, MOST_GROUPS, Place, Placed, Reader};
-use crate::reading::extent::{after_blank_lines, end_of_list, has_text, is_adjacent, is_idle};
+use crate::reading::extent::{after_blank_lines, end_of_list, has_text, is_adjacent};
 use crate::reading::item;
 use crate::reading::line::{Line, Marker};
 
@@ -160,7 +160,6 @@ impl<'src> Reader<'_, 'src> {
                 self.changes.mark_as_text(line.number);
             }
             let item = item::read(lines.get(at + 1..).unwrap_or_default(), marker, has_text);
-            is_bare = !has_text && is_idle(&item.lines);
             self.around_item(&item);
             let is_adjacent = is_adjacent(&item.lines);
             let place = Place {
@@ -179,9 +178,12 @@ impl<'src> Reader<'_, 'src> {
                 has_sections: false,
             };
             last = self.blocks(&item.lines, &place);
-            if let Before::List(list) = &last {
-                is_bare = list.is_bare;
-            }
+            is_bare = match &last {
+                // A comment in it leaves nothing after the term either.
+                Before::Nothing => !has_text,
+                Before::List(nested) => nested.is_bare,
+                _ => false,
+            };
             self.idle_continuation(&item, is_bare, place.groups > 0);
             at = after_blank_lines(lines, at + 1 + item.read);
             self.above_next_item(lines, at, marker, open.len() > 1);

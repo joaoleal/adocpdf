@@ -14,7 +14,7 @@ use super::changes::Changes;
 use super::comments::{begins_no_comment, looks_like_a_comment};
 use super::extent::{
     after_blank_lines, begins_indented, end_of_comment, end_of_delimited, end_of_entry,
-    header_length, is_counted, is_idle, least_indentation,
+    header_length, is_counted, is_idle, is_note_or_quote, least_indentation,
 };
 use super::line::{self, Holds, Line, Marker, delimiter};
 use super::style::{
@@ -674,8 +674,11 @@ impl<'src> Reader<'_, 'src> {
         }
 
         self.keep_as_text(block, text, head);
+        // After a comment it is read as any paragraph is, and can be another block.
+        let is_another = place.is_text && !block.is_text && is_note_or_quote(text);
         let is_item_text = matches!(before, Before::Nothing)
             && place.is_adjacent
+            && !is_another
             && !head.style.is_some_and(holds_items_as_text);
         if is_item_text {
             // It is more of the item's text, which nothing is declared about.

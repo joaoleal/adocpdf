@@ -528,6 +528,13 @@ later groups start from a skipped report that already names what they fix.
       **Done:** no document that matched before this change stopped matching,
       apart from the two in D18. The open problem "Conditionals inside a comment"
       is solved and no longer in `docs/asciidoctor-pdf-differences.md`.
+- [x] 15.5 Keep a note, a quotation or a section after a comment in an item what
+      it is, and compare structure and not only words (design D18). Verified by
+      `block_boundaries.rs`, each case seen to fail first.
+      **Done:** 15.3 had made item text of a note after a comment, put what comes
+      after a term in it where the comment was two blank lines below, and set an
+      attribute that is part of a comment. Every kind of item, comment and block
+      after it was compared, with up to two blank lines and a `+` between them.
 
 ## Workflow follow-up
 

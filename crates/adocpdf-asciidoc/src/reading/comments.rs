@@ -355,7 +355,7 @@ impl<'src> Place<'src> {
         }
         let is_over = line.is_empty() || line == "+";
         let is_item_text = self.is_item_text;
-        self.is_item_text &= !is_over || self.within == Within::EmptyItem && line != "+";
+        self.is_item_text &= !is_over || self.awaits_item_text(line);
         self.within = match self.within {
             Within::Block(end, _) if line == end => self.declared.take().unwrap_or_default(),
             Within::EmptyItem if line.is_empty() => return,
@@ -409,6 +409,15 @@ impl<'src> Place<'src> {
             _ if line::is_attribute_line(line) => Within::Declared(line::style_of(line)),
             _ => self.begin(line, None),
         };
+    }
+
+    /// Whether the text of an item can still come after this blank line or `+`.
+    fn awaits_item_text(&self, line: &str) -> bool {
+        match self.within {
+            Within::EmptyItem => line != "+",
+            Within::Declared(_) => true,
+            _ => false,
+        }
     }
 
     /// Whether a `+` is right above the line that was taken.
