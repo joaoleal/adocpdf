@@ -34,11 +34,12 @@ use adocpdf_core::theme::ThemeId;
 use adocpdf_core::title::Title;
 use adocpdf_domain::error::{DomainError, SourceLocation};
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct};
+use asciidoc_parser::attributes::ElementAttribute;
 use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
-    ListItemMarker, ListType as SourceListType, QuoteType as SourceQuoteType, SectionBlock,
-    SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
+    ListItemMarker, ListType as SourceListType, Preamble, QuoteType as SourceQuoteType,
+    SectionBlock, SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
 };
 use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
@@ -190,6 +191,8 @@ struct Mapper {
     current: Attributes,
     numbering: Numbering,
     contents: Contents,
+    /// The heading the document has for its preamble, until it is set.
+    preface_title: Option<String>,
     /// The level a section is expected at, where the walk has got to.
     expected: ExpectedLevel,
 }
@@ -292,6 +295,7 @@ impl Mapper {
                 pending: None,
                 settled: !mode.is_enabled(),
             },
+            preface_title: header.value("preface-title").map(str::to_owned),
             expected: ExpectedLevel::at_the_top(parsed, doctype),
             current: header.clone(),
             header,
@@ -311,6 +315,7 @@ impl Mapper {
         }
         for entry in parsed.header().attributes() {
             self.watch_numbering(entry);
+            self.report_attribute(entry);
         }
 
         let document = self.settings(parsed, Document::new().with_doctype(self.doctype));
@@ -318,6 +323,10 @@ impl Mapper {
         let contents = self.contents.place(TocMode::Auto);
         let body = self.children(parsed.child_blocks());
 
+        if self.preface_title.is_some() {
+            let name = "preface-title";
+            self.skip_at(format!("attribute {name:?}"), entry_location(parsed, name));
+        }
         if !self.contents.settled {
             self.skip_at(CONTENTS.to_owned(), entry_location(parsed, "toc"));
         }
@@ -347,7 +356,10 @@ impl Mapper {
             return document;
         }
 
-        let title = if let Some(title) = header.title_inlines() {
+        let title = if let Some(title) = self.header.get("title").map(str::to_owned) {
+            // Said of the document as a whole, it wins over the title line.
+            self.plain(&title)
+        } else if let Some(title) = header.title_inlines() {
             // The document title is inline content like any other. It used to
             // be taken verbatim from `doctitle()`, which returns *rendered*
             // output — so a title reading `= *Bold* Title` put a literal
@@ -362,18 +374,18 @@ impl Mapper {
             return document;
         };
 
-        document = document.with_title(
-            if let (Some(main), Some(subtitle)) = (header.main_title(), header.subtitle()) {
-                // Only where the split cannot be made in the tree are the parser's
-                // own strings used: they lose the title's formatting.
-                let separator = self.header.value("title-separator").unwrap_or(":");
-                let (main, subtitle) = split_title(&title, &format!("{separator} "))
-                    .unwrap_or_else(|| (self.plain(main), self.plain(subtitle)));
-                Title::new(title).divided(main, subtitle)
-            } else {
-                Title::new(title)
-            },
-        );
+        let separator = self.header.value("title-separator").unwrap_or(":");
+        let parts = split_title(&title, &format!("{separator} ")).or_else(|| {
+            // Only where the split cannot be made in the tree are the parser's
+            // own strings used: they lose the title's formatting. They are of
+            // the title line, whatever `title` says.
+            if self.header.is_set("title") {
+                return None;
+            }
+            let (main, subtitle) = (header.main_title()?, header.subtitle()?);
+            Some((self.plain(main), self.plain(subtitle)))
+        });
+        document = document.with_title(with_parts(title, parts));
 
         for author in header.authors() {
             let mut mapped = Author::new(self.plain(author.name()));
@@ -511,8 +523,16 @@ impl Mapper {
         self.watch_numbering(entry);
 
         let name = name_of(entry);
-        if SETTLED_BY_THE_HEADER.contains(&name.as_str()) {
+        if settings::is_settled_by_the_header(&name) {
             self.skip(format!("attribute {name:?} after the header"), entry.span());
+        }
+        self.report_attribute(entry);
+    }
+
+    /// Reports an attribute that asks for something nothing here does.
+    fn report_attribute(&mut self, entry: &Attribute<'_>) {
+        if settings::goes_unhonoured(entry) {
+            self.skip(format!("attribute {:?}", name_of(entry)), entry.span());
         }
     }
 
@@ -608,13 +628,7 @@ impl Mapper {
 
             SourceBlock::List(list) => self.list(list, block),
 
-            // A transparent container: its children belong to whatever holds it.
-            // The table of contents may be asked for at its end.
-            SourceBlock::Preamble(preamble) => {
-                let mut blocks = self.children(preamble.child_blocks());
-                blocks.extend(self.contents.place(TocMode::Preamble));
-                blocks
-            }
+            SourceBlock::Preamble(preamble) => self.preamble(preamble),
 
             SourceBlock::Toc(toc) => self.contents_macro(toc),
 
@@ -630,6 +644,38 @@ impl Mapper {
                 self.skip(describe(other), other.span());
                 Vec::new()
             }
+        }
+    }
+
+    /// Maps what comes before the first section.
+    ///
+    /// Usually a transparent container: its children belong to whatever holds
+    /// it, and the table of contents may be asked for at its end. Under a
+    /// title it is a chapter, and then it has no end to put the contents at.
+    fn preamble(&mut self, preamble: &Preamble<'_>) -> Vec<Block> {
+        let title = self.title_of_preface(preamble);
+        let mut blocks = self.children(preamble.child_blocks());
+
+        if let Some(title) = title {
+            let preface = Section::new(self.plain(&title), clamp_level(1));
+            return vec![Block::Section(
+                blocks.into_iter().fold(preface, Section::with_block),
+            )];
+        }
+        blocks.extend(self.contents.place(TocMode::Preamble));
+        blocks
+    }
+
+    /// The title a book's preamble is set under, if the document has one for
+    /// it. An abstract has a heading of its own.
+    fn title_of_preface(&mut self, preamble: &Preamble<'_>) -> Option<String> {
+        let first = preamble
+            .child_blocks()
+            .find(|block| !matches!(block, SourceBlock::DocumentAttribute(_)))?;
+        if self.doctype == Doctype::Book && first.declared_style() != Some("abstract") {
+            self.preface_title.take()
+        } else {
+            None
         }
     }
 
@@ -726,6 +772,7 @@ impl Mapper {
     /// sections the parser nested in it are its siblings and follow it.
     fn section(&mut self, source: &SectionBlock<'_>) -> Vec<Block> {
         let heading = self.inline(source.section_title_inlines(), location_of(source.span()));
+        let heading = self.divided(heading, source);
         self.report_section_style(source);
         if let Some(id) = anchor_after_title(source) {
             self.skip(format!("id {id:?}"), source.span());
@@ -775,6 +822,20 @@ impl Mapper {
         mapped
     }
 
+    /// Divides a section's title where the document or the section names a
+    /// separator. Unlike the document's title, it has no default one.
+    fn divided(&self, heading: InlineText, source: &SectionBlock<'_>) -> Title {
+        let own = source
+            .attrlist()
+            .and_then(|attrlist| attrlist.named_attribute("separator"))
+            .map(ElementAttribute::value);
+        let parts = own
+            .or_else(|| self.current.value("title-separator"))
+            .filter(|separator| !separator.is_empty())
+            .and_then(|separator| split_title(&heading, &format!("{separator} ")));
+        with_parts(heading, parts)
+    }
+
     /// Reports a section written deeper than what it is in allows, in
     /// Asciidoctor's words.
     fn report_sequence(&mut self, source: &SectionBlock<'_>) {
@@ -811,7 +872,7 @@ impl Mapper {
 
     /// Builds a part of a book from what its heading and body came to.
     fn part(
-        heading: InlineText,
+        heading: Title,
         number: Option<PartNumber>,
         signifier: Option<InlineText>,
         theme: Option<ThemeId>,
@@ -833,7 +894,7 @@ impl Mapper {
     /// Builds a section from what its heading and body came to.
     fn numbered_section(
         &mut self,
-        heading: InlineText,
+        heading: Title,
         assigned: Assigned,
         signifier: Option<InlineText>,
         theme: Option<ThemeId>,
@@ -1201,32 +1262,6 @@ const CONTENTS: &str = "table of contents";
 /// How deep the table of contents goes when the document does not say.
 const DEFAULT_CONTENTS_DEPTH: i64 = 2;
 
-/// The attributes that mean nothing after the header: what they decide is
-/// decided by then.
-const SETTLED_BY_THE_HEADER: [&str; 21] = [
-    "doctype",
-    "nofooter",
-    "notitle",
-    "page-numbering-start-at",
-    "pagenums",
-    "running-content-start-at",
-    "showtitle",
-    "title-page",
-    "title-page-authors-content",
-    "title-page-authors-content-name-only",
-    "title-page-authors-content-with-email",
-    "title-page-authors-content-with-url",
-    "title-page-authors-delimiter",
-    "title-page-authors-display",
-    "title-page-revision-delimiter",
-    "title-page-revision-display",
-    "toc",
-    "toc2",
-    "toc-placement",
-    "toc-position",
-    "toclevels",
-];
-
 /// The ID of an anchor written at the end of a section's title.
 ///
 /// The parser takes the anchor out of the title, so what is left after the
@@ -1242,6 +1277,15 @@ fn anchor_after_title<'src>(source: &'src SectionBlock<'src>) -> Option<&'src st
     anchor.split([',', ']']).next()
 }
 
+/// `title` with the parts it was divided into, if it was.
+fn with_parts(title: InlineText, parts: Option<(InlineText, InlineText)>) -> Title {
+    let title = Title::new(title);
+    match parts {
+        Some((main, subtitle)) => title.divided(main, subtitle),
+        None => title,
+    }
+}
+
 /// Divides a title's tree at the last `separator`, keeping its formatting.
 ///
 /// `None` when the last separator is inside a span, as in `= A *B: C*`: there
@@ -1249,7 +1293,7 @@ fn anchor_after_title<'src>(source: &'src SectionBlock<'src>) -> Option<&'src st
 ///
 /// No structure is read out of text here. The language itself defines the
 /// separator as the divider, the tree stays a tree on both sides of the cut,
-/// and the caller asks only once the parser has said there is a subtitle.
+/// and an author who wants it in a title names another.
 fn split_title(title: &InlineText, separator: &str) -> Option<(InlineText, InlineText)> {
     let nodes = title.nodes();
     let (index, text, at) =

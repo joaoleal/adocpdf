@@ -240,3 +240,49 @@ fn a_title_with_brackets_of_its_own_has_no_anchor() {
         assert!(outcome.skipped.is_empty(), "{title}: {:?}", outcome.skipped);
     }
 }
+
+#[test]
+fn what_a_document_asks_of_the_pages_or_the_theme_is_reported() {
+    for name in [
+        "back-cover-image",
+        "front-cover-image",
+        "hyphens",
+        "media",
+        "outline",
+        "outline-title",
+        "outlinelevels",
+        "page-background-image",
+        "page-background-image-recto",
+        "page-foreground-image",
+        "page-numbering-style",
+        "pdf-folio-placement",
+        "pdf-page-layout",
+        "pdf-page-margin",
+        "pdf-page-size",
+        "pdf-theme",
+        "pdf-themesdir",
+        "running-content-height",
+        "text-align",
+        "title-logo-image",
+        "title-page-background-image",
+        "title-page-logo-image",
+    ] {
+        let expected = [format!("attribute {name:?}")];
+        assert_eq!(
+            skipped(&format!("= T\n:{name}: prepress\n\nBody.\n")),
+            expected
+        );
+        assert_eq!(
+            skipped(&format!("= T\n\nBody.\n\n:{name}: prepress\n")),
+            expected,
+            "wherever it stands"
+        );
+    }
+}
+
+#[test]
+fn an_attribute_that_asks_for_nothing_is_not_reported() {
+    assert!(
+        skipped("= T\n:pdf-theme!:\n:media: screen\n:mine: x\n:Title-Page:\n\nBody.\n").is_empty()
+    );
+}

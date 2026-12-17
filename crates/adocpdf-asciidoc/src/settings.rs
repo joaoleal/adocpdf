@@ -7,7 +7,7 @@ use std::fmt::Display;
 
 use adocpdf_core::document::InlineText;
 use adocpdf_core::settings::{AuthorTemplate, Contact, Setting, StartAt, TitlePage};
-use asciidoc_parser::document::{Header, InterpretedValue};
+use asciidoc_parser::document::{Attribute, Header, InterpretedValue};
 
 use crate::attributes::{Attributes, name_of};
 use crate::inline::map_plain_text;
@@ -148,6 +148,74 @@ pub(crate) fn read(header: &Attributes, book: bool) -> (Vec<Setting>, Vec<Refusa
     }
 
     (settings, refused)
+}
+
+/// The attributes that mean nothing after the header, beside those of
+/// [`KEYS`]: what they decide is decided by then.
+const SETTLED: [&str; 12] = [
+    "doctype",
+    "nofooter",
+    "notitle",
+    "pagenums",
+    "preface-title",
+    "showtitle",
+    "title-page",
+    "toc",
+    "toc2",
+    "toc-placement",
+    "toc-position",
+    "toclevels",
+];
+
+/// Whether the attribute called `name` is read in the header and nowhere else.
+pub(crate) fn is_settled_by_the_header(name: &str) -> bool {
+    SETTLED.contains(&name) || KEYS.iter().any(|(key, _)| *key == name)
+}
+
+/// What Asciidoctor PDF takes an attribute for, about the pages, the outline or
+/// the theme, and nothing here does.
+const UNHONOURED: [&str; 12] = [
+    "back-cover-image",
+    "front-cover-image",
+    "hyphens",
+    "media",
+    "outline",
+    "outline-title",
+    "outlinelevels",
+    "pdf-folio-placement",
+    "pdf-fontsdir",
+    "pdf-theme",
+    "pdf-themesdir",
+    "text-align",
+];
+
+/// How the names of more of them begin: those that are theme keys here, and
+/// those there is a family of.
+const UNHONOURED_FAMILIES: [&str; 7] = [
+    "page-background-",
+    "page-foreground-",
+    "page-numbering-",
+    "pdf-page-",
+    "running-content-",
+    "title-logo-",
+    "title-page-",
+];
+
+/// Whether an attribute asks for something that nothing here acts on.
+pub(crate) fn goes_unhonoured(entry: &Attribute<'_>) -> bool {
+    let name = name_of(entry);
+    let asked = match entry.value() {
+        InterpretedValue::Unset => false,
+        // What Asciidoctor PDF does when nobody asks.
+        InterpretedValue::Value(value) => !(name == "media" && value == "screen"),
+        InterpretedValue::Set => true,
+    };
+    asked
+        && !is_settled_by_the_header(&name)
+        && (UNHONOURED.contains(&name.as_str())
+            || UNHONOURED_FAMILIES
+                .iter()
+                .any(|family| name.starts_with(family)))
 }
 
 /// Whether `header` says its title is not to be shown. It has two attributes

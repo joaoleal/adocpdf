@@ -688,10 +688,10 @@ impl Planner {
     }
 
     /// What the table of contents, if there is one, makes of a heading.
-    fn listing(&self, listed: impl FnOnce(ContentsDepth) -> bool, entry: InlineText) -> Listing {
+    fn listing(&self, listed: impl FnOnce(ContentsDepth) -> bool, entry: &InlineText) -> Listing {
         match self.contents {
             None => Listing::Unasked,
-            Some(depth) if listed(depth) => Listing::Entry(entry),
+            Some(depth) if listed(depth) => Listing::Entry(without_last_breaks(entry)),
             Some(_) => Listing::TooDeep,
         }
     }
@@ -733,7 +733,7 @@ impl Planner {
             text: part
                 .title()
                 .prefixed(|title| spaced([part.signifier(), number.as_ref(), Some(title)])),
-            listing: self.listing(|_| true, spaced([number.as_ref(), Some(part.heading())])),
+            listing: self.listing(|_| true, &spaced([number.as_ref(), Some(part.heading())])),
         });
 
         self.outline_depth = 1;
@@ -765,7 +765,7 @@ impl Planner {
                 .prefixed(|title| spaced([section.signifier(), number.as_ref(), Some(title)])),
             listing: self.listing(
                 |contents| contents.includes(level),
-                spaced([number.as_ref(), Some(section.heading())]),
+                &spaced([number.as_ref(), Some(section.heading())]),
             ),
             level,
             depth,
@@ -817,6 +817,17 @@ fn contents_depth(blocks: &[Block]) -> Option<ContentsDepth> {
         Block::Titled { block, .. } => contents_depth(std::slice::from_ref(block)),
         Block::Paragraph(_) | Block::Verbatim(_) | Block::Heading { .. } | Block::Break(_) => None,
     })
+}
+
+/// `entry` without the line breaks it ends in, which would put what the table
+/// of contents sets after it on a line of its own.
+fn without_last_breaks(entry: &InlineText) -> InlineText {
+    let nodes = entry.nodes();
+    let end = nodes
+        .iter()
+        .rposition(|node| *node != InlineNode::LineBreak)
+        .map_or(0, |last| last + 1);
+    InlineText::from_nodes(nodes.iter().take(end).cloned().collect())
 }
 
 /// Whichever runs of text there are, one after another with a space between.
@@ -1685,6 +1696,32 @@ mod tests {
         assert_eq!(listed(0), ["Start"]);
         assert_eq!(listed(1), ["Start", "One"]);
         assert_eq!(listed(2), ["Start", "One", "Inner"]);
+    }
+
+    #[test]
+    fn a_line_break_that_ends_a_heading_is_not_in_its_entry() {
+        let heading = InlineText::from_nodes(vec![
+            InlineNode::text("One"),
+            InlineNode::LineBreak,
+            InlineNode::text("more"),
+            InlineNode::LineBreak,
+        ]);
+        let chapter = Section::new(heading, HeadingLevel::new(1).unwrap());
+        let document = Document::new()
+            .with_block(contents(1))
+            .with_block(Block::Section(chapter));
+
+        let (_, Listing::Entry(entry)) = &listings(&document)[0] else {
+            panic!("expected an entry");
+        };
+        assert_eq!(
+            entry.nodes(),
+            [
+                InlineNode::text("One"),
+                InlineNode::LineBreak,
+                InlineNode::text("more"),
+            ]
+        );
     }
 
     #[test]

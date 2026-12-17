@@ -593,6 +593,12 @@ where `[separator=…]` or `title-separator` names a separator, as in Asciidocto
 PDF. The engine's heading holds the whole title, which is what the outline
 shows, and a show rule scoped to that one heading draws the two lines.
 
+A separator in an attribute list above the document's title sets
+`title-separator` for the whole document. The parser applies it and does not
+say so, so it is read off the parts it divided the title into; one that the
+title does not contain is missed. A `title` attribute in the header wins over
+the title line, as in Asciidoctor.
+
 ### D16 — A skipped level is reported where Asciidoctor warns
 
 Asciidoctor (`parser.rb`, `next_section`) warns where a section is deeper than
@@ -617,6 +623,13 @@ the sequence is long. Some 11,000 spans overflowed the stack and took the
 process with them. Sequences longer than a fixed number are now joined in
 groups of that number, recursively, so the depth grows with the logarithm of
 the length. Shorter ones are written as before.
+
+**Known limit:** the engine stops at a fixed depth of nested show rules, and
+the contents uses some of it, so a `toc::[]` inside 30 nested blocks fails to
+render where a paragraph there would not. The parser itself gives up a few
+levels further in. Setting the contents without the engine's own outline
+element would gain a little and lose what a screen reader is told, so it is
+left.
 
 ### Dependency direction and the guard
 

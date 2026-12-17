@@ -34,6 +34,12 @@ impl Attributes {
         if let Some(line) = revision {
             attributes.read_revision(line);
         }
+        if let Some(separator) = separator_above_title(header) {
+            attributes
+                .0
+                .entry("title-separator".to_owned())
+                .or_insert_with(|| Some(separator.to_owned()));
+        }
         attributes
     }
 
@@ -117,6 +123,21 @@ impl Attributes {
             _ => TocMode::Auto,
         }
     }
+}
+
+/// The separator named in an attribute list above the document's title, which
+/// is another way to set the `title-separator` attribute.
+///
+/// The parser does not say there was one, so it is taken from what stands
+/// between the two parts it divided the title into. It names the default
+/// separator in vain, and one that is not in the title is not found.
+fn separator_above_title<'a>(header: &'a Header<'_>) -> Option<&'a str> {
+    let separator = header
+        .title()?
+        .strip_prefix(header.main_title()?)?
+        .strip_suffix(header.subtitle()?)?
+        .strip_suffix(' ')?;
+    (separator != ":").then_some(separator)
 }
 
 /// The name an entry sets or unsets, in the one case it is compared in.

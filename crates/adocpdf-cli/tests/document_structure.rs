@@ -351,3 +351,71 @@ fn a_part_s_numeral_is_in_the_heading_the_contents_and_the_outline() {
         "{outline:?}"
     );
 }
+
+#[test]
+fn a_preface_begins_a_page_under_its_title_and_is_in_the_contents() {
+    let source = "= Title\n:doctype: book\n:toc:\n:sectnums:\n:preface-title: Foreword\n\n\
+                  Before.\n\n== One\n\nText.\n";
+    let pages = layout::render(source);
+
+    assert_eq!(
+        entries(&pages[1]),
+        [entry("Foreword", "1"), entry("1. One", "2")]
+    );
+    assert_eq!(pages[2].line_texts(), ["Foreword", "Before."]);
+    assert_eq!(
+        layout::run_containing(&pages[2], "Foreword").size.to_bits(),
+        layout::run_containing(&pages[3], "One").size.to_bits(),
+        "set as a chapter"
+    );
+}
+
+#[test]
+fn a_divided_heading_has_two_lines_on_the_page_and_one_in_the_outline() {
+    let source = "= Title\n:toc:\n:sectnums:\n:title-separator: :\n\n\
+                  == Storms: A history\n\nText.\n\n== Calm\n\nText.\n";
+    let page = &layout::render(source)[0];
+    let lines = page.lines();
+    let line = |text: &str| lines.iter().rfind(|line| line.text == text).unwrap();
+
+    let (main, subtitle) = (line("1. Storms"), line("A history"));
+    assert!(main.y < subtitle.y, "beneath it");
+    assert!(main.size > subtitle.size, "and smaller");
+    assert!(
+        (main.size - line("2. Calm").size).abs() < 1e-6,
+        "the main title is as large as any other"
+    );
+    assert_eq!(
+        entries(page),
+        [entry("1. Storms: A history", "1"), entry("2. Calm", "1")]
+    );
+    assert_eq!(
+        layout::bookmarks(source),
+        [
+            (1, "Table of Contents".to_owned()),
+            (1, "1. Storms: A history".to_owned()),
+            (1, "2. Calm".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_contents_deep_inside_other_blocks_renders() {
+    let mut nested = "toc::[]\n".to_owned();
+    for depth in 0..20 {
+        // Alternating delimiters, each longer than those inside it.
+        let delimiter = ["=", "*"][depth % 2].repeat(4 + depth);
+        nested = format!("{delimiter}\n{nested}{delimiter}\n");
+    }
+    for doctype in ["article", "book"] {
+        let source =
+            format!("= Title\n:doctype: {doctype}\n:toc: macro\n\n== One\n\nText.\n\n{nested}");
+        let pages = layout::render(&source);
+        let listed = pages
+            .iter()
+            .flat_map(layout::Page::line_texts)
+            .filter(|line| line.contains("One"))
+            .count();
+        assert_eq!(listed, 2, "{doctype}: in the text and in the contents");
+    }
+}

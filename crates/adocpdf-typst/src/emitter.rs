@@ -47,6 +47,10 @@ const CONTENTS_INDENT: &str = "1.5em";
 /// How much larger than body text the subtitle is set.
 const SUBTITLE_SCALE: f64 = 1.3;
 
+/// How far beneath its heading's title a section's subtitle is set. It belongs
+/// to the heading, so it is closer than two lines of text are.
+const SUBTITLE_LEADING: &str = "0.5em";
+
 /// How much larger than body text a lead paragraph is set.
 ///
 /// Size rather than weight: a lead paragraph is several lines long, and a whole
@@ -215,8 +219,10 @@ impl Emitter {
             None => writeln!(self.out, "#{heading}"),
             Some(subtitle) => writeln!(
                 self.out,
-                "#{{\n  show heading: it => block(text(size: {}, {} + linebreak() \
-                 + text(size: {SMALLER_SCALE}, style: \"italic\", {})))\n  {heading}\n}}",
+                "#{{\n  show heading: it => block({{\n    \
+                 set par(leading: {SUBTITLE_LEADING})\n    text(size: {}, {} + linebreak() \
+                 + text(size: {SMALLER_SCALE}, weight: \"regular\", style: \"italic\", {}))\n  \
+                 }})\n  {heading}\n}}",
                 points(size),
                 self.inline(text.main()),
                 self.inline(subtitle)
@@ -1167,7 +1173,7 @@ mod tests {
         ))));
 
         assert!(
-            markup.contains(r#""One" + linebreak() + text(size: 0.85em, style: "italic", "Two")"#),
+            markup.contains(r#""One" + linebreak() + text(size: 0.85em, weight: "regular", style: "italic", "Two")"#),
             "got:\n{markup}"
         );
         assert!(

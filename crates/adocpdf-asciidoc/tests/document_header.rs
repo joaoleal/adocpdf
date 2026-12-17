@@ -7,7 +7,7 @@
 )]
 
 use adocpdf_asciidoc::parser::AsciidocParser;
-use adocpdf_core::document::{Document, InlineNode, InlineStyle, InlineText};
+use adocpdf_core::document::{Block, Document, InlineNode, InlineStyle, InlineText};
 use adocpdf_domain::ports::{Date, DocumentParser};
 
 fn document(source: &str) -> Document {
@@ -121,6 +121,31 @@ fn the_document_may_choose_its_separator() {
     assert_eq!(
         titles("= One: Two; Three\n:title-separator: ;\n"),
         ("One: Two".to_owned(), Some("Three".to_owned()))
+    );
+}
+
+#[test]
+fn a_separator_named_above_the_title_divides_it_and_the_sections() {
+    let document = document("[separator=;]\n= A: B; C\n\n== One; Two\n");
+    let title = document.title().unwrap();
+    let Block::Section(section) = &document.body()[0] else {
+        panic!("expected a section");
+    };
+
+    assert_eq!(title.main(), &text("A: B"));
+    assert_eq!(title.subtitle(), Some(&text("C")));
+    assert_eq!(section.title().subtitle(), Some(&text("Two")));
+}
+
+#[test]
+fn a_title_attribute_wins_over_the_title_line() {
+    assert_eq!(
+        titles("= Written: Here\n:title: Set: There\n"),
+        ("Set".to_owned(), Some("There".to_owned()))
+    );
+    assert_eq!(
+        titles("= Written: Here\n:title: Set\n"),
+        ("Set".to_owned(), None)
     );
 }
 

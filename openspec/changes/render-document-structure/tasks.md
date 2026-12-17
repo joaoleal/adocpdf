@@ -320,12 +320,21 @@ later groups start from a skipped report that already names what they fix.
 
 ## 9. Constructs that were neither honoured nor reported
 
-- [ ] 9.1 Set a book's preamble as a preface under `preface-title`, and report
+- [x] 9.1 Set a book's preamble as a preface under `preface-title`, and report
       one that heads nothing. Verified by mapper and layout tests.
-- [ ] 9.2 Divide a section's title where a separator is named (design D15).
+      **Done:** an unnumbered chapter, as there. Its title is plain text,
+      being an attribute's value. `toc: preamble` then has no preamble to
+      follow and is reported.
+- [x] 9.2 Divide a section's title where a separator is named (design D15).
       Verified by mapper tests and a layout test of both lines and the outline.
-- [ ] 9.3 Report the presentation attributes in this area that nothing acts on.
+      **Done:** `[separator=…]` wins over `title-separator`, which is read
+      where the section stands. A separator named above the document's title,
+      and a `title` attribute over the title line, turned out to be read
+      wrongly too and are fixed with it.
+- [x] 9.3 Report the presentation attributes in this area that nothing acts on.
       Verified by a mapper test of each.
+      **Done:** twelve names and seven families of them, wherever the entry
+      stands. `media: screen` asks for nothing and is not reported.
 
 ## 10. Integration of the review
 
