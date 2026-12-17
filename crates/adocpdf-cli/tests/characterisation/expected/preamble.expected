@@ -2,7 +2,7 @@
 #set block(above: 0pt, below: 0pt)
 #set strong(delta: 0)
 #set text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, fallback: false, ligatures: false, overhang: false, hyphenate: false, costs: (orphan: 100%, widow: 100%))
-#set par(spacing: 0pt, leading: 0.75pt, linebreaks: "optimized", justify: true)
+#set par(spacing: 0pt, leading: 0.75pt, linebreaks: "optimized", justify: true, justification-limits: (spacing: (min: 100%, max: 150%)))
 #set align(left)
 #let folio(at) = {
   let first = 1 + 0

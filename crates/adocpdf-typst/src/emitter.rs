@@ -865,6 +865,10 @@ impl Emitter<'_> {
     /// breaker only when `justify` is set and otherwise falls back to a greedy
     /// first-fit pass, so leaving this to `justify` would mean an unjustified
     /// document silently gets the worse algorithm.
+    ///
+    /// A space is stretched to justify a line and never shrunk, as the
+    /// reference does: shrinking would fit words on a line that the reference
+    /// cannot, and set every justified paragraph tighter than there.
     fn page_style(&mut self) {
         let typography = self.theme.typography();
         let avoidance = typography.avoidance.percent();
@@ -882,7 +886,8 @@ impl Emitter<'_> {
         );
         let _ = writeln!(
             self.out,
-            "#set par(spacing: 0pt, leading: {}, linebreaks: \"optimized\", justify: {})",
+            "#set par(spacing: 0pt, leading: {}, linebreaks: \"optimized\", justify: {}, \
+             justification-limits: (spacing: (min: 100%, max: 150%)))",
             points(half_leading(&typography.text)),
             typography.alignment == Alignment::Justify,
         );

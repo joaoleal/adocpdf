@@ -1,0 +1,33 @@
+= Tight Lines
+// Each text has a line whose words would fit only with narrower spaces.
+// Asciidoctor PDF never narrows a space, so the word goes to the next line.
+:!example-caption:
+
+== First
+
+Before you take the boat out, read this page. It says what to check, what to carry, and what to do when the weather turns.
+
+* The forecast for the whole day, and not only for the hour in which you leave, because the wind along this coast turns.
+
+. Wait for ten seconds, then press the starter until the engine runs by itself and the water pump can be heard.
+
+Bearing:: The direction in which you go, as a number of degrees from the north. Write it down each time you change it.
+
+[qanda]
+Which side gives way?:: The one that sees the other boat at its right side, and that has to slow down or turn away.
+
+.A short title
+====
+At a bearing of a hundred and twenty degrees and four knots, an hour takes you two miles east and a mile south of here.
+====
+
+****
+Water, a light, and a rope as long as the boat. Nobody has ever complained of having too much rope.
+****
+
+WARNING: Never start the engine with the cover closed. The fumes collect under it, and one spark is enough to set them on fire while you stand beside it.
+
+[quote, Joshua Slocum, Sailing Alone Around the World]
+____
+I had already found that it was not good to be alone, and so made companionship with what there was around me, sometimes with the universe and sometimes with my own insignificant self.
+____

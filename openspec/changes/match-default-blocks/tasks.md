@@ -12,6 +12,11 @@ unboxed item in a checklist, and numbered captions. The inventory of keys is
       giving the same files twice.
       A divided box: each edge at the division has dashes over it, four times as
       long as they are thick, in the colour behind the box or of its background.
+      `tight-lines.adoc` holds a line in each block whose words fit only with
+      narrower spaces. The reference never narrows a space, and the engine
+      did by up to a third, so a word that goes to the next line there stayed
+      on ours. Spaces are now only stretched. Every text the corpus had before
+      fitted its lines with room to spare, so nothing showed it.
 - [x] 1.2 Add `BoxStyle`, its keys and the function that draws it, for examples
       and sidebars (design D1). Verified by the comparison, by tests of each
       border style, each side and a divided box, and by the inventory of keys.
