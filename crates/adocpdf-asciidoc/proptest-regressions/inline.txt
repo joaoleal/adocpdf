@@ -11,3 +11,4 @@ cc 1ed85f6f46ed994c55279bff79887188baf13136520fdd6e0c55ecdf6e6cadd4 # shrinks to
 cc be7ae1fcfa985bbe14002a33f94bfa38c75a4ed9c72cfd9f6ff3a253c3d00570 # shrinks to text = ";; #©#"
 cc 9f483adf2d237dacdcaaabd309998d8b31dc92e1d4f9fd7ef9786e95558fc4c5 # shrinks to text = "*\u{e000}<<>>"
 cc c596670e6d18d38e8a2d64c707feaf12bd013791564a8f9e74ad3641b935663a # shrinks to text = "[\u{fdd0}]^*^"
+cc 79d0a62fd72bb3b77b0e333e7d1c0e1121a5826b208d043335acdf67a33e2fe1 # shrinks to text = "[#\u{fdd0}]`©`"

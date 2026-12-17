@@ -203,8 +203,10 @@ impl Builder {
     /// `[.underline]*bold*` reaches the page as both. The first role is the
     /// innermost, as each one wraps everything decided before it.
     fn styled(&mut self, styled: &Styled<'_>) {
-        // An id is deliberately dropped: nothing can link to it yet.
-        let roles = span_roles(styled);
+        let SpanRoles {
+            roles,
+            first_entry_read,
+        } = span_roles(styled);
         for role in roles.iter().rev() {
             // A role is a stylesheet class by origin, and there is no
             // stylesheet to consult. One with no typographic meaning here is
@@ -247,6 +249,13 @@ impl Builder {
         for _ in &roles {
             self.close();
         }
+
+        // Nothing can link to an id yet, and the language defines no option
+        // for a span. Neither encloses anything or presents anything, so each
+        // is reported directly rather than opened as a frame: dropping one
+        // would lose whatever the author wrote in it without a trace.
+        self.unsupported
+            .extend(span_other_attributes(styled, first_entry_read));
     }
 
     fn quoted(&mut self, open: char, close: char, children: &[ParsedNode<'_>]) {
@@ -367,7 +376,6 @@ impl Builder {
     }
 }
 
-/// Closes the innermost frame, folding it into its parent.
 /// Every role a styled span carries, in the order upstream's own HTML renderer
 /// writes them into the `class` attribute.
 ///
@@ -379,7 +387,10 @@ impl Builder {
 /// `roles` alone dropped the other two without a trace. Each entry is a
 /// space-separated list, as a class attribute is, and a role named twice is
 /// one role.
-fn span_roles(styled: &Styled<'_>) -> Vec<String> {
+///
+/// Also says whether the first entry of the attribute list was read as a role
+/// by that fallback, since nothing else reads a quoted first entry.
+fn span_roles(styled: &Styled<'_>) -> SpanRoles {
     let first = styled.attrs.nth_attribute(1);
     let mut named: Vec<&str> = first
         .and_then(ElementAttribute::block_style)
@@ -389,6 +400,7 @@ fn span_roles(styled: &Styled<'_>) -> Vec<String> {
 
     // Upstream's fallback reads the first positional attribute's source up to
     // the first comma, and only when nothing else named a role or an id.
+    let mut first_entry_read = false;
     if named.is_empty() && styled.id.is_none() {
         let source = styled.attrs.span().data();
         let piece = source
@@ -397,18 +409,93 @@ fn span_roles(styled: &Styled<'_>) -> Vec<String> {
             .trim();
         if piece.starts_with(['"', '\'']) {
             named.push(piece);
+            first_entry_read = true;
         }
     }
 
     let mut roles: Vec<String> = Vec::new();
     for role in named.iter().flat_map(|entry| entry.split_whitespace()) {
-        if !roles.iter().any(|seen| seen == role) {
-            roles.push(role.to_owned());
-        }
+        push_once(&mut roles, role);
     }
-    roles
+    SpanRoles {
+        roles,
+        first_entry_read,
+    }
 }
 
+/// A styled span's roles, and whether its quoted first entry became one.
+struct SpanRoles {
+    roles: Vec<String>,
+    first_entry_read: bool,
+}
+
+/// Every part of a styled span's attribute list that is not a role, as the
+/// names the skipped report gives them: each id, then each option, then each
+/// other entry as written.
+///
+/// Upstream reads the first entry's shorthand, the first `role=`, the first
+/// `opts=` and the first `options=`, and a span's id; everything else in the
+/// list is in no field of `Styled`. Walking the entries themselves is what
+/// guarantees none is passed over: an entry nothing here reads is an
+/// `attribute`, so a spelling added upstream is reported rather than lost.
+/// `quoted_first_read` is whether [`span_roles`] took a quoted first entry as
+/// a role.
+fn span_other_attributes(styled: &Styled<'_>, quoted_first_read: bool) -> Vec<String> {
+    let attrs = &styled.attrs;
+    let first = attrs.nth_attribute(1);
+    let read_by_upstream = |attribute: &ElementAttribute<'_>, name: &str| {
+        attrs
+            .named_attribute(name)
+            .is_some_and(|read| std::ptr::eq(read, attribute))
+    };
+
+    let mut ids: Vec<String> = Vec::new();
+    if let Some(id) = styled.id.as_deref() {
+        push_once(&mut ids, id);
+    }
+    let mut others: Vec<String> = Vec::new();
+
+    for attribute in attrs.attributes() {
+        match attribute.name() {
+            Some("id") => push_once(&mut ids, attribute.value()),
+            Some(name @ ("role" | "opts" | "options")) if read_by_upstream(attribute, name) => {}
+            Some(name) => others.push(format!("{name}={}", attribute.value())),
+            None if first.is_some_and(|first| std::ptr::eq(first, attribute)) => {
+                let shorthand = attribute.shorthand_items();
+                // Only the first `#` item is the span's id upstream; the rest
+                // are ids all the same, and as unreachable as the first.
+                for id in shorthand.iter().filter_map(|item| item.strip_prefix('#')) {
+                    push_once(&mut ids, id);
+                }
+                if shorthand.is_empty() && !quoted_first_read {
+                    others.push(attribute.value().to_owned());
+                }
+            }
+            None => others.push(attribute.value().to_owned()),
+        }
+    }
+
+    let mut options: Vec<String> = Vec::new();
+    for option in attrs.options() {
+        push_once(&mut options, option);
+    }
+
+    ids.iter()
+        .map(|id| format!("id {id:?}"))
+        .chain(options.iter().map(|option| format!("option {option:?}")))
+        .chain(others.iter().map(|other| format!("attribute {other:?}")))
+        .collect()
+}
+
+/// Adds `value` unless it is already there, keeping first occurrences in
+/// order.
+fn push_once(values: &mut Vec<String>, value: &str) {
+    if !values.iter().any(|seen| seen == value) {
+        values.push(value.to_owned());
+    }
+}
+
+/// Closes the innermost frame, folding it into its parent.
 fn close(stack: &mut Vec<(Option<Frame>, Vec<InlineNode>)>, unsupported: &mut Vec<String>) {
     // Never pop the bottom frame: there would be nowhere left to put the rest
     // of the content.
@@ -878,25 +965,30 @@ mod tests {
     fn a_role_is_read_however_the_author_spells_it() {
         // Each row's roles are the classes asciidoc-parser 0.31.3's own HTML
         // renderer writes for the same source, innermost first.
-        for (source, roles) in [
-            ("[x]#y#", &["x"][..]),
-            ("[x y]#y#", &["x", "y"]),
-            ("[x.y]#y#", &["x", "y"]),
-            ("[.a.b]#y#", &["a", "b"]),
-            ("[x,role=r]#y#", &["x", "r"]),
-            ("[role=r]#y#", &["r"]),
-            ("[x#i]#y#", &["x"]),
-            ("[\"q\"]#y#", &["\"q\""]),
-            ("['q']#y#", &["'q'"]),
-            ("[\"q\",role=r]#y#", &["r"]),
-            ("[x,role=x]#y#", &["x"]),
-            ("[#i]#y#", &[]),
-            ("[%o]#y#", &[]),
-            ("[ ]#y#", &[]),
+        // Anything else the list carries is reported after the roles.
+        for (source, roles, rest) in [
+            ("[x]#y#", &["x"][..], &[][..]),
+            ("[x y]#y#", &["x", "y"], &[]),
+            ("[x.y]#y#", &["x", "y"], &[]),
+            ("[.a.b]#y#", &["a", "b"], &[]),
+            ("[x,role=r]#y#", &["x", "r"], &[]),
+            ("[role=r]#y#", &["r"], &[]),
+            ("[x#i]#y#", &["x"], &[r#"id "i""#]),
+            ("[\"q\"]#y#", &["\"q\""], &[]),
+            ("['q']#y#", &["'q'"], &[]),
+            ("[\"q\",role=r]#y#", &["r"], &[r#"attribute "q""#]),
+            ("[x,role=x]#y#", &["x"], &[]),
+            ("[#i]#y#", &[], &[r#"id "i""#]),
+            ("[%o]#y#", &[], &[r#"option "o""#]),
+            ("[ ]#y#", &[], &[]),
         ] {
             let mapped = mapped(source);
 
-            let expected: Vec<String> = roles.iter().map(|role| format!("role {role:?}")).collect();
+            let expected: Vec<String> = roles
+                .iter()
+                .map(|role| format!("role {role:?}"))
+                .chain(rest.iter().map(|&report| report.to_owned()))
+                .collect();
             assert_eq!(mapped.unsupported, expected, "for {source}");
             assert_eq!(mapped.text.plain_text(), "y", "for {source}");
         }
@@ -959,6 +1051,121 @@ mod tests {
             "the text is set no differently from the body text around it"
         );
         assert_eq!(mapped.unsupported, [r#"role "warning""#]);
+    }
+
+    /// What a span's attribute list reports, and the text it leaves.
+    fn reported(source: &str) -> (Vec<String>, String) {
+        let mapped = mapped(source);
+        (mapped.unsupported, mapped.text.plain_text())
+    }
+
+    #[test]
+    fn an_id_on_a_span_is_reported_and_kept_out_of_the_text() {
+        for source in ["[#here]#x#", "[id=here]#x#", "[#here]*x*", "[#here]`x`"] {
+            assert_eq!(
+                reported(source),
+                (vec![r#"id "here""#.to_owned()], "x".to_owned()),
+                "for {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_id_beside_an_honoured_role_does_not_stop_the_role_applying() {
+        let mapped = mapped("[#here.underline]#x#");
+
+        assert_eq!(
+            mapped.text.nodes(),
+            [InlineNode::styled(
+                InlineStyle::Underline,
+                vec![InlineNode::text("x")]
+            )]
+        );
+        assert_eq!(mapped.unsupported, [r#"id "here""#]);
+    }
+
+    #[test]
+    fn every_id_a_span_names_is_reported() {
+        for source in ["[#a#b]#x#", "[#a,id=b]#x#"] {
+            assert_eq!(
+                reported(source),
+                (
+                    vec![r#"id "a""#.to_owned(), r#"id "b""#.to_owned()],
+                    "x".to_owned()
+                ),
+                "for {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_option_on_a_span_is_reported_however_it_is_written() {
+        for (source, expected) in [
+            ("[%o]#x#", &[r#"option "o""#][..]),
+            ("[%o%p]#x#", &[r#"option "o""#, r#"option "p""#]),
+            ("[x%o]#x#", &[r#"role "x""#, r#"option "o""#]),
+            ("[opts=o]#x#", &[r#"option "o""#]),
+            ("[options=\"o,p\"]#x#", &[r#"option "o""#, r#"option "p""#]),
+        ] {
+            assert_eq!(
+                reported(source),
+                (
+                    expected.iter().map(|&report| report.to_owned()).collect(),
+                    "x".to_owned()
+                ),
+                "for {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn any_other_attribute_on_a_span_is_reported_as_written() {
+        for (source, expected) in [
+            ("[x,y]#z#", &[r#"role "x""#, r#"attribute "y""#][..]),
+            ("[,y]#z#", &[r#"attribute "y""#]),
+            ("[foo=bar]#z#", &[r#"attribute "foo=bar""#]),
+            ("[\"q\",role=r]#z#", &[r#"role "r""#, r#"attribute "q""#]),
+            // Upstream reads the first of each; a second is no less written.
+            (
+                "[role=r,role=s]#z#",
+                &[r#"role "r""#, r#"attribute "role=s""#],
+            ),
+            (
+                "[opts=o,opts=p]#z#",
+                &[r#"option "o""#, r#"attribute "opts=p""#],
+            ),
+        ] {
+            assert_eq!(
+                reported(source),
+                (
+                    expected.iter().map(|&report| report.to_owned()).collect(),
+                    "z".to_owned()
+                ),
+                "for {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_passthrough_with_an_attribute_list_reports_it_and_keeps_its_text() {
+        for (source, expected, text) in [
+            ("[#here]++*x*++", r#"id "here""#, "*x*"),
+            ("[%o]+*x*+", r#"option "o""#, "*x*"),
+        ] {
+            assert_eq!(
+                reported(source),
+                (vec![expected.to_owned()], text.to_owned()),
+                "for {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_once_reserved_character_in_an_id_is_reported_with_it() {
+        assert_eq!(
+            reported("[#\u{fdd0}]`\u{a9}`"),
+            (vec![format!("id {:?}", "\u{fdd0}")], "\u{a9}".to_owned())
+        );
     }
 
     #[test]

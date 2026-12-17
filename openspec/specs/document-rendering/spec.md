@@ -194,12 +194,21 @@ outside the source to be read.
   marker (U+E000–U+E003), alone or in sequences shaped like that component's
   former placeholders
 - **THEN** the document renders without error
-- **AND** each such character is carried into the document's text unchanged,
-  as content; how it is drawn depends on whether the font in use has a glyph
-  for it, as for any other character
+- **AND** each such character standing in text is carried into the document's
+  text unchanged, as content; how it is drawn depends on whether the font in
+  use has a glyph for it, as for any other character
 - **AND** the text around it reaches the page
 - **AND** no formatting, cross-reference, footnote, passthrough or other
   structure results from it
+
+#### Scenario: A once-reserved character in an attribute is treated as any other
+
+- **WHEN** such a character stands where the language reads an attribute
+  rather than text, as in a role name like `[x\u{fdd0}]#text#`
+- **THEN** it is handled exactly as an ordinary symbol in the same place would
+  be: it does not reach the document's text, and the attribute it belongs to
+  is honoured or named in the skipped report
+- **AND** it is never dropped without the construct holding it being reported
 
 ### Requirement: Rendering returns on every input
 
