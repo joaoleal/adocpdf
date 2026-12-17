@@ -6,7 +6,7 @@
   _stage: 'layouted',
   sourcePath: 'views.c4',
   description: {
-    md: 'The parser adapter and the two modules it depends on. Upstream hands\ninline content over as a tree, and inline walks it node by node, so\nstructure never travels as characters in a string and nothing a document\ntypes can forge it.',
+    md: 'The parser adapter and the modules it depends on. Upstream hands inline\ncontent over as a tree, and inline walks it node by node, so structure\nnever travels as characters in a string and nothing a document types can\nforge it.',
   },
   title: 'Level 3 — Components of adocpdf-asciidoc',
   id: 'asciidoc',
@@ -76,12 +76,12 @@
       },
     ],
   },
-  hash: 'mcl0xHF4IgxvHWm159wYagxqpvZ4zaiZW6QBzyKXNOs',
+  hash: 'La4h4bvHPvjMfVkkzT43fRrk0rZIVj84jEnIKCQhhUc',
   bounds: {
     x: 0,
-    y: -8,
+    y: -248,
     width: 1508,
-    height: 916,
+    height: 1666,
   },
   nodes: [
     {
@@ -90,14 +90,18 @@
       level: 0,
       children: [
         'adocpdf.asciidocLayer.asciidocAdapter',
-        'adocpdf.asciidocLayer.inline',
+        'adocpdf.asciidocLayer.reading',
         'adocpdf.asciidocLayer.substitutions',
+        'adocpdf.asciidocLayer.attributes',
+        'adocpdf.asciidocLayer.numbering',
+        'adocpdf.asciidocLayer.inline',
       ],
       inEdges: [],
       outEdges: [
         'l5jzz0',
         'zhopiz',
         '1ust9g6',
+        'q3u7dp',
         '1ja317k',
         'u4x31k',
       ],
@@ -120,9 +124,9 @@
       kind: 'layer',
       depth: 1,
       x: 8,
-      y: 0,
+      y: -240,
       width: 992,
-      height: 600,
+      height: 1350,
       labelBBox: {
         x: 6,
         y: 0,
@@ -137,8 +141,11 @@
       children: [],
       inEdges: [],
       outEdges: [
+        '5qcm6u',
         'h422ct',
         'ev354w',
+        '1479hhn',
+        '1uod9zb',
         'l5jzz0',
         '1ja317k',
         'u4x31k',
@@ -158,7 +165,7 @@
       notation: 'Adapter: implements a port',
       kind: 'adapter',
       x: 50,
-      y: 210,
+      y: 450,
       width: 330,
       height: 180,
       labelBBox: {
@@ -175,6 +182,7 @@
       children: [],
       inEdges: [
         'h422ct',
+        '1h7jrqk',
       ],
       outEdges: [
         'zhopiz',
@@ -194,7 +202,7 @@
       notation: 'Module',
       kind: 'module',
       x: 640,
-      y: 370,
+      y: 880,
       width: 320,
       height: 180,
       labelBBox: {
@@ -230,7 +238,7 @@
       notation: 'Module',
       kind: 'module',
       x: 640,
-      y: 50,
+      y: 290,
       width: 320,
       height: 180,
       labelBBox: {
@@ -271,7 +279,7 @@
       depth: 1,
       navigateTo: 'domain',
       x: 608,
-      y: 640,
+      y: 1150,
       width: 384,
       height: 260,
       labelBBox: {
@@ -311,7 +319,7 @@
       kind: 'layer',
       depth: 1,
       x: 28,
-      y: 640,
+      y: 1150,
       width: 384,
       height: 260,
       labelBBox: {
@@ -330,6 +338,7 @@
         'l5jzz0',
         'zhopiz',
         '1ust9g6',
+        'q3u7dp',
       ],
       outEdges: [],
       title: 'asciidoc-parser',
@@ -348,7 +357,7 @@
       technology: 'Rust crate, pinned in Cargo.toml',
       kind: 'external',
       x: 1180,
-      y: 210,
+      y: 450,
       width: 320,
       height: 180,
       labelBBox: {
@@ -382,7 +391,7 @@
       notation: 'Port: a trait the domain owns',
       kind: 'port',
       x: 640,
-      y: 690,
+      y: 1200,
       width: 320,
       height: 180,
       labelBBox: {
@@ -418,7 +427,7 @@
       notation: 'Module',
       kind: 'module',
       x: 60,
-      y: 690,
+      y: 1200,
       width: 320,
       height: 180,
       labelBBox: {
@@ -428,8 +437,162 @@
         height: 65,
       },
     },
+    {
+      id: 'adocpdf.asciidocLayer.attributes',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [
+        '1479hhn',
+      ],
+      outEdges: [
+        '1h7jrqk',
+        'q3u7dp',
+      ],
+      title: 'attributes, settings',
+      modelRef: 'adocpdf.asciidocLayer.attributes',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'What the document says of itself, read in order.',
+      },
+      tags: [],
+      notation: 'Module',
+      kind: 'module',
+      x: 640,
+      y: 610,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 23,
+        y: 56,
+        width: 275,
+        height: 65,
+      },
+    },
+    {
+      id: 'adocpdf.asciidocLayer.numbering',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [
+        '1uod9zb',
+      ],
+      outEdges: [],
+      title: 'numbering',
+      modelRef: 'adocpdf.asciidocLayer.numbering',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Numbers sections as Asciidoctor PDF does.',
+      },
+      tags: [],
+      notation: 'Module',
+      kind: 'module',
+      x: 640,
+      y: 50,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 32,
+        y: 56,
+        width: 256,
+        height: 65,
+      },
+    },
+    {
+      id: 'adocpdf.asciidocLayer.reading',
+      parent: 'adocpdf.asciidocLayer',
+      level: 1,
+      children: [],
+      inEdges: [
+        '5qcm6u',
+      ],
+      outEdges: [],
+      title: 'reading',
+      modelRef: 'adocpdf.asciidocLayer.reading',
+      shape: 'rectangle',
+      color: 'quiet',
+      style: {
+        opacity: 15,
+        size: 'md',
+      },
+      description: {
+        txt: 'Corrects the lines of lists before the parser sees them.',
+      },
+      tags: [],
+      notation: 'Module',
+      kind: 'module',
+      x: 640,
+      y: -190,
+      width: 320,
+      height: 180,
+      labelBBox: {
+        x: 17,
+        y: 56,
+        width: 286,
+        height: 65,
+      },
+    },
   ],
   edges: [
+    {
+      id: '5qcm6u',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.asciidocLayer.reading',
+      label: 'corrects the source with',
+      points: [
+        [
+          210,
+          450,
+        ],
+        [
+          210,
+          450,
+        ],
+        [
+          210,
+          -100,
+        ],
+        [
+          210,
+          -100,
+        ],
+        [
+          210,
+          -100,
+        ],
+        [
+          630,
+          -100,
+        ],
+        [
+          630,
+          -100,
+        ],
+      ],
+      labelBBox: {
+        x: 440,
+        y: -130,
+        width: 164,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        'ldu6d0',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
     {
       id: 'h422ct',
       source: 'adocpdf.asciidocLayer.asciidocAdapter',
@@ -438,54 +601,54 @@
       points: [
         [
           380,
-          350,
+          600,
         ],
         [
           380,
-          350,
+          600,
         ],
         [
           420,
-          350,
+          600,
         ],
         [
           420,
-          350,
+          600,
         ],
         [
           420,
-          350,
+          600,
         ],
         [
           420,
-          460,
+          970,
         ],
         [
           420,
-          460,
+          970,
         ],
         [
           420,
-          460,
+          970,
         ],
         [
           630,
-          460,
+          970,
         ],
         [
           630,
-          460,
+          970,
         ],
       ],
       labelBBox: {
         x: 440,
-        y: 430,
+        y: 940,
         width: 167,
         height: 25,
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        'coeauw',
+        'w2d3ts',
       ],
       color: 'gray',
       line: 'solid',
@@ -499,54 +662,54 @@
       points: [
         [
           380,
-          250,
+          510,
         ],
         [
           380,
-          250,
+          510,
         ],
         [
-          420,
-          250,
+          450,
+          510,
         ],
         [
-          420,
-          250,
+          450,
+          510,
         ],
         [
-          420,
-          250,
+          450,
+          510,
         ],
         [
-          420,
-          140,
+          450,
+          380,
         ],
         [
-          420,
-          140,
+          450,
+          380,
         ],
         [
-          420,
-          140,
-        ],
-        [
-          630,
-          140,
+          450,
+          380,
         ],
         [
           630,
-          140,
+          380,
+        ],
+        [
+          630,
+          380,
         ],
       ],
       labelBBox: {
-        x: 440,
-        y: 110,
+        x: 458,
+        y: 350,
         width: 172,
         height: 25,
       },
       parent: 'adocpdf.asciidocLayer',
       relations: [
-        '16cz6d6',
+        '1qxp86k',
       ],
       color: 'gray',
       line: 'solid',
@@ -560,30 +723,30 @@
       points: [
         [
           380,
-          300,
+          540,
         ],
         [
           380,
-          300,
+          540,
         ],
         [
           1170,
-          300,
+          540,
         ],
         [
           1170,
-          300,
+          540,
         ],
       ],
       labelBBox: {
         x: 755,
-        y: 270,
+        y: 510,
         width: 85,
         height: 25,
       },
       parent: null,
       relations: [
-        'i6s020',
+        '1v3dlbn',
       ],
       color: 'gray',
       line: 'solid',
@@ -597,42 +760,42 @@
       points: [
         [
           960,
-          460,
+          970,
         ],
         [
           960,
-          460,
+          970,
         ],
         [
-          1340,
-          460,
+          1380,
+          970,
         ],
         [
-          1340,
-          460,
+          1380,
+          970,
         ],
         [
-          1340,
-          460,
+          1380,
+          970,
         ],
         [
-          1340,
-          400,
+          1380,
+          640,
         ],
         [
-          1340,
-          400,
+          1380,
+          640,
         ],
       ],
       labelBBox: {
         x: 1030,
-        y: 430,
+        y: 940,
         width: 154,
         height: 25,
       },
       parent: null,
       relations: [
-        '1vbsylo',
+        '1ookf30',
       ],
       color: 'gray',
       line: 'solid',
@@ -646,42 +809,42 @@
       points: [
         [
           960,
-          140,
+          380,
         ],
         [
           960,
-          140,
+          380,
         ],
         [
           1340,
-          140,
+          380,
         ],
         [
           1340,
-          140,
+          380,
         ],
         [
           1340,
-          140,
+          380,
         ],
         [
           1340,
-          200,
+          440,
         ],
         [
           1340,
-          200,
+          440,
         ],
       ],
       labelBBox: {
         x: 1030,
-        y: 110,
+        y: 350,
         width: 150,
         height: 25,
       },
       parent: null,
       relations: [
-        '1wm53r4',
+        'skhcmo',
       ],
       color: 'gray',
       line: 'solid',
@@ -695,54 +858,54 @@
       points: [
         [
           330,
-          390,
+          630,
         ],
         [
           330,
-          390,
+          630,
         ],
         [
           330,
-          620,
+          1130,
         ],
         [
           330,
-          620,
+          1130,
         ],
         [
           330,
-          620,
+          1130,
         ],
         [
           800,
-          620,
+          1130,
         ],
         [
           800,
-          620,
+          1130,
         ],
         [
           800,
-          620,
+          1130,
         ],
         [
           800,
-          680,
+          1190,
         ],
         [
           800,
-          680,
+          1190,
         ],
       ],
       labelBBox: {
         x: 336,
-        y: 500,
+        y: 1010,
         width: 87,
         height: 25,
       },
       parent: null,
       relations: [
-        '1yn4v82',
+        'dzfe2t',
       ],
       color: 'green',
       line: 'dashed',
@@ -757,30 +920,238 @@
       points: [
         [
           236,
-          390,
+          630,
         ],
         [
           236,
-          390,
+          630,
         ],
         [
           236,
-          680,
+          1190,
         ],
         [
           236,
-          680,
+          1190,
         ],
       ],
       labelBBox: {
         x: 78,
-        y: 500,
+        y: 1010,
         width: 152,
         height: 25,
       },
       parent: null,
       relations: [
-        'nlyspr',
+        '14bfbyg',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: '1479hhn',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.asciidocLayer.attributes',
+      label: 'reads attributes with',
+      points: [
+        [
+          380,
+          570,
+        ],
+        [
+          380,
+          570,
+        ],
+        [
+          450,
+          570,
+        ],
+        [
+          450,
+          570,
+        ],
+        [
+          450,
+          570,
+        ],
+        [
+          450,
+          700,
+        ],
+        [
+          450,
+          700,
+        ],
+        [
+          450,
+          700,
+        ],
+        [
+          630,
+          700,
+        ],
+        [
+          630,
+          700,
+        ],
+      ],
+      labelBBox: {
+        x: 465,
+        y: 670,
+        width: 143,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        '1edcw7h',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: '1uod9zb',
+      source: 'adocpdf.asciidocLayer.asciidocAdapter',
+      target: 'adocpdf.asciidocLayer.numbering',
+      label: 'numbers headings with',
+      points: [
+        [
+          380,
+          480,
+        ],
+        [
+          380,
+          480,
+        ],
+        [
+          420,
+          480,
+        ],
+        [
+          420,
+          480,
+        ],
+        [
+          420,
+          480,
+        ],
+        [
+          420,
+          140,
+        ],
+        [
+          420,
+          140,
+        ],
+        [
+          420,
+          140,
+        ],
+        [
+          630,
+          140,
+        ],
+        [
+          630,
+          140,
+        ],
+      ],
+      labelBBox: {
+        x: 440,
+        y: 110,
+        width: 159,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        '193jp4w',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: '1h7jrqk',
+      source: 'adocpdf.asciidocLayer.attributes',
+      target: 'adocpdf.asciidocLayer.inline',
+      label: 'reads text with',
+      points: [
+        [
+          800,
+          790,
+        ],
+        [
+          800,
+          790,
+        ],
+        [
+          800,
+          870,
+        ],
+        [
+          800,
+          870,
+        ],
+      ],
+      labelBBox: {
+        x: 808,
+        y: 817,
+        width: 106,
+        height: 25,
+      },
+      parent: 'adocpdf.asciidocLayer',
+      relations: [
+        '12wwn1k',
+      ],
+      color: 'gray',
+      line: 'solid',
+      head: 'normal',
+    },
+    {
+      id: 'q3u7dp',
+      source: 'adocpdf.asciidocLayer.attributes',
+      target: 'asciidoc',
+      label: 'reads the attribute entries of',
+      points: [
+        [
+          960,
+          700,
+        ],
+        [
+          960,
+          700,
+        ],
+        [
+          1300,
+          700,
+        ],
+        [
+          1300,
+          700,
+        ],
+        [
+          1300,
+          700,
+        ],
+        [
+          1300,
+          640,
+        ],
+        [
+          1300,
+          640,
+        ],
+      ],
+      labelBBox: {
+        x: 1030,
+        y: 670,
+        width: 192,
+        height: 25,
+      },
+      parent: null,
+      relations: [
+        '1vb7v3s',
       ],
       color: 'gray',
       line: 'solid',

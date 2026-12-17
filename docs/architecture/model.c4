@@ -65,11 +65,15 @@ model {
         hand-written Display and Error impls rather than using thiserror.
       '''
 
-      document = module 'document, presentation' {
-        description 'Blocks, sections, headings, inline text, and how they present.'
+      document = module 'document, title, header, numbering, presentation' {
+        description 'Blocks, sections, titles and their numbers, the header, inline text, and how they present.'
       }
-      theme = module 'theme' {
-        description 'Themes and theme sets, including the built-in default.'
+      theme = module 'theme, settings' {
+        description '''
+          Themes and theme sets, including the built-in default, and the
+          settings a theme has for a whole document, which the document may
+          override.
+        '''
       }
       typography = module 'typography, geometry, length' {
         description 'Page geometry, type settings and lengths, as validated value objects.'
@@ -102,7 +106,9 @@ model {
         description '''
           Resolves themes across a document and flattens it into a LayoutPlan.
           A section theme applies to everything nested inside it, unless a
-          nested section declares its own.
+          nested section declares its own. Decides what the title page says,
+          where pages begin, what the contents lists and where the page count
+          starts.
         '''
       }
 
@@ -239,6 +245,18 @@ model {
         '''
       }
 
+      reading = module 'reading' {
+        summary 'Corrects the lines of lists before the parser sees them.'
+        description '''
+          The parser ends some list items and comments where Asciidoctor does
+          not. This finds where each item and the blocks in it end, and writes
+          the lines so that the parser finds the same ends. The document is then
+          parsed once, so attributes, counters and footnotes go on as they
+          should. What conditionals leave out is settled before, in a way that
+          agrees with Asciidoctor too.
+        '''
+      }
+
       inline = module 'inline' {
         summary 'Walks the parser\'s inline tree and builds the model\'s own. Structure never crosses as characters in a string.'
         description '''
@@ -256,6 +274,23 @@ model {
           were. This answers the one question asked afterwards, whether the
           replacements step saw the values attribute references gave, because
           it decides what becomes of a character reference in such a value.
+        '''
+      }
+
+      attributes = module 'attributes, settings' {
+        summary 'What the document says of itself, read in order.'
+        description '''
+          Follows the document's attribute entries in order, so that what the
+          header settles is read from the header, and turns those that stand
+          for a theme's settings into overrides of them.
+        '''
+      }
+
+      numbering = module 'numbering' {
+        summary 'Numbers sections as Asciidoctor PDF does.'
+        description '''
+          Numbers parts and sections and letters appendices as Asciidoctor PDF
+          does, where the parser numbers them otherwise.
         '''
       }
     }
@@ -413,8 +448,12 @@ model {
   adocpdf.cli.presenter -> adocpdf.shared.renderDto 'formats'
   adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.adapters.calendar 'converts the date with'
   adocpdf.host.systemClock -> adocpdf.adapters.calendar 'converts days with'
+  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.reading 'corrects the source with'
   adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.inline 'maps inline content with'
   adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.substitutions 'asks about a block\'s subs'
+  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.attributes 'reads attributes with'
+  adocpdf.asciidocLayer.asciidocAdapter -> adocpdf.asciidocLayer.numbering 'numbers headings with'
+  adocpdf.asciidocLayer.attributes -> adocpdf.asciidocLayer.inline 'reads text with'
 
   // --------------------------------------------------- the outside world --
 
@@ -431,6 +470,7 @@ model {
   adocpdf.asciidocLayer.asciidocAdapter -> asciidoc 'parses with'
   adocpdf.asciidocLayer.inline -> asciidoc 'walks the inline tree of'
   adocpdf.asciidocLayer.substitutions -> asciidoc 'reads attribute lists of'
+  adocpdf.asciidocLayer.attributes -> asciidoc 'reads the attribute entries of'
   adocpdf.typstLayer.typstRenderer -> typst 'typesets and exports with'
   adocpdf.typstLayer.world -> typst 'implements World for'
   adocpdf.typstLayer.fonts -> typst 'builds the font book for'

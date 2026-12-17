@@ -1,0 +1,44 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc c2bbb42f88e2f22c1587a65229988a7a09b9642e9bcfb927dbcce2ea7a5bd5e5 # shrinks to lines = ["----", "* @"], is_noted = false
+cc 91663d35d0f4f7c194933b7d4d220ec04a5cfd171865635ac4dc70bc751591ca # shrinks to lines = ["@ $", "// @", "* @ $"], is_noted = false
+cc 60fa134f6ba9ce6439e9e828321484f4f3edadaf8a3738753c20563258b5d647 # shrinks to lines = [".@", "'''"], is_noted = false
+cc a616979fdea9e4d4bcb9ed93406618d743c0666721668d4e08e82f6e66f32be8 # shrinks to lines = ["[source]", "====", "----", "@:: @"], is_noted = false
+cc 3233bacdb8da43f54bc79bc62aaa5a86c99b943dec0b0c2f2aa85c379c220cc0 # shrinks to lines = ["* @", "+", ".@", "== @"], is_noted = false
+cc d0436d94a6a62e0198cac87611410e7aac72e704bca34d08d8828b8d910ad936 # shrinks to lines = ["@::", "", "", "////\n@\n////", "* @"], is_noted = false
+cc 508d7bf1ee98f298e86d0edbe673675d0f4aa1060458d1811de0d7f24450c69a # shrinks to lines = ["@::", "[verse]", "", "* @ $", " @ $"], is_noted = false
+cc 6ee1c854978340ef8a5183e9f5289e83e123265ca785a64bbd4c5edee204b8e9 # shrinks to lines = ["@::: @", "@;; @", "", "+", "// @", "----\n@ $\n* @\n----", ".@", "@::: @"], is_noted = false
+cc 2be04d30fb0e36a2469788c8f5fd908353e1cf7c953a603d12f306b6dcd3e733 # shrinks to lines = ["* @", "+", "* @", "[source,subs=attributes+]", "////\n@\n////", "+", "* @ $"], is_noted = true
+cc cd6207bf439bc57a94b74d174e9e567a27970ebdbfacfdc8a06adee10bc30431 # shrinks to lines = ["@:: @", "* @", "+", " @", "----", "+", "+", "", "[square]", "* @"], is_noted = false
+cc 376a80191a4dc454b2cbfeefbbfcae0f2afecbc64c043de4cba54856cdf0568e # shrinks to lines = ["[source,subs=attributes+]", "[horizontal]", " @ $", " @ $"], is_noted = false
+cc 2a5654fe6c1050f265083f52e2e0e68a163dc1dc5f9c47b8d586c173462fcfb0 # shrinks to lines = [". @", "+", "[source,subs=attributes+]", ":v: val", ". @ $"], is_noted = true
+cc cf0bbfe50446eeea2d2c9773c3b1691bd32706b9c28464a64884c51dade41b0a # shrinks to lines = ["* @", "@::", "", "+", "// @", ".@", "[square]"], is_noted = false
+cc a6501e93a6830882a0e2c0efafd55e9016120f005f0b7ded37812b8b57d5ef50 # shrinks to lines = ["@:: @", "+", "////\n@\n////", "----\n@ $\n* @\n----", ".@", "@:: @"], is_noted = false
+cc 681173b5ecb808213aab48458cafa04b8597f983504f103292b16d5c9e11240a # shrinks to lines = ["* @", "@::", "", "@::", "", "@", "@:: @ $", " @ $"], is_noted = false
+cc 22765a4243f3da5664518c1bc0508c839d22fa6d7aba7bda769e62b43624966b # shrinks to lines = ["[literal]", "== @", "@::: @", "== @", "@ {v}:: @", "@::: @", ".@", "@ {v}:: @"], is_noted = false
+cc 75cecd96d84e3b1c83ecc2f9772bdf4bb6257ea69feee261937e615baff9e3ed # shrinks to lines = ["** @", "* @", "[square]", ".@", "* @"], is_noted = false
+cc aa3773905dc45aafcb6ecb8406e4325012c41bd28cde9a142cc487aa7edf7896 # shrinks to lines = ["* @", "@:: @", "** @", "+", "+", "@:: @ $", " @ $"], is_noted = false
+cc 84ee829846ac7493e74d77a2c7b46ce7d81bd3c12ee55a9130cdc3d4a6792eed # shrinks to lines = ["@::", "// @", "", "@", "@:: @", " @ $", "@ $"], is_noted = false
+cc d24f12a3cc943b633b0ef2647d79f435663cf292f5f44ff33a520d04fd4814ff # shrinks to lines = ["@:: @", "+", "// @", ".@", "----\n@ $\n* @\n----", ".@", "@:: @"], is_noted = false
+cc a5775016547b81e4a2fe1073297272c9f15bc20f655e825cfea5f2628ff97849 # shrinks to lines = ["*** @", "+", "[source,subs=attributes+]", "[NOTE]", ":v: val", "* @ $"], is_noted = true
+cc 654d3e037f663845912b5fbf70de208befec4e064d7aab252a89da8dce5a99fa # shrinks to lines = ["* @ $", "@ $", "  ...."], is_noted = false
+cc 3f61236e91915aa1b28e03dc19f5ff3833307dbbec1322599ac7c308f2f0da3b # shrinks to lines = ["- @", "* @", "** @", "", "+", ".@", "+", "+", "", "+", "@"], is_noted = false
+cc 3e67829e9709bc7b2fa81697d9ae7f1e04b3f2d07a75a214f0c90e03f9296571 # shrinks to lines = ["** @ $", "[square]", "+", " @", "** @ $", "+", ".@", "+", "@"], is_noted = false
+cc b850c145fb1c8d01e66657621ea7e454bc489795c435fefd769b269c1728bf9c # shrinks to lines = ["@;; @", "@:: @", ".@", ":v: val", "@::: @"], is_noted = false
+cc 6331f5d557aba2e484bad07de85a9e455457802f49829368c2e9438ad9299a00 # shrinks to lines = ["** @", "@:: @", "[verse]", ":v: val", "* @ $", " @ $"], is_noted = false
+cc aed4431f301b7a53b308ff9465a92937f47bf3013e18ff020dd178456f633a9e # shrinks to lines = ["@::: @", "@:: @", "+", "[verse]", " @", "@::: @", ".@", "@:: @"], is_noted = false
+cc 3d6952f2056f0cbbd078d75ef139e08a0d9bef45cdcb95c29b1ee4f34ccc366e # shrinks to lines = [".. @", "[source]", "<<<", "+", " @", ".. @", "----", "== @", "+", "+"], is_noted = false
+cc 68c9359c9c39441d56f88d4c2f53a05cd7c07f0944f5308d8885b7edb86895e9 # shrinks to lines = ["** @", "[NOTE]", "@", "* @", "+", "", ".@", "* @"], is_noted = false
+cc 7393cf4fb0dcccddc2863ae6027bb983cf7a671e572e56d708ac4c3f270d7a2e # shrinks to lines = ["* @", "[NOTE]", ".@", "[square]"], is_noted = false
+cc 71cee6d556b4db8f71bef299a55245b0a0ee54b3def31cc2b433735631734c7e # shrinks to lines = ["* @", "[NOTE]", ":v: val", ".@"], is_noted = false
+cc 612b80f04b9a5e3153dad45405298002c91449f58864e202c60a9c73ecf1c97a # shrinks to lines = ["@;; @", "@::: @", "", "[square]", "@:: @", "@::: @", ".@", "@ {v}:: @"], is_noted = false
+cc 22fd5d0bd6a94502828c3ee3bc3514b3d6e119c8785edbbb92c35b09073dbce4 # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n====\n* @\n[comment]\n+\n--\n@\n\n* @\n--\n====\n===="], is_noted = false
+cc 0d3617b36fa61704f8d3018723ff6549990a1765ad75f085f657da5f65fad06c # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n.@\n[comment]\n+\n===="], is_noted = false
+cc b9ef3f2b74434452001887c8f2c9f2eac71b1e50c0bca3227cc4960984523cb1 # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n[comment]\n// @\n[style]\n----\nifdef::nope[]\n?\nendif::[]\n----\n===="]
+cc af841b35cf32dd3ec26388890e4a708636d5088bf1bc52b7cc37e3f520d1d099 # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n[comment]\n+\n::: @\n===="], is_noted = false
+cc dc4214b072cca05adc2fd3a608d331d36adfeff502d675c01260ed704097dc85 # shrinks to pieces = [(":x: y", None), ("c:: d", None), (":!x:", None), ("* b", Some(":x: z")), ("a", None), ("[square]", None), ("ifdef::x[]\ng\nendif::[]", None)]
+cc 5d95540150c713de55f120d1f040f6a17531ae0c8b930ac6857ae3b940a8903a # shrinks to header = "= T\nAnn Author\n:v: val\n\n", lines = ["====\n@ {v}:: @\n[verse,subs=attributes]\n.@\n@:: @\n===="], is_noted = false

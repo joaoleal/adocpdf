@@ -17,6 +17,19 @@ adocpdf book.adoc book.pdf
 
 - Document title, section headings (nested), paragraphs. A `[discrete]` heading
   is set as a heading and takes no part in the section hierarchy.
+- **The document header** as Asciidoctor PDF sets it: an article prints its
+  title, and a title page the subtitle, authors and revision too. A book has a
+  title page and an article may ask for one. What it says of the authors is
+  [configurable](docs/asciidoc-support.md#settings-of-the-whole-document).
+- **Page numbers** at the foot of the page, counted from the body, with the
+  pages before it in roman. The document can count from elsewhere, or leave the
+  footer out.
+- **Books**: `:doctype: book` gives the document a title page, parts above its
+  chapters, and a new page for each of them. Numbered chapters and parts read
+  `Chapter 1. Title` and `Part I: Title`, in words the document can change.
+- **A table of contents**: `:toc:` lists the sections with their page numbers,
+  at the top, after the preamble or where `toc::[]` is, as deep as `toclevels`
+  says.
 - **Inline formatting**: bold, italic, monospace, superscript, subscript and
   highlight, nested to any depth, plus curved quotes, em dashes, ellipses,
   arrows and the other character replacements. Attribute references resolve;
@@ -72,6 +85,10 @@ per construct the AsciiDoc language defines, saying whether this renderer
 honours it, and which later change will. It is not prose that drifts: the rows
 are read by a test that renders each sample and checks the claim, so a row
 cannot say "honoured" without the renderer honouring it.
+
+**[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md)
+lists where the page differs from Asciidoctor PDF's** although the construct is
+honoured: what is kept on purpose, what is a defect, and what is not decided.
 
 The headline gaps, all scheduled there:
 

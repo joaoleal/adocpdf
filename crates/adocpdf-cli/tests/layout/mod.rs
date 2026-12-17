@@ -18,9 +18,10 @@
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
-use adocpdf_domain::ports::{Date, DocumentParser, ThemeRepository};
+use adocpdf_domain::ports::{Date, DocumentParser, DocumentRenderer, ThemeRepository};
 use adocpdf_typst::emitter::emit;
 use adocpdf_typst::fonts::EmbeddedFonts;
+use adocpdf_typst::renderer::TypstRenderer;
 use adocpdf_typst::themes::BuiltInThemes;
 use adocpdf_typst::world::InMemoryWorld;
 use typst::layout::{Frame, FrameItem, Point};
@@ -96,13 +97,26 @@ impl Rule {
     }
 }
 
+/// The bottom margin of every built-in theme, in points: 20 mm.
+const BOTTOM_MARGIN: f64 = 56.69;
+
 /// One laid-out page.
 #[derive(Debug, Clone)]
 pub struct Page {
     /// Every run on the page, in the order the engine emitted them.
+    ///
+    /// Not those in its footer, which is in [`Page::footer`]: a test about a
+    /// document's text has nothing to say about the page number under it.
     pub runs: Vec<Run>,
+    /// The runs at the foot of the page, in its bottom margin.
+    pub footer: Vec<Run>,
     /// Every straight rule on the page.
     pub rules: Vec<Rule>,
+    /// How many shapes other than a rule are drawn on the page: the border or
+    /// the background of a block, or of the piece of one that is here.
+    pub boxes: usize,
+    /// How far down the page the lowest of them reaches, in points.
+    pub boxes_end: f64,
     /// The page's width in points.
     pub width: f64,
     /// The page's height in points.
@@ -163,12 +177,114 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
         .map(|page| {
             let mut runs = Vec::new();
             let mut rules = Vec::new();
-            collect(&page.frame, Point::zero(), &mut runs, &mut rules);
+            let mut boxes = Vec::new();
+            collect(
+                &page.frame,
+                Point::zero(),
+                &mut runs,
+                &mut rules,
+                &mut boxes,
+            );
+            let foot = page.frame.height().to_pt() - BOTTOM_MARGIN;
+            let (runs, footer) = runs.into_iter().partition(|run| run.y < foot);
             Page {
                 runs,
+                footer,
                 rules,
+                boxes: boxes.len(),
+                boxes_end: boxes.into_iter().fold(0.0, f64::max),
                 width: page.frame.width().to_pt(),
                 height: page.frame.height().to_pt(),
+            }
+        })
+        .collect()
+}
+
+/// The finished PDF, as the renderer exports it.
+///
+/// # Panics
+///
+/// Panics if the document does not render.
+pub fn pdf(source: &str) -> Vec<u8> {
+    let today = Date::new(2026, 8, 22).expect("a real date");
+    let outcome = AsciidocParser
+        .parse(source, "layout.adoc", today)
+        .expect("the fixture parses");
+    let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
+
+    TypstRenderer::new()
+        .render(&plan, "layout.adoc", today)
+        .expect("the fixture renders")
+}
+
+/// The finished PDF's own outline: each entry's depth, from 1, and its text.
+///
+/// Read back out of the exported bytes, because the outline is not on any page:
+/// it is what a viewer shows beside them.
+///
+/// # Panics
+///
+/// Panics if the document does not render, or if the PDF cannot be read back.
+pub fn bookmarks(source: &str) -> Vec<(usize, String)> {
+    pdf_extract::Document::load_mem(&pdf(source))
+        .expect("the PDF can be read back")
+        .get_toc()
+        .expect("the PDF has an outline")
+        .toc
+        .into_iter()
+        .map(|entry| (entry.level, entry.title))
+        .collect()
+}
+
+/// The label a PDF viewer shows for each page, in order.
+///
+/// # Panics
+///
+/// Panics if the document does not render, or if the PDF cannot be read back
+/// or has labels of a kind this does not know.
+pub fn page_labels(source: &str) -> Vec<String> {
+    let document = pdf_extract::Document::load_mem(&pdf(source)).expect("the PDF can be read back");
+    let labels = document
+        .catalog()
+        .and_then(|catalog| catalog.get(b"PageLabels"))
+        .and_then(|labels| document.dereference(labels))
+        .and_then(|(_, labels)| labels.as_dict())
+        .and_then(|labels| labels.get(b"Nums"))
+        .and_then(|ranges| ranges.as_array())
+        .expect("the PDF has page labels");
+
+    // Each range is the page it starts at and how it is numbered from there.
+    let ranges: Vec<(usize, bool, usize)> = labels
+        .chunks(2)
+        .map(|range| {
+            let (_, style) = document.dereference(&range[1]).expect("a range");
+            let style = style.as_dict().expect("a dictionary");
+            let first = style.get(b"St").and_then(pdf_extract::Object::as_i64);
+            let roman = match style.get(b"S").and_then(|kind| kind.as_name()) {
+                Ok(b"r") => true,
+                Ok(b"D") => false,
+                other => panic!("labels of an unexpected kind: {other:?}"),
+            };
+            let at = range[0].as_i64().expect("a page");
+            (
+                usize::try_from(at).expect("a page"),
+                roman,
+                usize::try_from(first.unwrap_or(1)).expect("a number"),
+            )
+        })
+        .collect();
+
+    (0..document.get_pages().len())
+        .map(|page| {
+            let (at, roman, first) = *ranges
+                .iter()
+                .rfind(|(at, ..)| *at <= page)
+                .expect("a range covers every page");
+            let number = page - at + first;
+            if roman {
+                ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii"][number - 1].to_owned()
+            } else {
+                number.to_string()
             }
         })
         .collect()
@@ -180,7 +296,13 @@ pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
 /// item's position is relative to the frame holding it, so a run inside three
 /// nested groups reports a position three groups deep. Adding them as the walk
 /// descends is what makes the numbers comparable between runs.
-fn collect(frame: &Frame, origin: Point, runs: &mut Vec<Run>, rules: &mut Vec<Rule>) {
+fn collect(
+    frame: &Frame,
+    origin: Point,
+    runs: &mut Vec<Run>,
+    rules: &mut Vec<Rule>,
+    boxes: &mut Vec<f64>,
+) {
     for (offset, item) in frame.items() {
         let at = origin + *offset;
         match item {
@@ -202,9 +324,16 @@ fn collect(frame: &Frame, origin: Point, runs: &mut Vec<Run>, rules: &mut Vec<Ru
                         y: at.y.to_pt(),
                         width: end.x.to_pt(),
                     });
+                } else {
+                    let height = match &shape.geometry {
+                        Geometry::Line(end) => end.y,
+                        Geometry::Rect(size) => size.y,
+                        Geometry::Curve(curve) => curve.bbox(None).max.y,
+                    };
+                    boxes.push((at.y + height).to_pt());
                 }
             }
-            FrameItem::Group(group) => collect(&group.frame, at, runs, rules),
+            FrameItem::Group(group) => collect(&group.frame, at, runs, rules, boxes),
             _ => {}
         }
     }

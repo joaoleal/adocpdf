@@ -2,6 +2,10 @@
 
 Every construct the AsciiDoc language defines, and what `adocpdf` does with it.
 
+Where a construct is honoured and the page still differs from Asciidoctor PDF's,
+[`asciidoctor-pdf-differences.md`](asciidoctor-pdf-differences.md) says how and
+why. This file says only what is rendered.
+
 This file is the scope of every later change, and it is **executable**: the
 `Status` and `Sample` columns are read by `crates/adocpdf-cli/tests/support_inventory.rs`,
 which renders each sample and checks the claim. A row cannot say `honoured`
@@ -15,7 +19,7 @@ code delivers is worse than no document, so the promise is tested.
 |---|---|
 | **Parser** | Whether `asciidoc-parser` 0.29.19 supports it. It supports nearly everything: its conformance suite mirrors the official language documentation with 1133 verified claims across all sixteen chapters. A gap below is almost always a *rendering* gap. |
 | **Status** | `honoured` — rendered. `partial` — rendered incompletely, with what is missing named. `scheduled` — reported as skipped, and planned. `never` — reported as skipped, and not planned, with a reason. |
-| **Tier** | Which change honours it. Tier 1 is done. |
+| **Tier** | Which change honours it. Tiers 1 and 2 are done. |
 | **Sample** | Minimal source proving the claim, with `\n` for a line break. Required for `honoured` and `partial`; `—` otherwise. |
 
 ### Roles
@@ -43,8 +47,33 @@ it until cross-references are honoured in tier 3. An option (`[%o]#x#`,
 these reaches the page as text. The same holds for a passthrough with an
 attribute list in front of it, such as `[#here]++x++`.
 
+A block's attribute list is treated the same way, for a section and for an item
+of a list too: each explicit ID is reported in an entry of its own, however
+it is spelled (`[#here]`, `[[here]]`, `[id=here]`, or `== Title [[here]]` at
+the end of a section's title), and so is every role and option this renderer
+does not act on. An ID the parser generated for a section
+is not, because no author wrote it. `%hardbreaks` is acted on where the parser
+applies it, on a paragraph and on an admonition, quote or verse written as one
+paragraph under its attribute list, and reported anywhere else. Above the
+document title one thing goes unreported: the parser hands over the title's
+roles and the last of its IDs, so any other ID, and every option, is lost
+before this renderer sees it.
+
+A style that nothing acts on is reported, as `block style "abstract"` is for
+`[abstract]` on a paragraph or an open block, and the block's text is set
+without it. So are `[partintro]` and a name this renderer does not know. Where
+a list or a section cannot have the style, as with `[verse]` over one, the
+report says `list style` or `section style`.
+
+What is declared about a block that does not come is reported too. An attribute
+list, a title or an attribute entry at the end of a list item, with no block
+after it in the item, changes nothing, as in Asciidoctor, and is reported as
+`"[square]", with no block after it`. An attribute entry between the text of a
+term and more of that text has no block after it either.
+
 Skipping is never silent: an unsupported construct is reported by name and
-source location. An unsupported construct used *inline* keeps its text, so a
+source location, which is the line that asks for it, or for formatting in a
+paragraph the line the paragraph begins on. An unsupported construct used *inline* keeps its text, so a
 sentence never loses a phrase. An unsupported *block* is reported and left out
 rather than re-flowed into the paragraphs around it — a table's cells poured
 into the text stream would read as prose the author never wrote. Whether each
@@ -96,12 +125,6 @@ there. A block whose `subs` leaves replacements out, such as a listing with
 `subs=attributes`, also prints the document's own references as written and
 still resolves the predefined ones.
 
-Three cases differ from Asciidoctor PDF. In a block without replacements, a
-reference that an entry took from `pass:[…]` or from a predefined attribute
-stays a code, and so does a predefined attribute in an indented literal
-paragraph. In `[quote, Ann {co}]` without quotes around the name, `{co}` prints
-its character, because an attribution has the limit described above.
-
 **A soft wrap is not a break.** A newline inside a paragraph is where the
 author's editor wrapped the source, and the renderer fills the paragraph to the
 measure the theme gives it: the same prose renders identically whether its
@@ -137,11 +160,25 @@ verse block, put a line ending on the page.
 | Markdown heading | `#` … `######` | yes | honoured | 1 | `== A heading\n\nBody.` |
 | Markdown blockquote | `> quote` | yes | honoured | 1 | `> A quoted line.` |
 | Collapsible block | `[%collapsible]` | yes | scheduled | 4 | — |
-| Roles, IDs, options | `[#id.role]` | yes | scheduled | 2 | — |
+| Roles, IDs, options | `[#id.role]` | yes | scheduled | 3 | — |
 | Paragraph alignment | `[.text-left]` | yes | honoured | 1 | `[.text-center]\nCentred words` |
 | Lead paragraph | `[.lead]` | yes | honoured | 1 | `[.lead]\nThe opening.\n\nBody text.` |
 | Source highlighting | `:source-highlighter:` | yes | scheduled | 5 | — |
 | Callouts | `<1>` | yes | scheduled | 5 | — |
+
+**A page break inside a block** (`<<<` in an example, a sidebar, a quote, an
+open block, an admonition or a list item) divides the block, which goes on on
+the next page. A border or a background is drawn down to the foot of the first.
+A break that closes a block moves what follows it.
+
+A break that **opens** a block is made twice, as in Asciidoctor PDF: the block
+begins on a new page, where only its title and an empty box are, and its
+content is on the page after. A block holding nothing but a break has a nearly
+empty page to itself in the same way. Put the break before the block to avoid
+both. Three things stay where they are, with the content on the next page: a
+list item's marker, an admonition or an abstract with a title, and everything
+around an open block without a title, which draws nothing. The attribution of a quote that
+ends with a break goes after the break.
 
 ## Lists
 
@@ -157,6 +194,44 @@ verse block, put a line ending on the page.
 | Horizontal, Q&A lists | `[horizontal]` `[qanda]` | yes | honoured | 1 | `[horizontal]\nTerm:: A description\nOther:: Another` |
 | Checklist | `* [x]` | yes | honoured | 1 | `* [x] done\n* [ ] todo` |
 
+**One list or two.** A block title or an attribute list after a blank line
+begins a new list, with its own title, marker and starting number, also where
+the item before it ends with an attached block or a page break.
+
+**A literal or code paragraph in an item** follows Asciidoctor. An indented
+paragraph goes on to a blank line or a `+`, and what stands after an attribute
+list in those lines belongs to the item. So here `b` and `c` are a list with
+square markers inside `a`:
+
+```asciidoc
+* a
++
+ literal
+[square]
+* b
+* c
+```
+
+A paragraph declared as code, with `[source]`, `[listing]` or `[literal]`, ends
+at the next item instead, and prints an attribute list or a `.Title` before that
+item as code. To give the list after it a look of its own, leave a blank line
+first.
+
+In a description list the next term ends an indented paragraph, also with an
+attribute list or a title before it, and the list goes on. After a paragraph
+declared as code, an attribute list before the next term begins a new list. A
+comment line is never a term: `// std:: vector` in code is code.
+
+A comment line directly under indented text that goes on from a term is printed,
+as Asciidoctor PDF prints it: put a blank line, or no indentation, before
+`// TODO` here:
+
+```asciidoc
+RAM:: The memory,
+  which is fast.
+// TODO: check this
+```
+
 ## Sections and document structure
 
 | Construct | Syntax | Parser | Status | Tier | Sample |
@@ -167,14 +242,161 @@ verse block, put a line ending on the page.
 | Attribute entry | `:name: value` | yes | honoured | 1 | `:name: value\n\nText.` |
 | Preamble | (implicit) | yes | honoured | 1 | `= Title\n\nPreamble text.\n\n== Section\n\nBody.` |
 | Discrete heading | `[discrete]` | yes | honoured | 1 | `[discrete]\n== An aside\n\nBody.` |
-| Auto and custom IDs | `[#id]` | yes | scheduled | 2 | — |
-| Section numbering | `:sectnums:` | yes | scheduled | 2 | — |
-| Parts and chapters | `:doctype: book` | yes | scheduled | 2 | — |
-| Special sections | `[appendix]` `[glossary]` | yes | scheduled | 2 | — |
-| Author and revision lines | `Name <email>` | yes | scheduled | 2 | — |
-| Subtitle | `= Title: Subtitle` | yes | scheduled | 2 | — |
-| Table of contents | `:toc:` | yes | scheduled | 2 | — |
-| Doctype | `:doctype:` | yes | scheduled | 2 | — |
+| Auto and custom IDs | `[#id]` | yes | scheduled | 3 | — |
+| Section numbering | `:sectnums:` | yes | honoured | 2 | `= Title\n:sectnums:\n\n== One\n\nBody.\n\n=== Inner\n\nBody.\n\n[glossary]\n== Terms\n\n== Two\n\nBody.` |
+| Parts and chapters | `:doctype: book` | yes | honoured | 2 | `= Title\n:doctype: book\n:sectnums:\n:partnums:\n\n= Start\n\n== One\n\nBody.\n\n== Two\n\nBody.` |
+| Special sections | `[appendix]` `[glossary]` | yes | partial (tier 5) | 2 | `= Title\n\n[appendix]\n== Extra\n\nBody.\n\n[glossary]\n== Terms\n\n[glossary]\napple:: a fruit` |
+| Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n:title-page:\n\nBody.` |
+| Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n:title-page:\n\nBody.` |
+| Table of contents | `:toc:` | yes | honoured | 2 | `= Title\n:toc:\n:toclevels: 1\n:toc-title: Contents\n\n== One\n\nBody.\n\n== Two\n\nBody.` |
+| Title page | `:title-page:` | yes | honoured | 2 | `= Title: Subtitle\nAnn Author <ann@example.org>\n:title-page:\n:title-page-authors-content-with-email: \{author}, \{email}\n\nBody.` |
+| Page numbers | `:page-numbering-start-at:` `:nofooter:` | yes | honoured | 2 | `= Title\n:doctype: book\n:toc:\n:page-numbering-start-at: toc\n\n== One\n\nBody.` |
+| Preface title | `:preface-title:` | yes | honoured | 2 | `= Title\n:doctype: book\n:preface-title: Foreword\n\nBefore.\n\n== One\n\nBody.` |
+| Section subtitle | `:title-separator:` | yes | honoured | 2 | `= Title\n:title-separator: :\n\n== Storms: A history\n\nBody.` |
+| Doctype | `:doctype:` | yes | partial (tier 5) | 2 | `= Title\n:doctype: book\n\nBody.` |
+
+**The header** is what Asciidoctor PDF makes of it. An article prints its whole
+title, subtitle and separator included, at the top of its first page, and no
+authors or revision. A title page has the title, the subtitle beneath it, the
+authors by name and the revision as `Version 1.2, 2026-01-02: remark`. A book
+has one, and an article has one under `:title-page:`, with its contents on
+pages of their own. `title-separator`, `version-label` and a `title` attribute
+over the title line are honoured, and `:notitle:` (or `:showtitle!:`) leaves
+the header out, title page and all. Authors and revisions exist upstream only
+as strings, so formatting inside one is not kept.
+
+### Settings of the whole document
+
+These belong to the theme, whose defaults are Asciidoctor PDF's, and a document
+attribute overrides each one. `title-page`, `nofooter`, `pagenums` and
+`notitle` are Asciidoctor's attributes. The rest are only theme keys there, so
+the attribute is the theme key with hyphens.
+
+| Attribute | Theme setting | Default | Values |
+|---|---|---|---|
+| `title-page` | `title_page` | a book has one | set: every document has one; `false`: none has |
+| `title-page-authors-content` | `title_page_authors_content` | `{author}` | text with `{author}`, `{email}`, `{url}` in it |
+| `title-page-authors-content-name-only`, `-with-email`, `-with-url` | the keys under it | `{author}` | the same, for authors with no address, an email or a URL |
+| `title-page-authors-display` | `title_page_authors_display` | `block` | `block`, `none` |
+| `title-page-authors-delimiter` | `title_page_authors_delimiter` | a comma and a space | text |
+| `title-page-revision-display` | `title_page_revision_display` | `block` | `block`, `none` |
+| `title-page-revision-delimiter` | `title_page_revision_delimiter` | a comma and a space | text |
+| `page-numbering-start-at` | `page_numbering_start_at` | `body` | `cover`, `title`, `toc`, `after-toc`, `body`, or a page of the body from 1 |
+| `running-content-start-at` | `running_content_start_at` | `body` | the same |
+| `nofooter`, `pagenums!` | the footer | shown | set, or unset |
+
+The document's attribute wins over its theme, and its theme over the default. A
+section's own theme has no say in any of them. The themes are built in, and
+there is no theme file yet; once there is, it will expose the theme side.
+
+- They are read in the header only. One in the body, or one whose value means
+  nothing, is reported, and the theme's setting stands. `nofooter` and
+  `pagenums` are the exception: the document's last word on them counts for
+  every page, as in Asciidoctor PDF.
+- In a header AsciiDoc replaces `{author}` with the document's first author, so
+  a template is written `\{author} <\{email}>`. One with nothing of the author
+  in it is refused, which catches a missing backslash. A link in a template
+  waits for tier 3.
+- A value loses the spaces at its ends. `&#32;` is a space that stays:
+  `:title-page-authors-delimiter: &#32;and&#32;`.
+- Two things Asciidoctor PDF has no attribute for: `:title-page: false` is its
+  theme's `title_page: false`, and a book then shows no title, as there.
+  Unsetting `title-page` in a book does nothing there and is reported here.
+
+**Pages** count from the first page of the body, after a title page and the
+contents, and the pages before it are numbered in roman. The contents, the
+footer and the labels a viewer shows agree. The footer is the page number and
+nothing else, on the right of an odd page and the left of an even one.
+
+`cover` and `title` are the first page, whether or not it is a title page. `toc`
+without contents, and `after-toc` where the body follows the contents, are the
+body. Contents placed by a macro are part of the body. An article without a
+title page has nothing before its body, so only a number changes its count. A
+footer asked for from the `cover` starts at the body, there being no covers,
+and takes a count that was to start before the body along with it.
+
+**A preface title** sets a book's preamble, which is everything before its
+first section, as an unnumbered chapter under it, or beside the parts if a part
+comes next. A preamble that begins with an abstract is left as it is. The title
+is plain text. Where it heads nothing, as in an article, it is reported.
+
+**A section's title** is divided where the document says `title-separator` or
+the section `[separator=…]`; unlike the document's own, it has no default one.
+The subtitle is beneath the title, and the contents and the PDF outline have
+the two in one. What is set before the title is divided with it, so with `:`
+for a separator `Extra` is beneath `Appendix A`. An empty separator divides
+nothing.
+
+**Covers, logos, backgrounds, page sizes and theme files** are asked for with
+attributes nothing acts on yet (`front-cover-image`, `title-logo-image`,
+`page-background-image`, `pdf-page-size`, `pdf-theme`, `outlinelevels` and
+their like). Each is reported.
+
+**Section numbering** follows Asciidoctor PDF rather than the parser. A special
+section, meaning one with a style such as `[preface]` or `[glossary]`, takes no
+number and uses none up unless the document says `:sectnums: all`; a manual
+page's name and synopsis sections are treated the same way. The parser numbers
+special sections like any other, so the numbers are counted here.
+
+Letters of appendices run through the whole document, so a subsection of an
+appendix in a chapter is `A.1.`. A numbered section inside an unnumbered one, or
+directly under a part with no number, is `1.`. Both, and a book's `[sect1]`
+chapter, are among the
+[differences kept on purpose](asciidoctor-pdf-differences.md#kept-on-purpose).
+
+**A skipped level** is reported where Asciidoctor warns about one, in its
+words: `section title out of sequence: expected level 1, got level 2`. The
+section is set all the same.
+
+**A book** has its header on a title page, and begins every part and chapter
+on a new page. A numbered chapter reads `Chapter 1. Title`, and with
+`:partnums:` a part reads `Part I: Title`. `chapter-signifier` and
+`part-signifier` change those words, and unsetting one leaves it out. Chapters
+count on from one part to the next. The parser does not number parts, so they
+are numbered here. A level-2 section written straight under a numbered part,
+with no chapter between, takes the part's numeral: `I.1.`.
+
+**The table of contents** goes where the document asks: after the header, after
+the preamble (`:toc: preamble`), or where the first `toc::[]` is (`:toc:
+macro`). In a book it has pages of its own. A side column (`left`, `right`) is
+at the top, since a page has none. `toclevels` and `toc-title` are honoured,
+and `:toc-title!:` leaves the title out. An entry is the heading with its
+number and formatting and without `Chapter` or `Part`.
+
+It is reported, and none is set, where Asciidoctor PDF sets none: in a document
+with no sections, at a preamble that does not exist, and at a `toc::[]` that
+the document did not ask for or that comes after the first. A title or an
+attribute given to the macro itself is reported too, because Asciidoctor PDF
+reads only the document's.
+
+**The header settles** the doctype and everything about the table of contents
+but its title, and the settings above. An entry for one of those in the body
+changes nothing, as in Asciidoctor PDF, and is reported. `sectnums`,
+`sectnumlevels`, `partnums`, the signifiers and `appendix-caption` may change
+anywhere, and hold from there on. Two things follow Asciidoctor PDF in the
+detail: for a heading that the contents lists, the signifiers and
+`sectnumlevels` are what they are where the contents stands, and an appendix
+takes the `appendix-caption` that holds where the appendix ends.
+
+**Doctype** is `partial`. `article` and `book` are honoured. `manpage` is
+reported and laid out as an article: the Name section that Asciidoctor PDF
+generates from `manname` and `manpurpose` is scheduled for tier 5, and until
+then those two and `manvolnum` are reported wherever they are set. `inline` is
+reported and laid out as an article by design: it exists to turn one paragraph
+into a fragment for another document, which a PDF is not, and Asciidoctor PDF
+gives it no special treatment either. Any other value is reported and laid out
+as an article.
+
+**Special sections** are `partial`. An appendix is lettered and captioned
+(`Appendix A: Extra`, or whatever `appendix-caption` says). A preface, abstract,
+glossary, colophon, dedication or acknowledgments section is a section, and a
+`[glossary]` list is a description list. An `[abstract]` section of an article
+has no number and is not in the contents. What is missing is the content that is
+generated from elsewhere: a bibliography needs the references of tier 3, and an
+index the index terms of tier 5. Both sections are reported by name, and
+whatever was written inside one is still set. Any other section style is
+reported. Appendices are lettered in order through the whole document, after
+`appendix-number` if it is set.
 
 ## References
 

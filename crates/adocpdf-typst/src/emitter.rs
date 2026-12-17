@@ -23,13 +23,33 @@ use adocpdf_core::document::{
 use adocpdf_core::geometry::PageGeometry;
 use adocpdf_core::presentation::{Alignment, ListForm, ListPresentation, ParagraphPresentation};
 use adocpdf_core::theme::{Theme, ThemeTransition};
+use adocpdf_core::title::Title;
 use adocpdf_core::typography::Typography;
-use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, PlanItem};
+use adocpdf_domain::document_plan::{
+    GroupKind, LayoutPlan, Listing, PageMark, PageStart, Pagination, PlanItem,
+};
 
 use crate::markup::string_literal;
 
 /// How much larger than body text the document title is set.
 const TITLE_SCALE: f64 = 1.8;
+
+/// How much larger than body text the heading of a part is set: as large as a
+/// title, and so larger than any chapter.
+const PART_SCALE: f64 = TITLE_SCALE;
+
+/// How far down its page a book's title is set.
+const TITLE_PAGE_DROP: &str = "30%";
+
+/// How far each level of the table of contents is set in from the one above.
+const CONTENTS_INDENT: &str = "1.5em";
+
+/// How much larger than body text the subtitle is set.
+const SUBTITLE_SCALE: f64 = 1.3;
+
+/// How far beneath its heading's title a section's subtitle is set. It belongs
+/// to the heading, so it is closer than two lines of text are.
+const SUBTITLE_LEADING: &str = "0.5em";
 
 /// How much larger than body text a lead paragraph is set.
 ///
@@ -43,6 +63,9 @@ const LEAD_SCALE: f64 = 1.15;
 /// paragraph is small relative to the lead and not to body text.
 const LARGER_SCALE: &str = "1.2em";
 const SMALLER_SCALE: &str = "0.85em";
+
+/// How large a page number is set at the foot of a page, against body text.
+const FOOTER_SCALE: f64 = 0.85;
 
 /// The markers a checklist item carries, showing its state.
 const CHECKED: char = '\u{2611}';
@@ -60,16 +83,39 @@ pub fn emit(plan: &LayoutPlan) -> String {
             .monospace_family()
             .as_str()
             .to_owned(),
+        depth: 0,
     };
 
     emitter.page(plan.initial_theme().geometry());
     emitter.text_style(plan.initial_theme().typography());
+    emitter.pagination(plan.pagination(), plan.initial_theme().typography());
 
     for item in plan.items() {
         emitter.item(item);
     }
 
     emitter.out
+}
+
+/// The label the engine can find `mark` by.
+pub(crate) const fn label_of(mark: PageMark) -> &'static str {
+    match mark {
+        PageMark::Count => "count",
+        PageMark::Footer => "footer",
+    }
+}
+
+/// An expression for the page something starts at, or `none` if it never does.
+fn first_page(start: PageStart, mark: PageMark) -> String {
+    if start.marked {
+        format!(
+            "query(<{}>).map(it => it.location().page() + {}).at(0, default: none)",
+            label_of(mark),
+            start.skipped
+        )
+    } else {
+        format!("1 + {}", start.skipped)
+    }
 }
 
 /// Accumulates markup while tracking the style currently in effect.
@@ -82,44 +128,44 @@ struct Emitter {
     body_size_points: f64,
     /// The family monospaced content is set in, from the theme in effect.
     monospace_family: String,
+    /// How many groups the item being emitted is inside.
+    depth: usize,
 }
 
 impl Emitter {
     fn item(&mut self, item: &PlanItem) {
         match item {
-            PlanItem::Title(text) => {
-                let size = points(self.body_size_points * TITLE_SCALE);
-                let _ = writeln!(
-                    self.out,
-                    "#align(center, text(size: {size}, weight: \"bold\", {}))",
-                    self.inline(text)
-                );
-                let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+            PlanItem::Title(text) => self.title(text),
+            PlanItem::TitlePage(header) => self.title_page(header),
+            PlanItem::Subtitle(text) => self.subtitle(text),
+            PlanItem::Authors(text) | PlanItem::Revision(text) => {
+                self.header_line(&self.inline(text));
             }
-            PlanItem::Heading { text, level } => {
-                // The size is named rather than left to the engine, which sets
-                // every level below the second at body size — so a document
-                // with three depths of section arrived on the page with three
-                // headings a reader could not tell apart, and the structure
-                // was only recoverable from the source.
-                let _ = writeln!(
-                    self.out,
-                    "#heading(level: {}, text(size: {}, {}))",
-                    level.get(),
-                    points(self.heading_size_points(level.get())),
-                    self.inline(text)
-                );
+            PlanItem::Mark(mark) => {
+                let _ = writeln!(self.out, "#[#metadata(none) <{}>]", label_of(*mark));
             }
-            PlanItem::DiscreteHeading { text, level } => {
+            PlanItem::Part { text, listing } => {
+                // At the top of the outline, whatever the chapters in it are.
+                self.heading(text, 1, self.body_size_points * PART_SCALE, listing);
+            }
+            PlanItem::Contents { title, depth } => self.contents(title.as_ref(), *depth),
+            PlanItem::Heading {
+                text,
+                listing,
+                level,
+                depth,
+            } => {
+                self.heading(text, *depth, self.heading_size_points(level.get()), listing);
+            }
+            PlanItem::DiscreteHeading { text, level, depth } => {
                 // Set as a heading and nothing else. `outlined` and
                 // `bookmarked` are turned off because a discrete heading takes
                 // no part in the document's structure, and an outline entry is
                 // exactly the structure it is asking to stay out of.
                 let _ = writeln!(
                     self.out,
-                    "#heading(level: {}, outlined: false, bookmarked: false, \
+                    "#heading(level: {depth}, outlined: false, bookmarked: false, \
                      text(size: {}, {}))",
-                    level.get(),
                     points(self.heading_size_points(level.get())),
                     self.inline(text)
                 );
@@ -142,6 +188,137 @@ impl Emitter {
             PlanItem::Group { kind, children } => self.group(kind, children),
             PlanItem::ThemeChange { theme, transition } => self.theme_change(theme, *transition),
         }
+    }
+
+    /// Emits a heading that takes part in the document's structure.
+    ///
+    /// The size is named rather than left to the engine, which sets every
+    /// level below the second at body size — so a document with three depths
+    /// of section arrived on the page with three headings a reader could not
+    /// tell apart, and the structure was only recoverable from the source.
+    ///
+    /// The heading holds the whole of its title, because that is what the
+    /// PDF's outline shows. One divided in two is drawn from its parts, by a
+    /// rule that the block around it keeps to this heading.
+    fn heading(&mut self, text: &Title, depth: u8, size: f64, listing: &Listing) {
+        let listed = match listing {
+            Listing::Unasked => String::new(),
+            // Out of the table of contents, still in the PDF's own outline.
+            Listing::TooDeep => "outlined: false, bookmarked: true, ".to_owned(),
+            Listing::Hidden => "outlined: false, bookmarked: false, ".to_owned(),
+            // The supplement is what the engine would put before a reference
+            // to the heading. None is ever made, so it is free to carry the
+            // entry to the table of contents, which reads it back.
+            Listing::Entry(entry) => format!("supplement: {}, ", self.inline(entry)),
+        };
+        let heading = format!(
+            "heading(level: {depth}, {listed}text(size: {}, {}))",
+            points(size),
+            self.inline(text.whole())
+        );
+        let _ = match text.subtitle() {
+            None => writeln!(self.out, "#{heading}"),
+            Some(subtitle) => writeln!(
+                self.out,
+                "#{{\n  show heading: it => block({{\n    \
+                 set par(leading: {SUBTITLE_LEADING})\n    text(size: {}, {} + linebreak() \
+                 + text(size: {SMALLER_SCALE}, weight: \"regular\", style: \"italic\", {}))\n  \
+                 }})\n  {heading}\n}}",
+                points(size),
+                self.inline(text.main()),
+                self.inline(subtitle)
+            ),
+        };
+    }
+
+    /// Emits what numbers the pages: a function that gives a page's number and
+    /// how to write it, which the footer and the table of contents both ask,
+    /// and the footer.
+    ///
+    /// The footer names its own face and size, so that a section set in
+    /// another theme leaves it as it is.
+    fn pagination(&mut self, pagination: Pagination, typography: &Typography) {
+        let _ = writeln!(
+            self.out,
+            "#let folio(at) = {{\n  let first = {}\n  \
+             if first != none and at >= first {{ (\"1\", at - first + 1) }} \
+             else {{ (\"i\", at) }}\n}}",
+            first_page(pagination.counted_from, PageMark::Count)
+        );
+        if let Some(start) = pagination.footer_from {
+            let _ = writeln!(
+                self.out,
+                "#set page(footer: context {{\n  let at = here().page()\n  \
+                 let first = {}\n  if first != none and at >= first {{\n    \
+                 let (pattern, number) = folio(at)\n    \
+                 align(if calc.odd(number) {{ right }} else {{ left }}, \
+                 text(font: {}, size: {}, numbering(pattern, number)))\n  }}\n}})",
+                first_page(start, PageMark::Footer),
+                string_literal(typography.family().as_str()),
+                points(typography.size().points() * FOOTER_SCALE),
+            );
+        }
+    }
+
+    /// Emits the table of contents: its title, then an entry for each heading
+    /// that has one, indented by its place in the outline.
+    ///
+    /// Only headings to be listed are outlined, so the engine is given no
+    /// depth of its own to apply.
+    fn contents(&mut self, title: Option<&InlineText>, depth: u8) {
+        if let Some(title) = title {
+            let _ = writeln!(
+                self.out,
+                "#heading(level: {depth}, outlined: false, bookmarked: true, \
+                 text(size: {}, {}))",
+                points(self.heading_size_points(HeadingLevel::MIN)),
+                self.inline(title)
+            );
+        }
+        // Set by hand because the engine's own entry repeats the heading, at
+        // the heading's size and with its signifier. The rule is kept to this
+        // one outline by the block around it.
+        let _ = writeln!(
+            self.out,
+            "#{{\n  show outline.entry: it => link(it.element.location(), \
+             it.indented(none, {{\n    it.element.supplement\n    \
+             [ #box(width: 1fr, it.fill) ]\n    numbering(..folio(it.element.location().page()))\n  }}))\n  \
+             outline(title: none, indent: {CONTENTS_INDENT})\n}}"
+        );
+    }
+
+    fn title(&mut self, text: &InlineText) {
+        let size = points(self.body_size_points * TITLE_SCALE);
+        let _ = writeln!(
+            self.out,
+            "#align(center, text(size: {size}, weight: \"bold\", {}))",
+            self.inline(text)
+        );
+        let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
+    }
+
+    /// Emits a book's header down the middle of its own page. The page's end is
+    /// the plan's business, as every other page's is.
+    fn title_page(&mut self, header: &[PlanItem]) {
+        let _ = writeln!(self.out, "#v({TITLE_PAGE_DROP})");
+        self.children(header);
+    }
+
+    /// Italic as well as smaller than the title, so that it reads as a second
+    /// title rather than as the end of the first.
+    fn subtitle(&mut self, text: &InlineText) {
+        let size = points(self.body_size_points * SUBTITLE_SCALE);
+        let content = format!(
+            "text(size: {size}, style: \"italic\", {})",
+            self.inline(text)
+        );
+        self.header_line(&content);
+    }
+
+    /// Emits one line of the header, centred beneath the title.
+    fn header_line(&mut self, content: &str) {
+        let _ = writeln!(self.out, "#align(center, {content})");
+        let _ = writeln!(self.out, "#v({})", points(self.body_size_points));
     }
 
     /// Emits a paragraph, honouring whatever its attribute list asked for.
@@ -215,6 +392,10 @@ impl Emitter {
 
     fn block_break(&mut self, kind: BreakKind) {
         let _ = match kind {
+            // The engine refuses a page break inside a container, and allows a
+            // column break there. A page has one column, so the next is on the
+            // next page.
+            BreakKind::Page if self.depth > 0 => writeln!(self.out, "#v(1fr)#colbreak(weak: true)"),
             BreakKind::Page => writeln!(self.out, "#pagebreak(weak: true)"),
             BreakKind::Thematic => writeln!(
                 self.out,
@@ -225,8 +406,18 @@ impl Emitter {
         };
     }
 
+    /// Emits a page break that nothing comes before in its container.
+    ///
+    /// The engine drops a weak one there. It also moves a container whose first
+    /// piece is empty to the next page, so that piece is given something that
+    /// cannot be seen.
+    fn opening_break(&mut self) {
+        let _ = writeln!(self.out, "#box()#v(1fr)#colbreak()");
+    }
+
     /// Emits a group and everything inside it.
     fn group(&mut self, kind: &GroupKind, children: &[PlanItem]) {
+        self.depth += 1;
         match kind {
             GroupKind::Admonition(admonition) => self.admonition(*admonition, children),
             GroupKind::Quotation {
@@ -240,6 +431,7 @@ impl Emitter {
             // in and so which element it becomes.
             GroupKind::ListItem { .. } => self.children(children),
         }
+        self.depth -= 1;
     }
 
     fn admonition(&mut self, admonition: AdmonitionKind, children: &[PlanItem]) {
@@ -310,7 +502,9 @@ impl Emitter {
                     ),
                     // An open block groups without a presentation of its own,
                     // so it emits a container with nothing set on it.
-                    ContainerKind::Open => writeln!(self.out, "#block(width: 100%, ["),
+                    ContainerKind::Open | ContainerKind::Abstract => {
+                        writeln!(self.out, "#block(width: 100%, [")
+                    }
                 };
                 self.children(children);
                 let _ = writeln!(self.out, "])");
@@ -425,9 +619,7 @@ impl Emitter {
                 term.map_or_else(|| string_literal(""), |text| self.inline(text))
             );
             let _ = writeln!(self.out, "#parbreak()");
-            for child in children {
-                self.item(child);
-            }
+            self.children(children);
             let _ = writeln!(self.out, "]),");
         }
 
@@ -534,6 +726,9 @@ impl Emitter {
         }
 
         let _ = writeln!(self.out, "[");
+        if matches!(children, [PlanItem::Break(BreakKind::Page), ..]) {
+            self.opening_break();
+        }
         for (index, child) in children.iter().enumerate() {
             // The item's own first paragraph belongs beside the marker; a later
             // one is a continuation and is a paragraph in its own right.
@@ -547,8 +742,14 @@ impl Emitter {
                     // ` + b`.
                     let _ = writeln!(self.out, "#({})", self.inline(text));
                 }
+                (0, PlanItem::Break(BreakKind::Page)) => {}
                 _ => self.item(child),
             }
+        }
+        if matches!(children, [.., PlanItem::Break(BreakKind::Page)]) {
+            // The engine drops a break that nothing follows in its container,
+            // and this one is for the next item.
+            let _ = writeln!(self.out, "#v(0pt)");
         }
         let _ = write!(self.out, "]");
     }
@@ -577,6 +778,11 @@ impl Emitter {
 
     /// Emits a group's contents.
     fn children(&mut self, children: &[PlanItem]) {
+        let mut children = children;
+        if let [PlanItem::Break(BreakKind::Page), rest @ ..] = children {
+            self.opening_break();
+            children = rest;
+        }
         for child in children {
             self.item(child);
         }
@@ -602,11 +808,7 @@ impl Emitter {
 
     /// Renders a sequence of nodes as one concatenated content expression.
     fn nodes(&self, nodes: &[InlineNode]) -> String {
-        nodes
-            .iter()
-            .map(|node| self.node(node))
-            .collect::<Vec<_>>()
-            .join(" + ")
+        joined(nodes.iter().map(|node| self.node(node)).collect())
     }
 
     /// Renders one node.
@@ -719,6 +921,24 @@ impl Emitter {
     }
 }
 
+/// How many expressions are joined by one run of `+`.
+const JOINED_AT_ONCE: usize = 64;
+
+/// Joins content expressions into one.
+///
+/// The engine reads `a + b + c` as a tree as deep as the run is long, and
+/// walks it by recursion, so a paragraph of ten thousand spans overflowed the
+/// stack. A long run is joined in groups, and those in groups again.
+fn joined(mut parts: Vec<String>) -> String {
+    while parts.len() > JOINED_AT_ONCE {
+        parts = parts
+            .chunks(JOINED_AT_ONCE)
+            .map(|group| format!("({})", group.join(" + ")))
+            .collect();
+    }
+    parts.join(" + ")
+}
+
 /// Formats a length as an engine measurement.
 ///
 /// Rust's shortest-round-trip formatting for `f64` is deterministic, so the same
@@ -730,9 +950,13 @@ fn points(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use adocpdf_core::document::{Block, Document, HeadingLevel, InlineText, Paragraph, Section};
+    use adocpdf_core::document::{
+        Block, Doctype, Document, HeadingLevel, InlineText, Paragraph, Section,
+    };
     use adocpdf_core::geometry::{Margins, PageGeometry};
+    use adocpdf_core::header::{Author, Revision};
     use adocpdf_core::length::Length;
+    use adocpdf_core::numbering::SectionNumber;
     use adocpdf_core::theme::{ThemeId, ThemeSet, built_in_default_theme};
     use adocpdf_core::typography::{FontFamily, Typography};
     use adocpdf_domain::document_plan::plan_document;
@@ -772,7 +996,7 @@ mod tests {
         emit(&plan_document(document, &themes()).unwrap())
     }
 
-    /// Counts page instructions the engine will actually act on.
+    /// Counts the instructions about a page's size that the engine will act on.
     ///
     /// Every instruction the emitter produces starts its own line, so anything
     /// mid-line is inside a string literal and is inert content. Counting raw
@@ -780,7 +1004,7 @@ mod tests {
     fn page_instructions(markup: &str) -> usize {
         markup
             .lines()
-            .filter(|line| line.starts_with("#set page("))
+            .filter(|line| line.starts_with("#set page(width"))
             .count()
     }
 
@@ -841,6 +1065,10 @@ mod tests {
             InlineText::new("Overview"),
             HeadingLevel::new(2).unwrap(),
         )));
+        let document = Document::new().with_block(Block::Section(
+            Section::new(InlineText::new("Above"), HeadingLevel::new(1).unwrap())
+                .with_block(document.body()[0].clone()),
+        ));
 
         let markup = emit_document(&document);
 
@@ -852,6 +1080,30 @@ mod tests {
             "got:\n{markup}"
         );
         assert!(markup.contains("\"Overview\""), "got:\n{markup}");
+    }
+
+    #[test]
+    fn a_number_and_a_caption_are_emitted_as_literals_before_the_heading() {
+        let section =
+            |heading| Section::new(InlineText::new(heading), HeadingLevel::new(1).unwrap());
+        let document = Document::new()
+            .with_block(Block::Section(
+                section("One").with_number(SectionNumber::new(vec![1, 2]).unwrap()),
+            ))
+            .with_block(Block::Section(
+                section("Two").with_caption(InlineText::new("Annex \"A\":")),
+            ));
+
+        let markup = emit_document(&document);
+
+        assert!(
+            markup.contains(r#""1.2." + " " + "One"))"#),
+            "got:\n{markup}"
+        );
+        assert!(
+            markup.contains(r#""Annex \"A\":" + " " + "Two"))"#),
+            "got:\n{markup}"
+        );
     }
 
     #[test]
@@ -902,6 +1154,46 @@ mod tests {
 
         assert!(
             markup.contains(&format!("size: {}pt", 11.0 * TITLE_SCALE)),
+            "got:\n{markup}"
+        );
+    }
+
+    #[test]
+    fn a_title_page_emits_each_part_of_the_header_as_planned() {
+        let markup = emit_document(
+            &Document::new()
+                .with_doctype(Doctype::Book)
+                .with_title(Title::new(InlineText::new("Main: Sub")).divided_at(":"))
+                .with_author(Author::new(InlineText::new("Ann")))
+                .with_author(Author::new(InlineText::new("Bob")))
+                .with_revision(Revision::new().with_number(InlineText::new("7"))),
+        );
+
+        for expected in [
+            r#"weight: "bold", "Main"))"#,
+            r#"style: "italic", "Sub"))"#,
+            r#"#align(center, "Ann" + ", " + "Bob")"#,
+            r#"#align(center, "7")"#,
+        ] {
+            assert!(markup.contains(expected), "no {expected} in:\n{markup}");
+        }
+    }
+
+    #[test]
+    fn a_divided_heading_is_outlined_whole_and_drawn_in_two_lines() {
+        let title = Title::new(InlineText::new("One | Two")).divided_at(" |");
+        let markup = emit_document(&Document::new().with_block(Block::Section(Section::new(
+            title,
+            HeadingLevel::new(1).unwrap(),
+        ))));
+
+        assert!(
+            markup.contains(r#""One" + linebreak() + text(size: 0.85em, weight: "regular", style: "italic", "Two")"#),
+            "got:\n{markup}"
+        );
+        assert!(
+            markup.contains("  heading(level: 1, text(size: ")
+                && markup.contains(r#", "One | Two"))"#),
             "got:\n{markup}"
         );
     }
@@ -1012,7 +1304,7 @@ mod tests {
         // *instruction*, so count instructions rather than substrings.
         let instructions = markup
             .lines()
-            .filter(|line| line.starts_with("#set page"))
+            .filter(|line| line.starts_with("#set page(width"))
             .count();
         assert_eq!(
             instructions, 1,

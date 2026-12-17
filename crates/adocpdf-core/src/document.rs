@@ -8,8 +8,12 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::header::{Author, Revision};
+use crate::numbering::{PartNumber, SectionNumber};
 use crate::presentation::{ListPresentation, ParagraphPresentation};
+use crate::settings::Setting;
 use crate::theme::ThemeId;
+use crate::title::Title;
 
 /// A presentation applied to a run of inline content.
 ///
@@ -289,22 +293,68 @@ impl Paragraph {
 /// describes. Theme resolution then needs no separate notion of scope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
-    heading: InlineText,
+    title: Title,
     level: HeadingLevel,
+    number: Option<SectionNumber>,
+    signifier: Option<InlineText>,
+    caption: Option<InlineText>,
     theme: Option<ThemeId>,
+    listed: bool,
     body: Vec<Block>,
 }
 
 impl Section {
     /// Creates a section with no theme override and no content.
     #[must_use]
-    pub fn new(heading: InlineText, level: HeadingLevel) -> Self {
+    pub fn new(title: impl Into<Title>, level: HeadingLevel) -> Self {
         Self {
-            heading,
+            title: title.into(),
             level,
+            number: None,
+            signifier: None,
+            caption: None,
             theme: None,
+            listed: true,
             body: Vec::new(),
         }
+    }
+
+    /// Gives the section its number.
+    #[must_use]
+    pub fn with_number(mut self, number: SectionNumber) -> Self {
+        self.number = Some(number);
+        self
+    }
+
+    /// Names what the section's number counts, as in "Chapter 1.".
+    ///
+    /// It is shown with the number and only with it.
+    #[must_use]
+    pub fn with_signifier(mut self, signifier: InlineText) -> Self {
+        self.signifier = Some(signifier);
+        self
+    }
+
+    /// Gives the section a caption to set before its heading, as an appendix
+    /// has: "Appendix A:".
+    #[must_use]
+    pub fn with_caption(mut self, caption: InlineText) -> Self {
+        self.caption = Some(caption);
+        self
+    }
+
+    /// Keeps the section, and every section in it, out of the table of contents
+    /// and the outline, as an article's abstract is.
+    #[must_use]
+    pub const fn unlisted(mut self) -> Self {
+        self.listed = false;
+        self
+    }
+
+    /// Whether the table of contents and the outline may name the section.
+    #[must_use]
+    pub const fn is_listed(&self) -> bool {
+        self.listed
     }
 
     /// Declares the theme this section and its subtree render under.
@@ -323,14 +373,41 @@ impl Section {
 
     /// The section's heading text.
     #[must_use]
-    pub fn heading(&self) -> &InlineText {
-        &self.heading
+    pub const fn heading(&self) -> &InlineText {
+        self.title.whole()
+    }
+
+    /// The heading with whatever subtitle it has.
+    #[must_use]
+    pub const fn title(&self) -> &Title {
+        &self.title
     }
 
     /// How deeply the heading is nested.
     #[must_use]
     pub fn level(&self) -> HeadingLevel {
         self.level
+    }
+
+    /// The section's number, if it has one.
+    #[must_use]
+    pub const fn number(&self) -> Option<&SectionNumber> {
+        self.number.as_ref()
+    }
+
+    /// The word to set before the number, if there is a number.
+    #[must_use]
+    pub const fn signifier(&self) -> Option<&InlineText> {
+        match self.number {
+            Some(_) => self.signifier.as_ref(),
+            None => None,
+        }
+    }
+
+    /// The caption set before the heading, if there is one.
+    #[must_use]
+    pub const fn caption(&self) -> Option<&InlineText> {
+        self.caption.as_ref()
     }
 
     /// The theme this section declares, if any.
@@ -343,6 +420,209 @@ impl Section {
     #[must_use]
     pub fn body(&self) -> &[Block] {
         &self.body
+    }
+}
+
+/// A part of a book: a heading above a run of chapters.
+///
+/// Not a [`Section`] at a level above the first: an article has no parts, and
+/// a level that meant something only in a book would have to be checked for
+/// everywhere a section is handled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    title: Title,
+    number: Option<PartNumber>,
+    signifier: Option<InlineText>,
+    theme: Option<ThemeId>,
+    body: Vec<Block>,
+}
+
+impl Part {
+    /// Creates an unnumbered part with no theme override and no content.
+    #[must_use]
+    pub fn new(title: impl Into<Title>) -> Self {
+        Self {
+            title: title.into(),
+            number: None,
+            signifier: None,
+            theme: None,
+            body: Vec::new(),
+        }
+    }
+
+    /// Gives the part its number.
+    #[must_use]
+    pub const fn with_number(mut self, number: PartNumber) -> Self {
+        self.number = Some(number);
+        self
+    }
+
+    /// Names what the part's number counts, as in "Part I:".
+    ///
+    /// It is shown with the number and only with it.
+    #[must_use]
+    pub fn with_signifier(mut self, signifier: InlineText) -> Self {
+        self.signifier = Some(signifier);
+        self
+    }
+
+    /// Declares the theme this part and everything in it render under.
+    #[must_use]
+    pub fn with_theme(mut self, theme: ThemeId) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Appends a block to the part's content.
+    #[must_use]
+    pub fn with_block(mut self, block: Block) -> Self {
+        self.body.push(block);
+        self
+    }
+
+    /// The part's heading text.
+    #[must_use]
+    pub const fn heading(&self) -> &InlineText {
+        self.title.whole()
+    }
+
+    /// The heading with whatever subtitle it has.
+    #[must_use]
+    pub const fn title(&self) -> &Title {
+        &self.title
+    }
+
+    /// The part's number, if it has one.
+    #[must_use]
+    pub const fn number(&self) -> Option<PartNumber> {
+        self.number
+    }
+
+    /// The word to set before the number, if there is a number.
+    #[must_use]
+    pub const fn signifier(&self) -> Option<&InlineText> {
+        match self.number {
+            Some(_) => self.signifier.as_ref(),
+            None => None,
+        }
+    }
+
+    /// The theme this part declares, if any.
+    #[must_use]
+    pub const fn theme(&self) -> Option<&ThemeId> {
+        self.theme.as_ref()
+    }
+
+    /// The part's content: an introduction, then its chapters.
+    #[must_use]
+    pub fn body(&self) -> &[Block] {
+        &self.body
+    }
+}
+
+/// How many levels of heading a table of contents lists, from 0 to 5.
+///
+/// Zero lists the parts of a book and nothing beneath them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentsDepth(u8);
+
+impl ContentsDepth {
+    /// The deepest a table of contents can go.
+    pub const MAX: u8 = 5;
+
+    /// Every level there is.
+    pub const DEEPEST: Self = Self(Self::MAX);
+
+    /// Creates a depth.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidContentsDepth`] for anything deeper than
+    /// [`Self::MAX`].
+    pub const fn new(depth: u8) -> Result<Self, InvalidContentsDepth> {
+        if depth > Self::MAX {
+            Err(InvalidContentsDepth(depth))
+        } else {
+            Ok(Self(depth))
+        }
+    }
+
+    /// Whether a section at `level` is listed.
+    #[must_use]
+    pub fn includes(self, level: HeadingLevel) -> bool {
+        level.get() <= self.0
+    }
+}
+
+/// A table of contents was asked to go deeper than there are levels to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidContentsDepth(u8);
+
+impl fmt::Display for InvalidContentsDepth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a table of contents can list {} levels at most, not {}",
+            ContentsDepth::MAX,
+            self.0
+        )
+    }
+}
+
+impl Error for InvalidContentsDepth {}
+
+/// Where the document's sections are listed, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableOfContents {
+    title: Option<InlineText>,
+    depth: ContentsDepth,
+    before_body: bool,
+}
+
+impl TableOfContents {
+    /// Creates a table of contents with no title.
+    #[must_use]
+    pub const fn new(depth: ContentsDepth) -> Self {
+        Self {
+            title: None,
+            depth,
+            before_body: false,
+        }
+    }
+
+    /// Gives it a title. An empty one is no title at all.
+    #[must_use]
+    pub fn with_title(mut self, title: InlineText) -> Self {
+        self.title = (!title.is_empty()).then_some(title);
+        self
+    }
+
+    /// Puts it before the body, with the title, rather than in it.
+    ///
+    /// The two can stand in the same place: one the body begins with is still
+    /// on the first page of the body.
+    #[must_use]
+    pub const fn placed_before_body(mut self) -> Self {
+        self.before_body = true;
+        self
+    }
+
+    /// Whether it comes before the body rather than in it.
+    #[must_use]
+    pub const fn is_before_body(&self) -> bool {
+        self.before_body
+    }
+
+    /// What it is headed, if anything.
+    #[must_use]
+    pub const fn title(&self) -> Option<&InlineText> {
+        self.title.as_ref()
+    }
+
+    /// How many levels of heading it lists.
+    #[must_use]
+    pub const fn depth(&self) -> ContentsDepth {
+        self.depth
     }
 }
 
@@ -530,6 +810,8 @@ pub enum ContainerKind {
     Sidebar,
     /// An open block, which groups without a presentation of its own.
     Open,
+    /// A summary of the document or of a chapter.
+    Abstract,
 }
 
 /// A group of blocks.
@@ -686,6 +968,10 @@ pub enum BreakKind {
 /// A unit of document content.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
+    /// A part of a book and every chapter in it.
+    Part(Part),
+    /// A list of the document's sections and the pages they begin on.
+    Contents(TableOfContents),
     /// A section and everything nested beneath it.
     Section(Section),
     /// A heading that takes no part in the section hierarchy.
@@ -727,10 +1013,24 @@ pub enum Block {
     },
 }
 
+/// What sort of document this is, and so how it is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Doctype {
+    /// Runs on from its title, one section after another.
+    #[default]
+    Article,
+    /// Has a title page, and begins every part and chapter on a new page.
+    Book,
+}
+
 /// A whole document.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
-    title: Option<InlineText>,
+    doctype: Doctype,
+    title: Option<Title>,
+    authors: Vec<Author>,
+    revision: Revision,
+    settings: Vec<Setting>,
     body: Vec<Block>,
 }
 
@@ -741,10 +1041,39 @@ impl Document {
         Self::default()
     }
 
+    /// Says what sort of document this is.
+    #[must_use]
+    pub const fn with_doctype(mut self, doctype: Doctype) -> Self {
+        self.doctype = doctype;
+        self
+    }
+
     /// Sets the document title.
     #[must_use]
-    pub fn with_title(mut self, title: InlineText) -> Self {
-        self.title = Some(title);
+    pub fn with_title(mut self, title: impl Into<Title>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Adds an author after those already named.
+    #[must_use]
+    pub fn with_author(mut self, author: Author) -> Self {
+        self.authors.push(author);
+        self
+    }
+
+    /// Says which version of the document this is.
+    #[must_use]
+    pub fn with_revision(mut self, revision: Revision) -> Self {
+        self.revision = revision;
+        self
+    }
+
+    /// Chooses a setting over the one its theme has, and over the same one
+    /// chosen before.
+    #[must_use]
+    pub fn with_setting(mut self, setting: Setting) -> Self {
+        self.settings.push(setting);
         self
     }
 
@@ -755,10 +1084,34 @@ impl Document {
         self
     }
 
+    /// What sort of document this is. An article unless it was told otherwise.
+    #[must_use]
+    pub const fn doctype(&self) -> Doctype {
+        self.doctype
+    }
+
     /// The document title, if it has one.
     #[must_use]
-    pub fn title(&self) -> Option<&InlineText> {
+    pub const fn title(&self) -> Option<&Title> {
         self.title.as_ref()
+    }
+
+    /// The document's authors, in the order the source names them.
+    #[must_use]
+    pub fn authors(&self) -> &[Author] {
+        &self.authors
+    }
+
+    /// Which version of the document this is. Empty when the source is silent.
+    #[must_use]
+    pub const fn revision(&self) -> &Revision {
+        &self.revision
+    }
+
+    /// The settings the document chooses for itself, in order.
+    #[must_use]
+    pub fn settings(&self) -> &[Setting] {
+        &self.settings
     }
 
     /// The document's top-level content.
@@ -767,10 +1120,13 @@ impl Document {
         &self.body
     }
 
-    /// Whether the document has neither a title nor any content.
+    /// Whether the document has no header and no content.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.title.is_none() && self.body.is_empty()
+        self.title.is_none()
+            && self.authors.is_empty()
+            && self.revision.is_empty()
+            && self.body.is_empty()
     }
 }
 
@@ -794,13 +1150,51 @@ mod tests {
             .with_title(text("Report"))
             .with_block(Block::Paragraph(Paragraph::new(text("Opening words."))));
 
-        assert_eq!(document.title().unwrap().plain_text(), "Report");
+        assert_eq!(document.title().unwrap().whole().plain_text(), "Report");
         assert_eq!(document.body().len(), 1);
     }
 
     #[test]
     fn a_new_document_is_empty() {
         assert!(Document::new().is_empty());
+    }
+
+    #[test]
+    fn a_document_carries_the_rest_of_its_header() {
+        let document = Document::new()
+            .with_title(Title::new(text("Report: A draft")).divided_at(":"))
+            .with_author(Author::new(text("Ann")))
+            .with_author(Author::new(text("Bob")))
+            .with_revision(Revision::new().with_number(text("1.2")));
+
+        assert_eq!(document.title().unwrap().subtitle(), Some(&text("A draft")));
+        let names: Vec<String> = document
+            .authors()
+            .iter()
+            .map(|author| author.name().plain_text())
+            .collect();
+        assert_eq!(names, ["Ann", "Bob"]);
+        assert_eq!(document.revision().number(), Some(&text("1.2")));
+    }
+
+    #[test]
+    fn a_header_is_nothing_more_than_its_title_unless_told() {
+        let document = Document::new().with_title(text("Report"));
+
+        assert_eq!(document.title().unwrap().subtitle(), None);
+        assert!(document.authors().is_empty());
+        assert!(document.revision().is_empty());
+    }
+
+    #[test]
+    fn a_document_with_any_part_of_a_header_is_not_empty() {
+        for document in [
+            Document::new().with_title(text("T")),
+            Document::new().with_author(Author::new(text("A"))),
+            Document::new().with_revision(Revision::new().with_date(text("D"))),
+        ] {
+            assert!(!document.is_empty(), "{document:?}");
+        }
     }
 
     #[test]
@@ -878,6 +1272,83 @@ mod tests {
     #[test]
     fn a_section_declares_no_theme_unless_told_to() {
         assert!(Section::new(text("Plain"), level(1)).theme().is_none());
+    }
+
+    #[test]
+    fn a_section_carries_a_number_or_a_caption_only_when_given_one() {
+        let plain = Section::new(text("Plain"), level(1));
+        assert_eq!(plain.number(), None);
+        assert_eq!(plain.caption(), None);
+
+        let number = SectionNumber::new(vec![1]).unwrap();
+        let numbered = plain.clone().with_number(number.clone());
+        assert_eq!(numbered.number(), Some(&number));
+
+        let captioned = plain.with_caption(text("Appendix A:"));
+        assert_eq!(captioned.caption(), Some(&text("Appendix A:")));
+    }
+
+    #[test]
+    fn a_document_is_an_article_unless_told_otherwise() {
+        assert_eq!(Document::new().doctype(), Doctype::Article);
+        assert_eq!(
+            Document::new().with_doctype(Doctype::Book).doctype(),
+            Doctype::Book
+        );
+    }
+
+    #[test]
+    fn a_part_holds_its_chapters() {
+        let part = Part::new(text("Beginnings"))
+            .with_number(PartNumber::new(1).unwrap())
+            .with_theme(ThemeId::new("wide").unwrap())
+            .with_block(Block::Section(Section::new(text("One"), level(1))));
+
+        assert_eq!(part.heading(), &text("Beginnings"));
+        assert_eq!(part.number(), PartNumber::new(1).ok());
+        assert_eq!(part.theme().unwrap().as_str(), "wide");
+        assert_eq!(part.body().len(), 1);
+    }
+
+    #[test]
+    fn a_signifier_is_shown_only_with_the_number_it_names() {
+        let section = Section::new(text("One"), level(1)).with_signifier(text("Chapter"));
+        assert_eq!(section.signifier(), None);
+        let section = section.with_number(SectionNumber::new(vec![1]).unwrap());
+        assert_eq!(section.signifier(), Some(&text("Chapter")));
+
+        let part = Part::new(text("One")).with_signifier(text("Part"));
+        assert_eq!(part.signifier(), None);
+        let part = part.with_number(PartNumber::new(1).unwrap());
+        assert_eq!(part.signifier(), Some(&text("Part")));
+    }
+
+    #[test]
+    fn a_table_of_contents_cannot_list_more_levels_than_there_are() {
+        assert!(ContentsDepth::new(0).is_ok());
+        assert!(ContentsDepth::new(5).is_ok());
+
+        let refused = ContentsDepth::new(6).unwrap_err();
+        assert!(refused.to_string().contains("5 levels at most, not 6"));
+    }
+
+    #[test]
+    fn a_depth_includes_the_levels_down_to_it() {
+        let two = ContentsDepth::new(2).unwrap();
+        assert!(two.includes(level(1)));
+        assert!(two.includes(level(2)));
+        assert!(!two.includes(level(3)));
+        assert!(!ContentsDepth::new(0).unwrap().includes(level(1)));
+    }
+
+    #[test]
+    fn a_table_of_contents_with_an_empty_title_has_none() {
+        let contents = TableOfContents::new(ContentsDepth::new(2).unwrap());
+        assert_eq!(contents.title(), None);
+
+        let titled = contents.with_title(text("Contents"));
+        assert_eq!(titled.title(), Some(&text("Contents")));
+        assert_eq!(titled.with_title(text("")).title(), None);
     }
 
     #[test]

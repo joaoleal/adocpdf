@@ -21,6 +21,10 @@
     )
 )]
 
+mod attributes;
 pub mod inline;
+mod numbering;
 pub mod parser;
+mod reading;
+mod settings;
 mod substitutions;

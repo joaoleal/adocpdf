@@ -43,9 +43,10 @@ fn text_of(block: &Block) -> String {
             .map(|item| item.body().iter().map(text_of).collect::<String>())
             .collect(),
         Block::Titled { block, .. } => text_of(block),
+        Block::Part(part) => part.body().iter().map(text_of).collect(),
         Block::Section(section) => section.body().iter().map(text_of).collect(),
         Block::Heading { text, .. } => text.plain_text(),
-        Block::Break(_) => String::new(),
+        Block::Break(_) | Block::Contents(_) => String::new(),
     }
 }
 
@@ -201,6 +202,7 @@ fn each_container_kind_is_recognised() {
         ("====\nInside.\n====\n", ContainerKind::Example),
         ("****\nInside.\n****\n", ContainerKind::Sidebar),
         ("--\nInside.\n--\n", ContainerKind::Open),
+        ("[abstract]\n--\nInside.\n--\n", ContainerKind::Abstract),
     ] {
         let Block::Container(container) = first(source) else {
             panic!("expected a container for {source:?}");
