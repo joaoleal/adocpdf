@@ -338,13 +338,19 @@ later groups start from a skipped report that already names what they fix.
 
 ## 10. Integration of the review
 
-- [ ] 10.1 List the attributes and their defaults in
+- [x] 10.1 List the attributes and their defaults in
       `docs/asciidoc-support.md`, saying that a theme file will expose the
       theme side once there is one; update `README.md` and the architecture
       model. Verified by green `support_inventory.rs` and
       `make -C docs/architecture architecture-validate`.
-- [ ] 10.2 Render the sample book and an article using the new settings here
+      **Done:** a table of every attribute, its theme setting, default and
+      values. Four rows joined the inventory, each with a sample that renders
+      without a report.
+- [x] 10.2 Render the sample book and an article using the new settings here
       and with Asciidoctor PDF, and compare the pages.
+      **Done:** the same pages, numbers and sides, with the settings given to
+      Asciidoctor PDF through a theme. The differences are its typography, and
+      an appendix caption it divides at a `:` separator.
 - [ ] 10.3 Run `scripts/ci/gate.sh`, and the enforced mutation check if an
       enforced file changed.
 

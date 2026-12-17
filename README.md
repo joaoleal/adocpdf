@@ -17,8 +17,13 @@ adocpdf book.adoc book.pdf
 
 - Document title, section headings (nested), paragraphs. A `[discrete]` heading
   is set as a heading and takes no part in the section hierarchy.
-- **The document header**: a subtitle (`= Title: Subtitle`), the authors with
-  their emails, and the revision line, set beneath the title.
+- **The document header** as Asciidoctor PDF sets it: an article prints its
+  title, and a title page the subtitle, authors and revision too. A book has a
+  title page and an article may ask for one. What it says of the authors is
+  [configurable](docs/asciidoc-support.md#settings-of-the-whole-document).
+- **Page numbers** at the foot of the page, counted from the body, with the
+  pages before it in roman. The document can count from elsewhere, or leave the
+  footer out.
 - **Books**: `:doctype: book` gives the document a title page, parts above its
   chapters, and a new page for each of them. Numbered chapters and parts read
   `Chapter 1. Title` and `Part I: Title`, in words the document can change.

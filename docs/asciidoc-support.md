@@ -190,17 +190,84 @@ the page, and an admonition's label stays with its text.
 | Section numbering | `:sectnums:` | yes | honoured | 2 | `= Title\n:sectnums:\n\n== One\n\nBody.\n\n=== Inner\n\nBody.\n\n[glossary]\n== Terms\n\n== Two\n\nBody.` |
 | Parts and chapters | `:doctype: book` | yes | honoured | 2 | `= Title\n:doctype: book\n:sectnums:\n:partnums:\n\n= Start\n\n== One\n\nBody.\n\n== Two\n\nBody.` |
 | Special sections | `[appendix]` `[glossary]` | yes | partial (tier 5) | 2 | `= Title\n\n[appendix]\n== Extra\n\nBody.\n\n[glossary]\n== Terms\n\n[glossary]\napple:: a fruit` |
-| Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n\nBody.` |
-| Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n\nBody.` |
+| Author and revision lines | `Name <email>` | yes | honoured | 2 | `= Title\nAnn Author <ann@example.org>\nv1.2, 2026-01-02: First draft\n:title-page:\n\nBody.` |
+| Subtitle | `= Title: Subtitle` | yes | honoured | 2 | `= A *Main* Title: The Subtitle\n:title-page:\n\nBody.` |
 | Table of contents | `:toc:` | yes | honoured | 2 | `= Title\n:toc:\n:toclevels: 1\n:toc-title: Contents\n\n== One\n\nBody.\n\n== Two\n\nBody.` |
+| Title page | `:title-page:` | yes | honoured | 2 | `= Title: Subtitle\nAnn Author <ann@example.org>\n:title-page:\n:title-page-authors-content-with-email: \{author}, \{email}\n\nBody.` |
+| Page numbers | `:page-numbering-start-at:` `:nofooter:` | yes | honoured | 2 | `= Title\n:doctype: book\n:toc:\n:page-numbering-start-at: toc\n\n== One\n\nBody.` |
+| Preface title | `:preface-title:` | yes | honoured | 2 | `= Title\n:doctype: book\n:preface-title: Foreword\n\nBefore.\n\n== One\n\nBody.` |
+| Section subtitle | `:title-separator:` | yes | honoured | 2 | `= Title\n:title-separator: :\n\n== Storms: A history\n\nBody.` |
 | Doctype | `:doctype:` | yes | partial (tier 5) | 2 | `= Title\n:doctype: book\n\nBody.` |
 
-**The header** is set beneath the title: the subtitle, then the authors with
-their emails as text, then the revision as `Version 1.2, 2026-01-02: remark`.
-`title-separator` and `version-label` are honoured. Asciidoctor PDF sets the
-authors and the revision only on a title page, and leaves emails out unless a
-theme asks for them; here an article shows them too. Authors and revisions
-exist upstream only as strings, so formatting inside one is not kept.
+**The header** is what Asciidoctor PDF makes of it. An article prints its whole
+title, subtitle and separator included, at the top of its first page, and no
+authors or revision. A title page has the title, the subtitle beneath it, the
+authors by name and the revision as `Version 1.2, 2026-01-02: remark`. A book
+has one, and an article has one under `:title-page:`, with its contents on
+pages of their own. `title-separator`, `version-label` and a `title` attribute
+over the title line are honoured, and `:notitle:` (or `:showtitle!:`) leaves
+the header out, title page and all. Authors and revisions exist upstream only
+as strings, so formatting inside one is not kept.
+
+### Settings of the whole document
+
+These belong to the theme, whose defaults are Asciidoctor PDF's, and a document
+attribute overrides each one. `title-page`, `nofooter`, `pagenums` and
+`notitle` are Asciidoctor's attributes. The rest are only theme keys there, so
+the attribute is the theme key with hyphens.
+
+| Attribute | Theme setting | Default | Values |
+|---|---|---|---|
+| `title-page` | `title_page` | a book has one | set: every document has one; `false`: none has |
+| `title-page-authors-content` | `title_page_authors_content` | `{author}` | text with `{author}`, `{email}`, `{url}` in it |
+| `title-page-authors-content-name-only`, `-with-email`, `-with-url` | the keys under it | `{author}` | the same, for authors with no address, an email or a URL |
+| `title-page-authors-display` | `title_page_authors_display` | `block` | `block`, `none` |
+| `title-page-authors-delimiter` | `title_page_authors_delimiter` | a comma and a space | text |
+| `title-page-revision-display` | `title_page_revision_display` | `block` | `block`, `none` |
+| `title-page-revision-delimiter` | `title_page_revision_delimiter` | a comma and a space | text |
+| `page-numbering-start-at` | `page_numbering_start_at` | `body` | `cover`, `title`, `toc`, `after-toc`, `body`, or a page of the body from 1 |
+| `running-content-start-at` | `running_content_start_at` | `body` | the same |
+| `nofooter`, `pagenums!` | the footer | shown | set, or unset |
+
+The document's attribute wins over its theme, and its theme over the default. A
+section's own theme has no say in any of them. The themes are built in, and
+there is no theme file yet; once there is, it will expose the theme side.
+
+- They are read in the header only. One in the body, or one whose value means
+  nothing, is reported, and the theme's setting stands.
+- In a header AsciiDoc replaces `{author}` with the document's first author, so
+  a template is written `\{author} <\{email}>`. One with nothing of the author
+  in it is refused, which catches a missing backslash. A link in a template
+  waits for tier 3.
+- A value loses the spaces at its ends. `&#32;` is a space that stays:
+  `:title-page-authors-delimiter: &#32;and&#32;`.
+- Two things Asciidoctor PDF has no attribute for: `:title-page: false` is its
+  theme's `title_page: false`, and a book then shows no title, as there.
+  Unsetting `title-page` in a book does nothing there and is reported here.
+
+**Pages** count from the first page of the body, after a title page and the
+contents, and the pages before it are numbered in roman. The contents, the
+footer and the labels a viewer shows agree. The footer is the page number and
+nothing else, on the right of an odd page and the left of an even one. `cover`
+is the title page, there being no covers, and a place the document does not
+have is the next one it does. An article without a title page has nothing
+before its body, so only a number changes its count. Asciidoctor PDF reads
+`nofooter` and `pagenums` in the body too, and here they are reported there.
+
+**A preface title** sets a book's preamble as an unnumbered chapter under it,
+unless the preamble begins with an abstract. It is plain text. Where it heads
+nothing, as in an article, it is reported.
+
+**A section's title** is divided where the document says `title-separator` or
+the section `[separator=…]`; unlike the document's own, it has no default one.
+The subtitle is beneath the title, and the contents and the PDF outline have
+the two in one. With `:` for a separator Asciidoctor PDF also divides
+`Appendix A: Extra` after its letter; here only what the author wrote is.
+
+**Covers, logos, backgrounds, page sizes and theme files** are asked for with
+attributes nothing acts on yet (`front-cover-image`, `title-logo-image`,
+`page-background-image`, `pdf-page-size`, `pdf-theme`, `outlinelevels` and
+their like). Each is reported.
 
 **Section numbering** follows Asciidoctor PDF rather than the parser. A special
 section, meaning one with a style such as `[preface]` or `[glossary]`, takes no
@@ -238,13 +305,10 @@ It is reported, and none is set, where Asciidoctor PDF sets none: in a document
 with no sections, at a preamble that does not exist, and at a `toc::[]` that
 the document did not ask for or that comes after the first. A title or an
 attribute given to the macro itself is reported too, because Asciidoctor PDF
-reads only the document's. One difference: pages are counted from the first
-page of the file, where Asciidoctor PDF starts a book's count after the front
-matter. Nothing prints page numbers on the pages yet, so the number a viewer
-shows is the one to agree with.
+reads only the document's.
 
 **The header settles** the doctype and everything about the table of contents
-but its title. An entry for one of those in the body changes nothing, as in
+but its title, and the settings above. An entry for one of those in the body changes nothing, as in
 Asciidoctor PDF, and is reported. `sectnums`, `partnums`, the signifiers and
 `appendix-caption` may change anywhere, and hold from there on.
 

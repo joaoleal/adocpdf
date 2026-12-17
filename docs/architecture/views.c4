@@ -192,10 +192,10 @@ views {
   view asciidoc of adocpdf.asciidocLayer {
     title 'Level 3 — Components of adocpdf-asciidoc'
     description '''
-      The parser adapter and the two modules it depends on. Upstream hands
-      inline content over as a tree, and inline walks it node by node, so
-      structure never travels as characters in a string and nothing a document
-      types can forge it.
+      The parser adapter and the modules it depends on. Upstream hands inline
+      content over as a tree, and inline walks it node by node, so structure
+      never travels as characters in a string and nothing a document types can
+      forge it.
     '''
 
     include *
