@@ -90,6 +90,45 @@ fn one_asked_for_at_the_preamble_follows_it() {
 }
 
 #[test]
+fn a_discrete_heading_does_not_end_the_preamble() {
+    for title in ["= T\n", "= T\n:doctype: book\n"] {
+        let source =
+            format!("{title}:toc: preamble\n\nOne.\n\n[discrete]\n== Two\n\nThree.\n\n== a\n");
+        let found = shape(&source);
+
+        assert_eq!(found.len(), 5);
+        assert_eq!(found[0], "One.");
+        assert_eq!(found[2..], ["Three.", "CONTENTS", "a"]);
+        assert_eq!(skipped(&source), []);
+    }
+}
+
+#[test]
+fn a_book_without_a_title_has_a_preamble_unless_it_opens_with_an_abstract() {
+    let source =
+        |entry: &str, style: &str| format!("{entry}:toc: preamble\n\n{style}Opening.\n\n== a\n");
+    let book = source(":doctype: book\n", "");
+    assert_eq!(shape(&book), ["Opening.", "CONTENTS", "a"]);
+    assert_eq!(skipped(&book), []);
+
+    assert_eq!(shape(&source("", "")), ["Opening.", "a"]);
+    assert_eq!(skipped(&source("", "")), [missing_at(1)]);
+    let opened_by_abstract = source(":doctype: book\n", "[abstract]\n");
+    assert!(skipped(&opened_by_abstract).contains(&missing_at(2)));
+}
+
+#[test]
+fn only_one_the_document_sets_at_the_top_is_before_the_body() {
+    let before_body = |source: &str| match &parse(source).document.body()[0] {
+        Block::Contents(contents) => contents.is_before_body(),
+        other => panic!("expected a table of contents, got {other:?}"),
+    };
+
+    assert!(before_body("= T\n:toc:\n\n== a\n"));
+    assert!(!before_body("= T\n:toc: macro\n\ntoc::[]\n\n== a\n"));
+}
+
+#[test]
 fn one_asked_for_at_a_preamble_that_is_not_there_is_reported() {
     let source = "= T\n:toc: preamble\n\n== a\n";
 

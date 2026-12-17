@@ -219,7 +219,6 @@ fn the_last_word_on_showing_the_title_counts() {
 #[test]
 fn a_setting_made_after_the_header_is_reported() {
     for name in [
-        "nofooter",
         "notitle",
         "page-numbering-start-at",
         "title-page",
@@ -233,4 +232,32 @@ fn a_setting_made_after_the_header_is_reported() {
             format!("attribute {name:?} after the header")
         );
     }
+}
+
+#[test]
+fn the_footer_is_settled_where_the_document_ends() {
+    let shown = |source: &str| {
+        let outcome = parse(source);
+        assert!(outcome.skipped.is_empty(), "got {:?}", outcome.skipped);
+        outcome
+            .document
+            .settings()
+            .iter()
+            .find_map(|setting| match setting {
+                Setting::FooterShown(shown) => Some(*shown),
+                _ => None,
+            })
+    };
+
+    assert_eq!(shown("= T\n\na\n\n:nofooter:\n\nb\n"), Some(false));
+    assert_eq!(shown("= T\n\na\n\n:pagenums!:\n\nb\n"), Some(false));
+    assert_eq!(
+        shown("= T\n:nofooter:\n\na\n\n:nofooter!:\n\nb\n"),
+        Some(true)
+    );
+    assert_eq!(shown("= T\n:pagenums!:\n\na\n\n:pagenums:\n\nb\n"), None);
+    assert_eq!(
+        shown("= T\n\n:nofooter:\n\n== A\n\na\n\n:nofooter!:\n\n== B\n\nb\n"),
+        Some(true)
+    );
 }

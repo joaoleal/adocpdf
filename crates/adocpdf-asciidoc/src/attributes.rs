@@ -86,6 +86,14 @@ impl Attributes {
         }
     }
 
+    /// The deepest level whose sections show their numbers. What does not
+    /// begin with a number counts as none, as it does for Asciidoctor.
+    pub(crate) fn levels_numbered(&self) -> usize {
+        self.get("sectnumlevels").map_or(3, |levels| {
+            usize::try_from(leading_number(levels)).unwrap_or(0)
+        })
+    }
+
     /// Sets `parser` up with the attributes as they are.
     pub(crate) fn hand_over(&self, parser: Parser) -> Parser {
         let anywhere = ModificationContext::Anywhere;

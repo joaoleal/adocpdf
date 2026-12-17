@@ -77,6 +77,57 @@ fn a_book_may_count_its_pages_from_somewhere_else() {
 }
 
 #[test]
+fn contents_asked_for_by_macro_are_in_the_body_wherever_they_are() {
+    let book = |entries: &str| {
+        format!(
+            "= Title\n:doctype: book\n:toc: macro\n{entries}\ntoc::[]\n\n\
+             == One\n\nText.\n\n== Two\n\nText.\n"
+        )
+    };
+    let article = |entries: &str| book(entries).replace("doctype: book", "title-page:");
+
+    for (source, last) in [(book(""), ["2", "3"]), (article(""), ["2", "2"])] {
+        assert_eq!(layout::page_labels(&source)[..3], ["i", "1", "2"]);
+        assert_eq!(footers(&source)[..3], ["", "1", "2"]);
+        assert_eq!(listed(&source), last);
+    }
+
+    let second = book(":page-numbering-start-at: 2\n");
+    assert_eq!(layout::page_labels(&second), ["i", "ii", "1", "2"]);
+    assert_eq!(footers(&second), ["", "ii", "1", "2"]);
+
+    let after = book(":running-content-start-at: after-toc\n");
+    assert_eq!(footers(&after), ["", "", "2", "3"]);
+    let from = book(":running-content-start-at: toc\n");
+    assert_eq!(footers(&from), ["", "1", "2", "3"]);
+}
+
+#[test]
+fn a_count_from_a_title_page_that_is_not_there_is_from_the_first_page() {
+    for contents in [":toc: macro\n", ":toc: preamble\n", ":toc:\n", ""] {
+        let source = format!(
+            ":doctype: book\n:page-numbering-start-at: title\n{contents}\n\
+             Before.\n\n== One\n\ntoc::[]\n\n== Two\n"
+        );
+        assert_eq!(
+            layout::page_labels(&source)[..3],
+            ["1", "2", "3"],
+            "{contents:?}"
+        );
+    }
+}
+
+#[test]
+fn a_footer_asked_for_from_the_cover_starts_at_the_body() {
+    let cover = book(":running-content-start-at: cover\n");
+    assert_eq!(footers(&cover), ["", "", "1", "2", "3"]);
+
+    // And the count with it, as in Asciidoctor PDF.
+    let both = book(":running-content-start-at: cover\n:page-numbering-start-at: title\n");
+    assert_eq!(layout::page_labels(&both), ["i", "ii", "1", "2", "3"]);
+}
+
+#[test]
 fn the_footer_may_start_somewhere_else_and_shows_the_same_numbers() {
     assert_eq!(
         footers(&book(":running-content-start-at: title\n")),

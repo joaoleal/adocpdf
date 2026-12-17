@@ -81,6 +81,14 @@ fn a_divided_section_title_keeps_its_formatting_and_is_kept_whole() {
 }
 
 #[test]
+fn a_separator_inside_a_span_divides_a_section_title() {
+    assert_eq!(
+        titles("= T\n:title-separator: :\n\n== A *b: c* d\n"),
+        ["A b/c d"]
+    );
+}
+
+#[test]
 fn a_part_title_is_divided_too() {
     let outcome = parse("= T\n:doctype: book\n:title-separator: :\n\n= P: Q\n\n== One\n\nx\n");
     let Block::Part(part) = &outcome.document.body()[0] else {
@@ -107,6 +115,34 @@ fn a_book_s_preamble_is_a_chapter_under_its_preface_title() {
     assert!(sections[0].signifier().is_none());
     assert_eq!(sections[1].number().unwrap().to_string(), "1.");
     assert!(skipped(&source).is_empty());
+}
+
+#[test]
+fn a_preface_holds_everything_before_the_first_section() {
+    let source = format!("{BOOK}\nBefore.\n\n[discrete]\n== Aside\n\nMore.\n\n== One\n");
+
+    assert_eq!(titles(&source), ["Fore & word", "One"]);
+    assert_eq!(sections(&source)[0].body().len(), 3);
+
+    let untitled = source.replacen("= T\n", "", 1);
+    assert_eq!(titles(&untitled), ["Fore & word", "One"]);
+}
+
+#[test]
+fn a_preface_before_a_part_is_beside_the_parts() {
+    for (next, beside) in [("= P\n\n== One\n", true), ("[appendix]\n= A\n", false)] {
+        let outcome = parse(&format!("{BOOK}\nBefore.\n\n{next}"));
+        match &outcome.document.body()[0] {
+            Block::Part(part) => {
+                assert!(beside, "{next:?}");
+                assert_eq!(part.heading().plain_text(), "Fore & word");
+                assert!(part.number().is_none() && part.signifier().is_none());
+                assert_eq!(part.body().len(), 1);
+            }
+            Block::Section(_) => assert!(!beside, "{next:?}"),
+            other => panic!("expected the preface, got {other:?}"),
+        }
+    }
 }
 
 #[test]

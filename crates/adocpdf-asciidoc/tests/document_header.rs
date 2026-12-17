@@ -117,6 +117,48 @@ fn a_separator_inside_a_span_still_divides_the_title() {
 }
 
 #[test]
+fn a_span_divided_with_the_title_is_set_on_both_sides() {
+    let document = document("= A *b _c: d_ e* f\n");
+    let title = document.title().unwrap();
+    let strong = |nodes| InlineNode::styled(InlineStyle::Strong, nodes);
+    let italic = |value| InlineNode::styled(InlineStyle::Emphasis, vec![InlineNode::text(value)]);
+
+    assert_eq!(
+        title.main().nodes(),
+        [
+            InlineNode::text("A "),
+            strong(vec![InlineNode::text("b "), italic("c")])
+        ]
+    );
+    assert_eq!(
+        title.subtitle().unwrap().nodes(),
+        [
+            strong(vec![italic("d"), InlineNode::text(" e")]),
+            InlineNode::text(" f"),
+        ]
+    );
+}
+
+#[test]
+fn an_empty_separator_divides_nothing() {
+    for entry in [":title-separator:", ":title-separator: {empty}"] {
+        assert_eq!(
+            titles(&format!("= One: Two\n{entry}\n")),
+            ("One: Two".to_owned(), None)
+        );
+    }
+    assert_eq!(
+        titles("= One: Two\n:title-separator!:\n"),
+        ("One".to_owned(), Some("Two".to_owned()))
+    );
+}
+
+#[test]
+fn a_title_attribute_alone_is_no_title() {
+    assert_eq!(document(":title: Set\n\nBody.\n").title(), None);
+}
+
+#[test]
 fn the_document_may_choose_its_separator() {
     assert_eq!(
         titles("= One: Two; Three\n:title-separator: ;\n"),

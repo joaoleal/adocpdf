@@ -17,19 +17,21 @@
 //!   citation title, has no tree upstream; it is read as rendered text, with
 //!   [`crate::inline::PlainTextRenderer`] installed so that text is plain.
 
+use std::convert::identity;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use adocpdf_adapters::calendar::unix_timestamp;
 use adocpdf_core::document::{
     Admonition, AdmonitionKind, Block, BreakKind, Container, ContainerKind, ContentsDepth, Doctype,
-    Document, HeadingLevel, InlineNode, InlineText, List, ListItem, ListKind, Paragraph, Part,
-    Quotation, QuotationKind, Section, TableOfContents, Verbatim, VerbatimKind,
+    Document, HeadingLevel, InlineText, List, ListItem, ListKind, Paragraph, Part, Quotation,
+    QuotationKind, Section, TableOfContents, Verbatim, VerbatimKind,
 };
 use adocpdf_core::header::{Author, Revision};
 use adocpdf_core::numbering::PartNumber;
 use adocpdf_core::presentation::{
     Alignment, LEAD_ROLE, ListForm, ListMarker, ListPresentation, ListStart, ParagraphPresentation,
 };
+use adocpdf_core::settings::Setting;
 use adocpdf_core::theme::ThemeId;
 use adocpdf_core::title::Title;
 use adocpdf_domain::error::{DomainError, SourceLocation};
@@ -39,7 +41,7 @@ use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedContext, IsBlock,
     ListBlock as SourceList, ListItem as SourceListItem, ListItemMarker,
-    ListType as SourceListType, Preamble, QuoteType as SourceQuoteType, SectionBlock,
+    ListType as SourceListType, QuoteType as SourceQuoteType, SectionBlock,
     SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
 };
 use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
@@ -197,10 +199,16 @@ struct Mapper {
     current: Attributes,
     numbering: Numbering,
     contents: Contents,
+    /// The attributes as the table of contents found them, once it is placed,
+    /// and how deep the headings go that were settled by it.
+    settled_headings: Option<(Attributes, ContentsDepth)>,
     /// The heading the document has for its preamble, until it is set.
     preface_title: Option<String>,
     /// The level a section is expected at, where the walk has got to.
     expected: ExpectedLevel,
+    /// Whether the document shows a footer, if it has said so by the last
+    /// block walked.
+    footer: Option<bool>,
 }
 
 /// The level Asciidoctor expects the next section to be written at.
@@ -270,13 +278,13 @@ struct Contents {
 
 impl Contents {
     /// Takes the table of contents if `mode` says it belongs here.
-    fn place(&mut self, mode: TocMode) -> Option<Block> {
+    fn take(&mut self, mode: TocMode) -> Option<TableOfContents> {
         if self.mode != mode {
             return None;
         }
         let contents = self.pending.take()?;
         self.settled = true;
-        Some(Block::Contents(contents))
+        Some(contents)
     }
 }
 
@@ -302,8 +310,10 @@ impl Mapper {
                 pending: None,
                 settled: !mode.is_enabled(),
             },
+            settled_headings: None,
             preface_title: header.value("preface-title").map(str::to_owned),
             expected: ExpectedLevel::at_the_top(parsed, doctype),
+            footer: settings::shows_footer(&header),
             current: header.clone(),
             header,
         };
@@ -327,8 +337,8 @@ impl Mapper {
 
         let document = self.settings(parsed, Document::new().with_doctype(self.doctype));
         let document = self.header(parsed, document);
-        let contents = self.contents.place(TocMode::Auto);
-        let body = self.children(parsed.child_blocks());
+        let contents = self.place_contents(TocMode::Auto, TableOfContents::placed_before_body);
+        let body = self.body(parsed);
 
         if self.preface_title.is_some() {
             let name = "preface-title";
@@ -337,6 +347,10 @@ impl Mapper {
         if !self.contents.settled {
             self.skip_at(CONTENTS.to_owned(), entry_location(parsed, "toc"));
         }
+        let document = match self.footer {
+            Some(shown) => document.with_setting(Setting::FooterShown(shown)),
+            None => document,
+        };
         contents
             .into_iter()
             .chain(body)
@@ -355,11 +369,12 @@ impl Mapper {
 
     /// Maps the title and everything the header says beneath it.
     ///
-    /// Without a title there is no header to set: an `:author:` entry alone is
+    /// Without a title there is no header to set, and a `title` attribute only
+    /// changes the one there is. Nor does anything else make one: an `:author:` entry alone is
     /// metadata, which is how Asciidoctor PDF treats it too.
     fn header(&mut self, parsed: &SourceDocument<'_>, mut document: Document) -> Document {
         let header = parsed.header();
-        if settings::hides_title(header) {
+        if settings::hides_title(header) || header.title().is_none() {
             return document;
         }
 
@@ -381,18 +396,9 @@ impl Mapper {
             return document;
         };
 
-        let separator = self.header.value("title-separator").unwrap_or(":");
-        let parts = split_title(&title, &format!("{separator} ")).or_else(|| {
-            // Only where the split cannot be made in the tree are the parser's
-            // own strings used: they lose the title's formatting. They are of
-            // the title line, whatever `title` says.
-            if self.header.is_set("title") {
-                return None;
-            }
-            let (main, subtitle) = (header.main_title()?, header.subtitle()?);
-            Some((self.plain(main), self.plain(subtitle)))
-        });
-        document = document.with_title(with_parts(title, parts));
+        // Set to nothing, it divides nothing.
+        let separator = self.header.get("title-separator").unwrap_or(":");
+        document = document.with_title(Title::new(title).divided_at(separator));
 
         for author in header.authors() {
             let mut mapped = Author::new(self.plain(author.name()));
@@ -502,7 +508,7 @@ impl Mapper {
     /// What the macro says about the table it stands for is reported, because
     /// Asciidoctor PDF takes the document's settings and not the macro's.
     fn contents_macro(&mut self, toc: &TocBlock<'_>) -> Vec<Block> {
-        let Some(contents) = self.contents.place(TocMode::Macro) else {
+        let Some(contents) = self.place_contents(TocMode::Macro, identity) else {
             self.contents.settled = true;
             self.skip(CONTENTS.to_owned(), toc.span());
             return Vec::new();
@@ -521,6 +527,22 @@ impl Mapper {
             }
         }
         vec![contents]
+    }
+
+    /// Places the table of contents, finished off by `finish`, if `mode` says
+    /// it belongs here.
+    ///
+    /// Asciidoctor PDF settles what the headings it lists read when it sets
+    /// it, so what their signifiers say and which show a number is from then on
+    /// what it is now.
+    fn place_contents(
+        &mut self,
+        mode: TocMode,
+        finish: impl FnOnce(TableOfContents) -> TableOfContents,
+    ) -> Option<Block> {
+        let contents = finish(self.contents.take(mode)?);
+        self.settled_headings = Some((self.current.clone(), contents.depth()));
+        Some(Block::Contents(contents))
     }
 
     /// Follows an attribute entry in the body, and reports one that comes too
@@ -578,6 +600,11 @@ impl Mapper {
     /// wrongly suggest something was lost.
     fn blocks(&mut self, block: &SourceBlock<'_>) -> Vec<Block> {
         self.report_unhonoured(block);
+        if !matches!(block, SourceBlock::DocumentAttribute(_)) {
+            // Read there when the document is done. An entry no block comes
+            // after is never carried out.
+            self.footer = settings::shows_footer(&self.current);
+        }
 
         match block {
             SourceBlock::Simple(simple) => self.simple(simple, block),
@@ -635,7 +662,9 @@ impl Mapper {
 
             SourceBlock::List(list) => self.list(list, block),
 
-            SourceBlock::Preamble(preamble) => self.preamble(preamble),
+            // A transparent container. The document's own is taken apart
+            // before it gets here.
+            SourceBlock::Preamble(preamble) => self.children(preamble.child_blocks()),
 
             SourceBlock::Toc(toc) => self.contents_macro(toc),
 
@@ -654,35 +683,74 @@ impl Mapper {
         }
     }
 
-    /// Maps what comes before the first section.
+    /// Maps the document's blocks, those before its first section apart.
     ///
-    /// Usually a transparent container: its children belong to whatever holds
-    /// it, and the table of contents may be asked for at its end. Under a
-    /// title it is a chapter, and then it has no end to put the contents at.
-    fn preamble(&mut self, preamble: &Preamble<'_>) -> Vec<Block> {
-        let title = self.title_of_preface(preamble);
-        let mut blocks = self.children(preamble.child_blocks());
-
-        if let Some(title) = title {
-            let preface = Section::new(self.plain(&title), clamp_level(1));
-            return vec![Block::Section(
-                blocks.into_iter().fold(preface, Section::with_block),
-            )];
+    /// The parser's own preamble stops at a discrete heading, and a document
+    /// without a title line has none, though a book then has one all the same.
+    fn body(&mut self, parsed: &SourceDocument<'_>) -> Vec<Block> {
+        let mut blocks = Vec::new();
+        for block in parsed.child_blocks() {
+            match block {
+                SourceBlock::Preamble(preamble) => blocks.extend(preamble.child_blocks()),
+                block => blocks.push(block),
+            }
         }
-        blocks.extend(self.contents.place(TocMode::Preamble));
-        blocks
+        let start = blocks.iter().position(|block| is_section(block));
+        let (before, sections) = blocks.split_at(start.unwrap_or(0));
+
+        let mut mapped = self.before_sections(parsed, before, sections.first().copied());
+        mapped.extend(self.children(sections.iter().copied()));
+        mapped
     }
 
-    /// The title a book's preamble is set under, if the document has one for
-    /// it. An abstract has a heading of its own.
-    fn title_of_preface(&mut self, preamble: &Preamble<'_>) -> Option<String> {
-        let first = preamble
-            .child_blocks()
-            .find(|block| !matches!(block, SourceBlock::DocumentAttribute(_)))?;
-        if self.doctype == Doctype::Book && first.declared_style() != Some("abstract") {
+    /// Maps what comes before the first section.
+    ///
+    /// It is a preamble if there is a title for it to come after, or if the
+    /// document is a book that does not open with an abstract. The table of
+    /// contents may be asked for at its end. Under a title of its own it is a
+    /// chapter, and then it has no end to put the contents at.
+    fn before_sections(
+        &mut self,
+        parsed: &SourceDocument<'_>,
+        before: &[&SourceBlock<'_>],
+        next: Option<&SourceBlock<'_>>,
+    ) -> Vec<Block> {
+        let first = before
+            .iter()
+            .find(|block| !matches!(block, SourceBlock::DocumentAttribute(_)));
+        let abstract_first = first.is_some_and(|block| block.declared_style() == Some("abstract"));
+        let book = self.doctype == Doctype::Book;
+        let preamble =
+            first.is_some() && (parsed.header().title().is_some() || book && !abstract_first);
+
+        let preface = if preamble && book && !abstract_first {
             self.preface_title.take()
         } else {
             None
+        };
+        let mut blocks = self.children(before.iter().copied());
+        if let Some(title) = preface {
+            return vec![self.preface(&title, next, blocks)];
+        }
+        if preamble {
+            blocks.extend(self.place_contents(TocMode::Preamble, identity));
+        }
+        blocks
+    }
+
+    /// Sets a book's preamble under `title`, at the level of what comes next.
+    ///
+    /// Before a part, that is beside the parts, where everything but a part
+    /// looks like one without a number.
+    fn preface(&mut self, title: &str, next: Option<&SourceBlock<'_>>, body: Vec<Block>) -> Block {
+        let title = Title::new(self.plain(title));
+        let beside_parts = matches!(next, Some(SourceBlock::Section(section))
+            if real_level(section.level(), section.declared_style(), true) == 0);
+        if beside_parts {
+            Self::part(title, None, None, None, body)
+        } else {
+            let preface = Section::new(title, clamp_level(1));
+            Block::Section(body.into_iter().fold(preface, Section::with_block))
         }
     }
 
@@ -786,11 +854,10 @@ impl Mapper {
         }
 
         let number = source.section_number();
-        let assigned = self.numbering.enter(&numbering::Source {
+        let mut assigned = self.numbering.enter(&numbering::Source {
             level: source.level(),
             style: source.declared_style(),
             title: source.section_title(),
-            numbering_on: number.is_some(),
             // Only an appendix has a caption. A section inside one has the
             // letter in its number too.
             letter: source
@@ -798,8 +865,13 @@ impl Mapper {
                 .and(number)
                 .and_then(SourceNumber::appendix_letter),
             number_parts: self.current.is_set("partnums"),
-            appendix_caption: self.current.value_or("appendix-caption", "Appendix"),
         });
+        // Asciidoctor PDF sets an article's abstract as a block with a title,
+        // which has a number only in the numbers of what it holds.
+        let listed = self.doctype == Doctype::Book || source.declared_style() != Some("abstract");
+        if !listed || assigned.level > self.headings(assigned.level).levels_numbered() {
+            assigned.number = None;
+        }
         let theme = self.declared_theme(source);
         let signifier = self.signifier(&assigned);
 
@@ -821,7 +893,7 @@ impl Mapper {
         let block = if self.doctype == Doctype::Book && assigned.level == 0 {
             Self::part(heading, assigned.part, signifier, theme, body)
         } else {
-            self.numbered_section(heading, assigned, signifier, theme, body)
+            self.numbered_section(heading, assigned, signifier, theme, listed, body)
         };
 
         let mut mapped = vec![block];
@@ -836,11 +908,11 @@ impl Mapper {
             .attrlist()
             .and_then(|attrlist| attrlist.named_attribute("separator"))
             .map(ElementAttribute::value);
-        let parts = own
-            .or_else(|| self.current.value("title-separator"))
-            .filter(|separator| !separator.is_empty())
-            .and_then(|separator| split_title(&heading, &format!("{separator} ")));
-        with_parts(heading, parts)
+        let heading = Title::new(heading);
+        match own.or_else(|| self.current.value("title-separator")) {
+            Some(separator) => heading.divided_at(separator),
+            None => heading,
+        }
     }
 
     /// Reports a section written deeper than what it is in allows, in
@@ -873,8 +945,20 @@ impl Mapper {
             } if self.doctype == Doctype::Book => ("chapter-signifier", "Chapter"),
             _ => return None,
         };
-        let word = self.current.value_or(name, default)?.to_owned();
+        let word = self
+            .headings(assigned.level)
+            .value_or(name, default)?
+            .to_owned();
         Some(self.plain(&word))
+    }
+
+    /// The attributes that say how a heading at `level` reads: those the table
+    /// of contents found, if it lists the heading and has been placed.
+    fn headings(&self, level: usize) -> &Attributes {
+        match &self.settled_headings {
+            Some((settled, depth)) if level == 0 || depth.includes(clamp_level(level)) => settled,
+            _ => &self.current,
+        }
     }
 
     /// Builds a part of a book from what its heading and body came to.
@@ -905,20 +989,26 @@ impl Mapper {
         assigned: Assigned,
         signifier: Option<InlineText>,
         theme: Option<ThemeId>,
+        listed: bool,
         body: Vec<Block>,
     ) -> Block {
         let mut section = Section::new(heading, clamp_level(assigned.level));
+        // As the document has it where the appendix ends, as in Asciidoctor.
+        let word = self.current.value_or("appendix-caption", "Appendix");
+        if let Some(caption) = assigned.caption(word) {
+            section = section.with_caption(self.plain(&caption));
+        }
         if let Some(number) = assigned.number {
             section = section.with_number(number);
         }
         if let Some(signifier) = signifier {
             section = section.with_signifier(signifier);
         }
-        if let Some(caption) = assigned.caption {
-            section = section.with_caption(self.plain(&caption));
-        }
         if let Some(theme) = theme {
             section = section.with_theme(theme);
+        }
+        if !listed {
+            section = section.unlisted();
         }
         Block::Section(body.into_iter().fold(section, Section::with_block))
     }
@@ -1272,6 +1362,12 @@ impl Mapper {
     }
 }
 
+/// Whether a block is a section, and not only a heading.
+fn is_section(block: &SourceBlock<'_>) -> bool {
+    matches!(block, SourceBlock::Section(section)
+        if section.section_type() != SectionType::Discrete)
+}
+
 /// Whether a block is a section the source wrote at level one.
 fn is_level_one(block: &SourceBlock<'_>) -> bool {
     matches!(block, SourceBlock::Section(section)
@@ -1363,54 +1459,6 @@ fn anchor_after_title<'src>(source: &'src SectionBlock<'src>) -> Option<&'src st
 
     let anchor = line.trim_start().strip_prefix("[[")?;
     anchor.split([',', ']']).next()
-}
-
-/// `title` with the parts it was divided into, if it was.
-fn with_parts(title: InlineText, parts: Option<(InlineText, InlineText)>) -> Title {
-    let title = Title::new(title);
-    match parts {
-        Some((main, subtitle)) => title.divided(main, subtitle),
-        None => title,
-    }
-}
-
-/// Divides a title's tree at the last `separator`, keeping its formatting.
-///
-/// `None` when the last separator is inside a span, as in `= A *B: C*`: there
-/// is no way to cut there without deciding what becomes of the span.
-///
-/// No structure is read out of text here. The language itself defines the
-/// separator as the divider, the tree stays a tree on both sides of the cut,
-/// and an author who wants it in a title names another.
-fn split_title(title: &InlineText, separator: &str) -> Option<(InlineText, InlineText)> {
-    let nodes = title.nodes();
-    let (index, text, at) =
-        nodes
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, node)| match node {
-                InlineNode::Text(text) => text.rfind(separator).map(|at| (index, text, at)),
-                _ => None,
-            })?;
-
-    let side = |before: &[InlineNode], text: &str, after: &[InlineNode]| {
-        let mut side = before.to_vec();
-        if !text.is_empty() {
-            side.push(InlineNode::text(text));
-        }
-        side.extend_from_slice(after);
-        InlineText::from_nodes(side)
-    };
-    let main = side(nodes.get(..index)?, text.get(..at)?, &[]);
-    let subtitle = side(
-        &[],
-        text.get(at + separator.len()..)?,
-        nodes.get(index + 1..)?,
-    );
-
-    // A later separator inside a span is the one that divides the title.
-    (!subtitle.plain_text().contains(separator)).then_some((main, subtitle))
 }
 
 /// The context the parser gives a heading that opens no section.

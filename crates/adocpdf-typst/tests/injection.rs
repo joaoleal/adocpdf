@@ -202,13 +202,18 @@ fn times_shown(document: &Document) -> usize {
     render_squeezed(document).matches(&squeeze(HOSTILE)).count()
 }
 
+/// A title whose main part and subtitle are both hostile.
+fn twice_hostile() -> Title {
+    Title::new(InlineText::new(format!("{HOSTILE} | {HOSTILE}"))).divided_at(" |")
+}
+
 #[test]
 fn no_part_of_the_header_can_become_an_instruction() {
     let hostile = || InlineText::new(HOSTILE);
     let template = AuthorTemplate::parse(&format!("{HOSTILE}{{author}}{{email}}")).unwrap();
     let document = Document::new()
         .with_doctype(Doctype::Book)
-        .with_title(Title::new(hostile()).divided(hostile(), hostile()))
+        .with_title(twice_hostile())
         .with_author(Author::new(hostile()).with_email(hostile()))
         .with_author(Author::new(hostile()))
         .with_setting(Setting::AuthorTemplate(Contact::Url, template))
@@ -226,14 +231,13 @@ fn no_part_of_the_header_can_become_an_instruction() {
     // second author, and the revision's four with its delimiter.
     assert_eq!(times_shown(&document), 12);
 
-    let article = Document::new().with_title(Title::new(hostile()).divided(hostile(), hostile()));
-    assert_eq!(times_shown(&article), 1);
+    let article = Document::new().with_title(twice_hostile());
+    assert_eq!(times_shown(&article), 2);
 }
 
 #[test]
 fn neither_part_of_a_divided_heading_can_become_an_instruction() {
-    let hostile = || InlineText::new(HOSTILE);
-    let title = Title::new(hostile()).divided(hostile(), hostile());
+    let title = twice_hostile();
     let document = Document::new().with_block(Block::Section(Section::new(
         title,
         HeadingLevel::new(1).unwrap(),

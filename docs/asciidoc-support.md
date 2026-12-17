@@ -245,7 +245,9 @@ section's own theme has no say in any of them. The themes are built in, and
 there is no theme file yet; once there is, it will expose the theme side.
 
 - They are read in the header only. One in the body, or one whose value means
-  nothing, is reported, and the theme's setting stands.
+  nothing, is reported, and the theme's setting stands. `nofooter` and
+  `pagenums` are the exception: the document's last word on them counts for
+  every page, as in Asciidoctor PDF.
 - In a header AsciiDoc replaces `{author}` with the document's first author, so
   a template is written `\{author} <\{email}>`. One with nothing of the author
   in it is refused, which catches a missing backslash. A link in a template
@@ -259,21 +261,26 @@ there is no theme file yet; once there is, it will expose the theme side.
 **Pages** count from the first page of the body, after a title page and the
 contents, and the pages before it are numbered in roman. The contents, the
 footer and the labels a viewer shows agree. The footer is the page number and
-nothing else, on the right of an odd page and the left of an even one. `cover`
-is the title page, there being no covers, and a place the document does not
-have is the next one it does. An article without a title page has nothing
-before its body, so only a number changes its count. Asciidoctor PDF reads
-`nofooter` and `pagenums` in the body too, and here they are reported there.
+nothing else, on the right of an odd page and the left of an even one.
 
-**A preface title** sets a book's preamble as an unnumbered chapter under it,
-unless the preamble begins with an abstract. It is plain text. Where it heads
-nothing, as in an article, it is reported.
+`cover` and `title` are the first page, whether or not it is a title page. `toc`
+without contents, and `after-toc` where the body follows the contents, are the
+body. Contents placed by a macro are part of the body. An article without a
+title page has nothing before its body, so only a number changes its count. A
+footer asked for from the `cover` starts at the body, there being no covers,
+and takes a count that was to start before the body along with it.
+
+**A preface title** sets a book's preamble, which is everything before its
+first section, as an unnumbered chapter under it, or beside the parts if a part
+comes next. A preamble that begins with an abstract is left as it is. The title
+is plain text. Where it heads nothing, as in an article, it is reported.
 
 **A section's title** is divided where the document says `title-separator` or
 the section `[separator=…]`; unlike the document's own, it has no default one.
 The subtitle is beneath the title, and the contents and the PDF outline have
-the two in one. With `:` for a separator Asciidoctor PDF also divides
-`Appendix A: Extra` after its letter; here only what the author wrote is.
+the two in one. What is set before the title is divided with it, so with `:`
+for a separator `Extra` is beneath `Appendix A`. An empty separator divides
+nothing.
 
 **Covers, logos, backgrounds, page sizes and theme files** are asked for with
 attributes nothing acts on yet (`front-cover-image`, `title-logo-image`,
@@ -319,9 +326,13 @@ attribute given to the macro itself is reported too, because Asciidoctor PDF
 reads only the document's.
 
 **The header settles** the doctype and everything about the table of contents
-but its title, and the settings above. An entry for one of those in the body changes nothing, as in
-Asciidoctor PDF, and is reported. `sectnums`, `partnums`, the signifiers and
-`appendix-caption` may change anywhere, and hold from there on.
+but its title, and the settings above. An entry for one of those in the body
+changes nothing, as in Asciidoctor PDF, and is reported. `sectnums`,
+`sectnumlevels`, `partnums`, the signifiers and `appendix-caption` may change
+anywhere, and hold from there on. Two things follow Asciidoctor PDF in the
+detail: for a heading that the contents lists, the signifiers and
+`sectnumlevels` are what they are where the contents stands, and an appendix
+takes the `appendix-caption` that holds where the appendix ends.
 
 **Doctype** is `partial`. `article` and `book` are honoured. `manpage` is
 reported and laid out as an article: the Name section that Asciidoctor PDF
@@ -335,7 +346,8 @@ as an article.
 **Special sections** are `partial`. An appendix is lettered and captioned
 (`Appendix A: Extra`, or whatever `appendix-caption` says). A preface, abstract,
 glossary, colophon, dedication or acknowledgments section is a section, and a
-`[glossary]` list is a description list. What is missing is the content that is
+`[glossary]` list is a description list. An `[abstract]` section of an article
+has no number and is not in the contents. What is missing is the content that is
 generated from elsewhere: a bibliography needs the references of tier 3, and an
 index the index terms of tier 5. Both sections are reported by name, and
 whatever was written inside one is still set. Any other section style is

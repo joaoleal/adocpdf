@@ -205,6 +205,7 @@ impl Emitter {
             Listing::Unasked => String::new(),
             // Out of the table of contents, still in the PDF's own outline.
             Listing::TooDeep => "outlined: false, bookmarked: true, ".to_owned(),
+            Listing::Hidden => "outlined: false, bookmarked: false, ".to_owned(),
             // The supplement is what the engine would put before a reference
             // to the heading. None is ever made, so it is free to carry the
             // entry to the table of contents, which reads it back.
@@ -1160,10 +1161,7 @@ mod tests {
         let markup = emit_document(
             &Document::new()
                 .with_doctype(Doctype::Book)
-                .with_title(
-                    Title::new(InlineText::new("Main: Sub"))
-                        .divided(InlineText::new("Main"), InlineText::new("Sub")),
-                )
+                .with_title(Title::new(InlineText::new("Main: Sub")).divided_at(":"))
                 .with_author(Author::new(InlineText::new("Ann")))
                 .with_author(Author::new(InlineText::new("Bob")))
                 .with_revision(Revision::new().with_number(InlineText::new("7"))),
@@ -1181,8 +1179,7 @@ mod tests {
 
     #[test]
     fn a_divided_heading_is_outlined_whole_and_drawn_in_two_lines() {
-        let title = Title::new(InlineText::new("One | Two"))
-            .divided(InlineText::new("One"), InlineText::new("Two"));
+        let title = Title::new(InlineText::new("One | Two")).divided_at(" |");
         let markup = emit_document(&Document::new().with_block(Block::Section(Section::new(
             title,
             HeadingLevel::new(1).unwrap(),

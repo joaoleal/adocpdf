@@ -161,10 +161,11 @@ sections and counts on from them (Context), which Asciidoctor PDF does not. So
 `adocpdf-asciidoc` computes the components itself, in one pass over the
 sections in document order, applying the rule quoted in Context:
 
-1. A section is a **candidate** for a number only where the parser gave it
-   one. That is the parser's answer to "is `sectnums` on at this point, and is
-   this level within `sectnumlevels`", which it gets right, toggling included;
-   the adapter does not re-derive it.
+1. A section is a **candidate** for a number where `sectnums` is on when it is
+   reached. `sectnumlevels` is no part of that: a section too deep to show its
+   number is counted, and the number shows again if the document raises the
+   depth. The first version took the parser's answer to both questions, which
+   uses the depth the document *ends* with.
 2. A candidate is **numbered** unless it is special — a styled section, a
    section nested in a special section, or under `manpage` the `Name` section
    the document opens with or `Synopsis` — and is
@@ -173,8 +174,10 @@ sections in document order, applying the rule quoted in Context:
 3. A numbered section takes the next number among its numbered siblings;
    chapters (level 1 in a book) count across the whole book, parts included.
    An unnumbered section consumes nothing.
-4. An appendix takes the parser's `appendix_letter()` and `caption()` (D3) and
-   counts as numbered for rule 2, so its subsections become `A.1.`.
+4. An appendix takes a letter (D14) and a caption (D3) and counts as numbered
+   for rule 2, so its subsections become `A.1.`. An `[abstract]` section of an
+   article is counted too and shows no number, in its heading or in the
+   contents, which does not list it.
 5. A special section written at level 0 is at level 1, as in Asciidoctor, and
    the level-1 sections the parser nested in it are its siblings. This is how
    a book with parts sets an appendix beside them. The parser does not letter
@@ -199,9 +202,7 @@ Three outcomes differ from Asciidoctor, and the user has confirmed each:
 - A book's `[sect1]` chapter is counted with the other chapters, where
   Asciidoctor counts it apart and prints "Chapter 1" twice.
 
-The parser's own components are read only for rule 1. If the parser's
-numbering is fixed upstream, rule 3 can go back to copying them; the tests
-written for this pass are the ones that would prove it.
+The parser's own components are not read at all.
 
 **Why the adapter, not the domain.** Which sections are special, what
 `sectnums: all` means and when a section is a chapter are the AsciiDoc
@@ -233,7 +234,9 @@ correction can eventually move to where it belongs.
 
 The appendix root's heading is set as the parser's `caption()` followed by the
 title, and the caption is not combined with a number: `Appendix A: Title`,
-never `A. Appendix A: Title`. Its subsections carry their `SectionNumber`
+never `A. Appendix A: Title`. The word is the one that holds where the
+appendix **ends**: Asciidoctor gives a section its caption when it is added to
+its parent, after everything in it has been read. Its subsections carry their `SectionNumber`
 (`A.1.`) when `sectnums` is on (D2). The caption comes from a document
 attribute, so it is **content**: it is read with `map_plain_text`, as an
 attribution is, and modelled as `InlineText` on the section, never as part of
@@ -315,22 +318,14 @@ it is the documented behaviour, and `:title-page:` shows them.
 
 **The subtitle is split from the title's tree, not taken from the string.**
 Taking `main_title()` would throw away formatting the title path currently
-keeps (`= A *Bold* Title` is bold today). Once the parser has said there is a
-subtitle, the mapper finds the last occurrence of the separator inside a
-**top-level text node** of the mapped title and cuts there. It accepts the cut
-only if no separator follows it inside a span; otherwise it falls back to
-`main_title()` and `subtitle()`, losing formatting but never the partition.
+keeps (`= A *Bold* Title` is bold today). `Title` finds the last text node, at
+any depth, with the separator in it and cuts there. A span the cut falls in is
+set on both sides of it (`= A *b: c* d` is "A **b**" over "**c** d"). An empty
+separator divides nothing.
 
-The first version of this design compared both halves with the parser's two
-strings instead. That check fails for a title holding a character reference
-(`= Section &#167;4: The rule`), whose string form keeps the reference as
-typed, and the fallback would then put the reference on the page. Asking
-whether the cut is the last one answers the question the comparison was for,
-and does not depend on how the parser's strings spell a reference.
-
-The fallback reads those strings with `map_plain_text`, which resolves
-character references, so a title whose last separator is inside a span loses
-only its formatting (`= Ann &#167; *Bob: Sub*`).
+Two earlier versions took the parser's two strings, to check the cut or where
+the separator was inside a span. Both lost formatting or put a character
+reference on the page as it was typed.
 
 This does not read structure back out of a string. The tree is still the only
 source of structure, and the separator is text the language itself defines as
@@ -343,10 +338,23 @@ the mapper:
 
 | `toc_mode()` | Position |
 |---|---|
-| `Auto`, `Left`, `Right`, `Top`, `Bottom` | first body block |
+| `Auto`, `Left`, `Right`, `Top`, `Bottom` | first body block, and recorded on it as being set before the body |
 | `Preamble` | after the preamble's blocks; nowhere, and reported, without a preamble |
 | `Macro` | where `Block::Toc` appears |
 | `Disabled` | nowhere |
+
+A `toc::[]` that opens the body stands where an automatic contents would and
+is not one: it is in the body, and the page count starts at it. So the block
+says which it is, rather than the planner working it out from its position.
+
+**The preamble** is everything before the first section. A discrete heading
+does not end it. There is one if the document has a title, or if it is a book
+that does not open with an abstract.
+
+**Placing the contents settles the headings it lists.** Asciidoctor PDF reads
+the signifiers and `sectnumlevels` when it draws an entry and keeps the text
+for the heading. So for a heading the contents lists, they are what holds
+where the contents is placed, and for any other, what holds at the heading.
 
 A `Block::Toc` under any mode but `Macro` is reported as today. So is every one
 after the first, and the request itself in a document with no sections:
@@ -476,6 +484,9 @@ does an appendix, an unnumbered chapter or an unnumbered part.
   table-of-contents form (number, title); the emitter sets each where it
   belongs (D7).
 
+- **Which word** is the one that holds at the heading, or where the contents is
+  placed if it lists the heading (D7).
+
 **Alternative rejected: leaving the signifier out until the parser or a theme
 defines it.** That was this design's first answer. It prints a heading
 Asciidoctor PDF does not, and the label is a document attribute rather than a
@@ -533,12 +544,20 @@ decide what an author line says, which is not a typesetting question.
 counted from 1. The planner, which knows whether there is a title page and
 where the contents are, turns it into a **place**: the first page, or a mark in
 the flow after the break that is owed there, plus a number of pages to skip.
-The fallbacks are Asciidoctor PDF's, checked by rendering each value with and
-without a title page and with the contents at the top and at a macro: `cover`
-is `title` (there are no covers); `title` without a title page is `toc`; `toc`
-without contents, and `after-toc` with the contents at the top, are `body`; and
-a macro's contents count only in a document with a title page, because
-elsewhere they have no page of their own.
+The fallbacks are Asciidoctor PDF's, checked by rendering each value, for the
+count and for the footer, with and without a title page and with the contents
+at the top, at a macro, at the preamble and absent: `cover` and `title` are the
+first page, whatever is on it; `toc` without contents, and `after-toc` with the
+contents at the top, are `body`; and an article without a title page has
+nothing before its body, so every place is its first page.
+
+An earlier version took `title` without a title page to be `toc`, and a test
+held it to that. Rendering it showed otherwise, and the test was corrected.
+
+**A footer asked for from the `cover`** starts at the body, a document with no
+cover having no such page. The count then starts there too if it was to start
+at the cover or the title page, or at a contents set before the body. That is
+an oddity of Asciidoctor PDF, reproduced so that the numbers agree.
 
 Pages from the mark on count 1, 2, 3; pages before it carry their physical
 number in roman. The emitter writes one function, `folio`, that gives a page's
@@ -568,13 +587,14 @@ settings of D11. The mode is worked out from `toc`, `toc2`, `toc-placement` and
 
 A second `Attributes` starts as a copy and takes each body entry as the walk
 passes it. What Asciidoctor PDF reads where a heading stands is read from that
-one: `sectnums`, `partnums`, the two signifiers, `appendix-caption` and
-`title-separator`. `toc-title` is what the document says last, as there.
+one: `sectnums`, `sectnumlevels`, `partnums`, the two signifiers,
+`appendix-caption` and `title-separator`, with the exceptions in D3 and D7.
+`toc-title` is what the document says last, as there, and so are `nofooter` and
+`pagenums`: the footers are drawn once the document is done. An entry that no
+block follows is never carried out there, and does not count here.
 
 An entry in the body that sets something only the header can is reported
-(`attribute "toc" after the header`). Asciidoctor PDF does read `nofooter` and
-`pagenums` at the end of the document; here they follow the same rule as every
-other setting, and are reported. Names are compared without case, as the
+(`attribute "toc" after the header`). Names are compared without case, as the
 parser does.
 
 ### D14 — Appendix letters are counted here
@@ -590,7 +610,8 @@ issued, whoever issued it.
 into main and subtitle. The document's title, a part's heading and a section's
 all are one, and the split of D6 serves all three. A section's is divided only
 where `[separator=…]` or `title-separator` names a separator, as in Asciidoctor
-PDF. The engine's heading holds the whole title, which is what the outline
+PDF, and once its number or caption is in front of it: with `:` as separator
+`Appendix A: Extra` has "Extra" beneath "Appendix A". The engine's heading holds the whole title, which is what the outline
 shows, and a show rule scoped to that one heading draws the two lines.
 
 A separator in an attribute list above the document's title sets
@@ -631,6 +652,17 @@ levels further in. Setting the contents without the engine's own outline
 element would gain a little and lose what a screen reader is told, so it is
 left.
 
+### D18 — A list divides where Asciidoctor divides it
+
+A title or an attribute list after a blank line begins a new list. The parser
+mostly does this, but after a block attached to an item with `+` it goes on
+with the same list, and the title, `[start=…]` and the style are lost without a
+report. The lines between the two items are in the source the parser hands
+over, so the mapper looks there: where it finds a title or an attribute list
+after a blank line it begins a list. It reads them by giving those lines, in
+front of a list of one item, to the parser again under the attributes that
+hold at that point, so there is no second grammar for them here.
+
 ### Dependency direction and the guard
 
 New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
@@ -670,15 +702,11 @@ New types live in `adocpdf-core`; `adocpdf-domain`, `adocpdf-asciidoc` and
   promises, it matches how inline span IDs are reported, the noise disappears
   in tier 3, and the alternative is a silence the project's first rule
   forbids.
-- [The subtitle fallback loses formatting silently] → It triggers only when the
-  parser and the tree disagree on where the subtitle starts; a test pins the
-  common case to the tree path.
 - [Numbering is computed in the adapter, a second implementation beside the
-  parser's] → Two implementations of one rule eventually disagree; that is
-  why the adapter takes the parser's answer for everything it gets right
-  (whether numbering is on, the depth, appendix letters) and computes only the
-  part that differs. The upstream issue is drafted so the duplication can be
-  removed; the tests stay.
+  parser's] → Two implementations of one rule eventually disagree, so the
+  adapter keeps the whole rule and reads only an appendix's letter from the
+  parser. The upstream issue is drafted so the duplication can be removed; the
+  tests stay.
 - [A table of contents that reads differently from its headings depends on an
   engine capability not yet verified] → A spike precedes the emitter task; the
   fallback is a recorded divergence, never a silent one.

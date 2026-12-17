@@ -139,24 +139,25 @@ pub(crate) fn read(header: &Attributes, book: bool) -> (Vec<Setting>, Vec<Refusa
         }
     }
 
-    // The page number is all there is in a footer, so leaving out either
-    // leaves out both.
-    if header.is_set("nofooter") || header.is_unset("pagenums") {
-        settings.push(Setting::FooterShown(false));
-    } else if header.is_unset("nofooter") {
-        settings.push(Setting::FooterShown(true));
-    }
-
     (settings, refused)
+}
+
+/// Whether the document shows a footer, if it says.
+///
+/// The page number is all there is in one, so leaving out either leaves out
+/// both.
+pub(crate) fn shows_footer(attributes: &Attributes) -> Option<bool> {
+    if attributes.is_set("nofooter") || attributes.is_unset("pagenums") {
+        return Some(false);
+    }
+    attributes.is_unset("nofooter").then_some(true)
 }
 
 /// The attributes that mean nothing after the header, beside those of
 /// [`KEYS`]: what they decide is decided by then.
-const SETTLED: [&str; 12] = [
+const SETTLED: [&str; 10] = [
     "doctype",
-    "nofooter",
     "notitle",
-    "pagenums",
     "preface-title",
     "showtitle",
     "title-page",

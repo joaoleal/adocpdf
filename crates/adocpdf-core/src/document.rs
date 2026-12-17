@@ -299,6 +299,7 @@ pub struct Section {
     signifier: Option<InlineText>,
     caption: Option<InlineText>,
     theme: Option<ThemeId>,
+    listed: bool,
     body: Vec<Block>,
 }
 
@@ -313,6 +314,7 @@ impl Section {
             signifier: None,
             caption: None,
             theme: None,
+            listed: true,
             body: Vec::new(),
         }
     }
@@ -339,6 +341,20 @@ impl Section {
     pub fn with_caption(mut self, caption: InlineText) -> Self {
         self.caption = Some(caption);
         self
+    }
+
+    /// Keeps the section, and every section in it, out of the table of contents
+    /// and the outline, as an article's abstract is.
+    #[must_use]
+    pub const fn unlisted(mut self) -> Self {
+        self.listed = false;
+        self
+    }
+
+    /// Whether the table of contents and the outline may name the section.
+    #[must_use]
+    pub const fn is_listed(&self) -> bool {
+        self.listed
     }
 
     /// Declares the theme this section and its subtree render under.
@@ -560,13 +576,18 @@ impl Error for InvalidContentsDepth {}
 pub struct TableOfContents {
     title: Option<InlineText>,
     depth: ContentsDepth,
+    before_body: bool,
 }
 
 impl TableOfContents {
     /// Creates a table of contents with no title.
     #[must_use]
     pub const fn new(depth: ContentsDepth) -> Self {
-        Self { title: None, depth }
+        Self {
+            title: None,
+            depth,
+            before_body: false,
+        }
     }
 
     /// Gives it a title. An empty one is no title at all.
@@ -574,6 +595,22 @@ impl TableOfContents {
     pub fn with_title(mut self, title: InlineText) -> Self {
         self.title = (!title.is_empty()).then_some(title);
         self
+    }
+
+    /// Puts it before the body, with the title, rather than in it.
+    ///
+    /// The two can stand in the same place: one the body begins with is still
+    /// on the first page of the body.
+    #[must_use]
+    pub const fn placed_before_body(mut self) -> Self {
+        self.before_body = true;
+        self
+    }
+
+    /// Whether it comes before the body rather than in it.
+    #[must_use]
+    pub const fn is_before_body(&self) -> bool {
+        self.before_body
     }
 
     /// What it is headed, if anything.
@@ -1123,9 +1160,7 @@ mod tests {
     #[test]
     fn a_document_carries_the_rest_of_its_header() {
         let document = Document::new()
-            .with_title(
-                Title::new(text("Report: A draft")).divided(text("Report"), text("A draft")),
-            )
+            .with_title(Title::new(text("Report: A draft")).divided_at(":"))
             .with_author(Author::new(text("Ann")))
             .with_author(Author::new(text("Bob")))
             .with_revision(Revision::new().with_number(text("1.2")));

@@ -356,6 +356,45 @@ later groups start from a skipped report that already names what they fix.
       **Done:** all eighteen jobs green on the branch rebased onto `main`; 97%
       of lines covered. No enforced file changed, so no mutation run was due.
 
+## 11. Second review, rendered against Asciidoctor PDF
+
+- [x] 11.1 Start the page count and the footer where Asciidoctor PDF does, for
+      contents placed by macro as the first thing in the body, `title` without
+      a title page, and a footer from the `cover` (design D7, D12). Verified by
+      comparing pages, labels and footers for every pair of the two settings
+      in documents with and without a title page and contents.
+      **Done:** 360 combinations, all the same. One pinned case,
+      `title` without a title page, was wrong and is corrected.
+- [x] 11.2 End the preamble at the first section only, give an untitled book
+      one, and set a preface before a part beside the parts (design D7).
+      Verified by mapper tests.
+      **Done.**
+- [x] 11.3 Settle signifiers and `sectnumlevels` where the contents is placed,
+      and the appendix caption where the appendix ends; keep an article's
+      abstract section out of the contents (design D2, D3, D7). Verified by
+      mapper tests.
+      **Done:** whether a section is numbered no longer comes from the parser,
+      which used the depth the document ends with.
+- [x] 11.4 Divide a title inside a span, and after its number or caption;
+      divide nothing at an empty separator (design D6, D15). Verified by unit
+      and mapper tests, with a divided hostile title in `injection.rs`.
+      **Done.**
+- [x] 11.5 Begin a list where a title or attributes stand after a blank line,
+      whatever the item before ends with (design D18). Verified by
+      `list_boundaries.rs`.
+      **Done.**
+- [x] 11.6 Read `nofooter` and `pagenums` where the document ends (design D13).
+      Verified by a mapper test of entries in the header and in the body.
+      **Done.**
+- [x] 11.7 Read an author template with many unclosed braces in linear time.
+      Verified by a unit test.
+      **Done.**
+- [x] 11.8 Draw the new modules in the architecture views by the rules in
+      `docs/architecture/README.md`, and run `scripts/ci/gate.sh`. Verified by
+      `architecture-validate` and by looking at the views in light and dark.
+      **Done:** the saved layout of `asciidoc` is updated; no other view moves.
+      No mutation-enforced file changed.
+
 ## Workflow follow-up
 
 - Hand the upstream issue drafted in 3.6 to the user; posting it is their

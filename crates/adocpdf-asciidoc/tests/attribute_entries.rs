@@ -2,6 +2,9 @@
 //! those standing before a heading, or the last one there is.
 //!
 //! Each was checked by rendering the same source with asciidoctor-pdf 2.3.24.
+//! What a heading says in front of its title is settled there when the table of
+//! contents is set, if it is one the contents lists: entries further on change
+//! only the headings it does not list.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -111,6 +114,7 @@ fn the_body_cannot_change_how_deep_the_contents_goes() {
         Some(
             TableOfContents::new(ContentsDepth::new(3).unwrap())
                 .with_title(InlineText::new("Table of Contents"))
+                .placed_before_body()
         )
     );
     assert_eq!(
@@ -189,6 +193,35 @@ fn part_numbers_and_signifiers_are_what_holds_at_each_heading() {
             "Kap 2. B",
             "Annex A: C",
             "Teil II: R"
+        ]
+    );
+}
+
+#[test]
+fn the_contents_settles_what_the_headings_it_lists_say() {
+    let chapters = "== A\n\n:chapter-signifier: Kap\n\n== B\n\n";
+    let book =
+        |entries: &str, body: &str| format!("= T\n:doctype: book\n:sectnums:\n{entries}\n{body}");
+
+    assert_eq!(
+        headings(&book(":toc:\n", chapters)),
+        ["Chapter 1. A", "Chapter 2. B"]
+    );
+    let macros = format!("{chapters}toc::[]\n\n:chapter-signifier: Cap\n\n== C\n");
+    assert_eq!(
+        headings(&book(":toc: macro\n", &macros)),
+        ["Chapter 1. A", "Kap 2. B", "Kap 3. C"]
+    );
+    // A contents of parts alone has no say in the chapters.
+    let parts = format!("= P\n\n{chapters}:part-signifier: Teil\n\n= Q\n\n== C\n");
+    assert_eq!(
+        headings(&book(":partnums:\n:toc:\n:toclevels: 0\n", &parts)),
+        [
+            "Part I: P",
+            "Chapter 1. A",
+            "Kap 2. B",
+            "Part II: Q",
+            "Kap 3. C"
         ]
     );
 }

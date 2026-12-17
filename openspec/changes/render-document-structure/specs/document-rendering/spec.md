@@ -63,6 +63,12 @@ separator, what follows it SHALL be set.
 - **WHEN** a title reads `= A *Bold* Title: Subtitle`
 - **THEN** the word "Bold" is set bold, in an article and on a title page
 
+#### Scenario: A separator inside formatted text
+
+- **WHEN** a book's title reads `= A *b: c* d`
+- **THEN** its title page has "A b" with "c d" beneath it
+- **AND** "b" and "c" are both set bold
+
 ### Requirement: A theme and a document configure the title page
 
 The theme SHALL say whether a document has a title page, whether it shows the
@@ -130,6 +136,13 @@ numbering off part-way SHALL leave the sections after that point unnumbered.
 - **THEN** the top-level section is numbered
 - **AND** the subsection is not
 
+#### Scenario: The depth changes part-way
+
+- **WHEN** a document numbered to a depth of one raises it to two after the
+  first of two subsections
+- **THEN** the first subsection shows no number
+- **AND** the second reads "1.2."
+
 #### Scenario: Unnumbered by default
 
 - **WHEN** a document does not enable section numbering
@@ -186,12 +199,29 @@ sections those are. A discrete heading SHALL NOT be reported.
 ### Requirement: A heading is numbered by what holds where it stands
 
 Whether parts are numbered, and the words set before a chapter's, a part's and
-an appendix's number, SHALL be what the document says at that heading.
+an appendix's number, SHALL be what the document says at that heading, with
+two exceptions. For a heading the table of contents lists, the words before a
+chapter's and a part's number, and the depth numbers are shown to, SHALL be
+what the document says where the table of contents is placed. The word before
+an appendix's letter SHALL be what it says where the appendix ends.
 
 #### Scenario: Part numbering stops part-way
 
 - **WHEN** a numbered book turns part numbering off between its two parts
 - **THEN** the first part is numbered and the second is not
+
+#### Scenario: The table of contents settles the signifier
+
+- **WHEN** a numbered book with a table of contents after its header changes
+  the chapter signifier between its two chapters
+- **THEN** both headings begin "Chapter"
+- **AND** without the table of contents the second begins with the new word
+
+#### Scenario: An appendix caption changed inside the appendix
+
+- **WHEN** a document sets the appendix caption to "Annex" at the end of its
+  first appendix
+- **THEN** that appendix's heading begins "Annex A:"
 
 ### Requirement: Special sections are unnumbered unless every section is numbered
 
@@ -214,6 +244,13 @@ in a special section SHALL be numbered only if that special section is.
 - **WHEN** a numbered document has a section styled as a preface containing a
   subsection
 - **THEN** neither the preface nor its subsection carries a number
+
+#### Scenario: An article's abstract section is not listed
+
+- **WHEN** a numbered article with a table of contents has a section styled as
+  an abstract and then another section
+- **THEN** the abstract's heading carries no number and the table of contents
+  does not list it
 
 #### Scenario: Numbering every section includes special sections
 
@@ -476,7 +513,8 @@ A discrete heading SHALL NOT appear in it. Text in it SHALL be content only.
 What the header says about the doctype, the table of contents, the title and
 the page settings SHALL hold for the whole document. An attribute entry in the
 body SHALL NOT change it, and SHALL be named in the skipped report. The title
-of the table of contents alone SHALL be what the document says last.
+of the table of contents, and whether there is a running footer, alone SHALL be
+what the document says last.
 
 #### Scenario: The body cannot take the contents away
 
@@ -484,6 +522,13 @@ of the table of contents alone SHALL be what the document says last.
   its first section
 - **THEN** the table of contents is set and lists every section
 - **AND** the entry in the body is named in the skipped report
+
+#### Scenario: The body has the last word on the footer
+
+- **WHEN** a document's header leaves the footer out and an entry between two
+  of its paragraphs asks for it
+- **THEN** every page of the body has a footer
+- **AND** nothing is named in the skipped report
 
 ### Requirement: A table of contents is placed where the document asks
 
@@ -503,6 +548,18 @@ pages of its own.
 - **WHEN** a document asks for macro placement and has the macro after its
   first section
 - **THEN** the table of contents appears after the first section's content
+
+### Requirement: The preamble is what comes before the first section
+
+The preamble SHALL be everything before the first section, discrete headings
+included, in a document with a title, and in a book without one unless it opens
+with an abstract.
+
+#### Scenario: A discrete heading in the preamble
+
+- **WHEN** a document asks for preamble placement and has a paragraph, a
+  discrete heading, another paragraph and a section
+- **THEN** the table of contents is between the second paragraph and the section
 
 ### Requirement: A table of contents that cannot be placed is reported
 
@@ -604,8 +661,10 @@ number for the same page.
 
 The theme, or the document over it, SHALL be able to start the page count at
 the cover, the title page, the table of contents, the page after it, the body,
-or a given page of the body. Where the named place does not exist the count
-SHALL start at the next one that does.
+or a given page of the body. The cover, and the title page of a document
+without one, SHALL be its first page. Where a document has no table of
+contents, or no page after it before the body, the count SHALL start at the
+body. A table of contents placed by macro is in the body.
 
 #### Scenario: A document counts from its title page
 
@@ -613,6 +672,18 @@ SHALL start at the next one that does.
   `page-numbering-start-at` to `title`
 - **THEN** its pages are labelled 1, 2 and 3
 - **AND** the contents lists the chapter on page 3
+
+#### Scenario: A title page that is not there
+
+- **WHEN** a book without a title, with a table of contents placed by macro
+  after its first page, sets `page-numbering-start-at` to `title`
+- **THEN** its first page is page 1
+
+#### Scenario: Contents that open the body
+
+- **WHEN** a book with a title page places its table of contents by macro as
+  the first thing in its body
+- **THEN** the title page is labelled i and the table of contents 1
 
 #### Scenario: A document counts from a later page of its body
 
@@ -632,7 +703,7 @@ The system SHALL set each page's number at the foot of the page, on the right
 of an odd page and on the left of an even one, from the first page of the body.
 The theme, or the document over it, SHALL be able to start it at any place the
 count can start at, and to leave it out. `nofooter`, and unsetting `pagenums`,
-SHALL leave it out.
+SHALL leave it out. One asked for from the cover SHALL start at the body.
 
 #### Scenario: The number alternates sides
 
@@ -663,6 +734,12 @@ A preface title nothing is headed by SHALL be named in the skipped report.
 - **THEN** the preamble begins a page under the heading "Foreword"
 - **AND** the table of contents lists it
 
+#### Scenario: A preface before a part
+
+- **WHEN** what follows such a preamble is a part
+- **THEN** the preface is beside the parts in the document outline, not a
+  chapter of one
+
 #### Scenario: An article's preface title is reported
 
 - **WHEN** an article sets `preface-title`
@@ -674,7 +751,9 @@ A preface title nothing is headed by SHALL be named in the skipped report.
 Where the document or a section names a title separator, the part of a section's
 title after the last one SHALL be set apart beneath the rest, without the
 separator. The table of contents and the document outline SHALL show the whole
-title. Without one named, a section title SHALL be set whole.
+title. Without one named, or with an empty one, a section title SHALL be set
+whole. What is set before a title, such as an appendix's caption, SHALL be
+divided with it.
 
 #### Scenario: A named separator divides a section title
 
@@ -682,6 +761,12 @@ title. Without one named, a section title SHALL be set whole.
   "Storms: A history"
 - **THEN** "A history" is set beneath "Storms", smaller than it
 - **AND** the document outline shows "Storms: A history"
+
+#### Scenario: An appendix caption is divided from its title
+
+- **WHEN** a document sets `title-separator` to `:` and has an appendix titled
+  "Extra"
+- **THEN** "Extra" is set beneath "Appendix A"
 
 ### Requirement: Presentation attributes nothing acts on are reported
 

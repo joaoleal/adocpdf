@@ -4,17 +4,18 @@
 //! like any other section and counts on from it, where Asciidoctor PDF leaves
 //! it unnumbered and counts past it. The page is meant to match Asciidoctor
 //! PDF, so the count is kept here, by the rule `initialize_section` and
-//! `assign_numeral` apply there. From the parser comes only what it gets
-//! right: whether numbering is on at a given section, which takes in
-//! `sectnums` being switched part-way and `sectnumlevels`.
+//! `assign_numeral` apply there. How deep the numbers are shown,
+//! `sectnumlevels`, is no part of it: a section too deep to show its number
+//! is counted all the same.
 //!
-//! The count departs from Asciidoctor's in three places, where Asciidoctor prints
-//! something no author asked for. A numbered section inside an unnumbered one
-//! begins at its own number (`1.`), not with the stop of the number missing
-//! in front of it (`.1.`), an unnumbered part included. A number inside an appendix begins with the
-//! appendix's letter (`A.1.`) even where the appendix is itself nested
-//! (`1.A.1.`). And a book's `[sect1]` chapter is counted with the
-//! other chapters, not separately, which gives two chapters one number.
+//! The count departs from Asciidoctor's in three places, where Asciidoctor
+//! prints something no author asked for. A numbered section inside an
+//! unnumbered one, an unnumbered part included, begins at its own number
+//! (`1.`), not with the stop of the number missing in front of it (`.1.`). A
+//! number inside an appendix begins with the appendix's letter (`A.1.`) even
+//! where the appendix is itself nested (`1.A.1.`). And a book's `[sect1]`
+//! chapter is counted with the other chapters, not separately, which gives two
+//! chapters one number.
 //!
 //! The walk is told of each section as it is entered and left, in document
 //! order, and knows nothing of the parser's types.
@@ -53,15 +54,11 @@ pub(crate) struct Source<'a> {
     pub style: Option<&'a str>,
     /// The heading's text.
     pub title: &'a str,
-    /// Whether the parser numbered this section.
-    pub numbering_on: bool,
     /// The letter the parser gave this section, if it saw an appendix.
     pub letter: Option<&'a str>,
     /// Whether a book's parts are numbered here, which `sectnums` has no say
     /// in.
     pub number_parts: bool,
-    /// The word set before an appendix's letter here, if there is one.
-    pub appendix_caption: Option<&'a str>,
 }
 
 /// What a section's heading carries.
@@ -74,9 +71,17 @@ pub(crate) struct Assigned {
     pub part: Option<PartNumber>,
     /// Its number, if it has one.
     pub number: Option<SectionNumber>,
-    /// Its caption, without a trailing space. Only an appendix has one, and an
-    /// appendix has no number.
-    pub caption: Option<String>,
+    /// Its letter. Only an appendix has one, and an appendix has no number.
+    pub letter: Option<String>,
+}
+
+impl Assigned {
+    /// The caption of an appendix that has `word` before its letter, or none,
+    /// without a trailing space.
+    pub(crate) fn caption(&self, word: Option<&str>) -> Option<String> {
+        let letter = self.letter.as_ref()?;
+        Some(word.map_or_else(|| format!("{letter}."), |word| format!("{word} {letter}:")))
+    }
 }
 
 /// What the sections inside another take from it.
@@ -148,10 +153,8 @@ impl Numbering {
         let level = real_level(source.level, source.style, self.rules.book);
 
         let parent = self.open.last().cloned().unwrap_or_default();
-        // The parser numbers nothing at level zero, so a section moved up from
-        // there is asked about directly.
-        let on =
-            source.numbering_on || (source.level != level && self.numbered != Numbered::Nothing);
+        // Asciidoctor never numbers a level-zero section by `sectnums`.
+        let on = level > 0 && self.numbered != Numbered::Nothing;
         let numbered = match style {
             Style::Appendix => true,
             Style::Special => on && self.numbered == Numbered::Everything,
@@ -166,12 +169,12 @@ impl Numbering {
         };
 
         let mut number = None;
-        let mut caption = None;
+        let mut letter = None;
         let mut prefix = Prefix::Nothing;
         if style == Style::Appendix {
-            let (text, letter) = self.letter(source);
-            caption = Some(text);
-            prefix = Prefix::Label(letter);
+            let issued = self.letter(source);
+            prefix = Prefix::Label(issued.clone());
+            letter = Some(issued);
         } else if let Some(part) = part {
             prefix = Prefix::Label(part.to_string());
         } else if numbered {
@@ -189,7 +192,7 @@ impl Numbering {
             level,
             part,
             number,
-            caption,
+            letter,
         }
     }
 
@@ -245,13 +248,13 @@ impl Numbering {
         }
     }
 
-    /// The caption of the next appendix, and its letter.
+    /// The letter of the next appendix.
     ///
     /// The parser letters an appendix written at level one. One written at
     /// level zero, which is how a book with parts sets an appendix beside
     /// them, it takes for a part; from there on the letters are counted here,
     /// on from the last one it gave.
-    fn letter(&mut self, source: &Source<'_>) -> (String, String) {
+    fn letter(&mut self, source: &Source<'_>) -> String {
         let letter = match source.letter {
             Some(letter) if !self.parser_is_behind => letter.to_owned(),
             _ => {
@@ -260,12 +263,7 @@ impl Numbering {
             }
         };
         self.last_letter = Some(letter.clone());
-
-        let caption = source.appendix_caption.map_or_else(
-            || format!("{letter}."),
-            |label| format!("{label} {letter}:"),
-        );
-        (caption, letter)
+        letter
     }
 }
 
@@ -353,12 +351,10 @@ mod tests {
                     level,
                     style,
                     title,
-                    numbering_on: numbered != Numbered::Nothing && level > 0,
-                    appendix_caption: Some("Appendix"),
                     ..Source::default()
                 });
                 let prefix = assigned
-                    .caption
+                    .caption(Some("Appendix"))
                     .or_else(|| assigned.number.map(|number| number.to_string()));
                 prefix.map_or_else(|| title.to_owned(), |prefix| format!("{prefix} {title}"))
             })
@@ -388,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_numbered_unless_the_parser_says_numbering_is_on() {
+    fn nothing_is_numbered_unless_the_document_asks() {
         assert_eq!(
             headings(
                 Numbered::Nothing,
@@ -601,7 +597,7 @@ mod tests {
             ..Source::default()
         });
 
-        assert_eq!(assigned.caption.as_deref(), Some("A."));
+        assert_eq!(assigned.caption(None).as_deref(), Some("A."));
     }
 
     #[test]
@@ -633,11 +629,10 @@ mod tests {
                 level: 1,
                 style: Some("appendix"),
                 letter,
-                appendix_caption: Some("Annex"),
                 ..Source::default()
             });
             numbering.leave();
-            assigned.caption.unwrap()
+            assigned.caption(Some("Annex")).unwrap()
         })
     }
 
@@ -686,11 +681,11 @@ mod tests {
     #[test]
     fn leaving_more_sections_than_were_entered_keeps_the_document_open() {
         let mut numbering = Numbering::new(article());
+        numbering.switch(Numbered::Ordinary);
         numbering.leave();
 
         let source = Source {
             level: 1,
-            numbering_on: true,
             ..Source::default()
         };
         assert_eq!(

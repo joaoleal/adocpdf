@@ -83,6 +83,38 @@ fn numbering_stops_at_the_depth_the_document_sets() {
 }
 
 #[test]
+fn the_depth_of_the_numbers_may_change_part_way() {
+    let body = "== a\n\n=== b\n\n:sectnumlevels: 3\n\n=== c\n\n== d\n\n=== e\n\n\
+                :sectnumlevels!:\n\n==== f\n\n:sectnumlevels: 1\n\n=== g\n";
+    let source = |entries: &str| format!("= T\n:sectnums:\n:sectnumlevels: 1\n{entries}\n{body}");
+
+    // A number that is not shown is counted all the same.
+    assert_eq!(
+        headings(&source("")),
+        ["1. a", "b", "1.2. c", "2. d", "2.1. e", "2.1.1. f", "g"]
+    );
+    // The contents settles it for the headings it lists.
+    assert_eq!(
+        headings(&source(":toc:\n")),
+        ["1. a", "b", "c", "2. d", "e", "2.1.1. f", "g"]
+    );
+}
+
+#[test]
+fn a_depth_that_begins_with_no_number_shows_none() {
+    for (levels, expected) in [
+        (" 2x", ["1. a", "1.1. b", "c"]),
+        (" x", ["a", "b", "c"]),
+        ("", ["a", "b", "c"]),
+        (" 0", ["a", "b", "c"]),
+    ] {
+        let source =
+            format!("= T\n:sectnums:\n:sectnumlevels:{levels}\n\n== a\n\n=== b\n\n==== c\n");
+        assert_eq!(headings(&source), expected, "{levels:?}");
+    }
+}
+
+#[test]
 fn numbering_can_be_switched_part_way() {
     assert_eq!(
         headings(
@@ -174,6 +206,33 @@ fn an_abstract_is_a_numbered_chapter_in_a_book() {
 }
 
 #[test]
+fn an_abstract_in_an_article_is_counted_but_shows_no_number() {
+    assert_eq!(
+        headings("= T\n:sectnums: all\n\n[abstract]\n== a\n\n=== b\n\n== c\n"),
+        ["a", "1.1. b", "2. c"]
+    );
+}
+
+#[test]
+fn only_an_article_s_abstract_is_kept_out_of_the_contents() {
+    let listed = |doctype: &str| {
+        let source = format!("= T\n:doctype: {doctype}\n\n[abstract]\n== a\n\n== b\n");
+        parse(&source)
+            .document
+            .body()
+            .iter()
+            .map(|block| match block {
+                Block::Section(section) => section.is_listed(),
+                other => panic!("expected a section, got {other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(listed("article"), [false, true]);
+    assert_eq!(listed("book"), [true, true]);
+}
+
+#[test]
 fn appendices_are_lettered_whether_or_not_sections_are_numbered() {
     let sections = "== a\n\n[appendix]\n== x\n\n=== y\n\n[appendix]\n== z\n";
 
@@ -196,6 +255,17 @@ fn the_document_chooses_the_appendix_caption() {
     assert_eq!(
         headings("= T\n:appendix-caption!:\n\n[appendix]\n== x\n"),
         ["A. x"]
+    );
+}
+
+#[test]
+fn an_appendix_takes_the_caption_that_holds_where_it_ends() {
+    assert_eq!(
+        headings(
+            "= T\n\n[appendix]\n== x\n\n:appendix-caption: Annex\n\n[appendix]\n== y\n\n\
+             Text.\n\n:appendix-caption!:\n"
+        ),
+        ["Annex A: x", "B. y"]
     );
 }
 
