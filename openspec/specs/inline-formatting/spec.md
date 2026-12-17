@@ -290,6 +290,9 @@ without either being honoured or being reported.
   as in `[#anchor]#text#`, `[%option]#text#` or `[ ]#text#`
 - **THEN** the text appears on the page
 - **AND** no role is reported
+- **AND** an id or option it carries is reported as what it is, as the
+  requirement "Every part of a span's attribute list is honoured or reported"
+  states
 
 ### Requirement: A passthrough naming its own substitutions keeps its text
 
@@ -314,3 +317,51 @@ page.
   `pass:[*x*]` or `+++*x*+++`
 - **THEN** the text appears exactly as written
 - **AND** nothing is reported as skipped
+
+### Requirement: Every part of a span's attribute list is honoured or reported
+
+The system SHALL treat every entry of a formatted span's attribute list —
+including a passthrough with an attribute list in front of it — as either
+honoured or reported. An id, an option, or any other attribute the system
+does not honour SHALL be named in the skipped report, by kind and as written,
+and the text the span enclosed SHALL still be rendered. None SHALL be dropped
+without a report, and none SHALL become part of the document's text.
+
+#### Scenario: An id on a span is reported
+
+- **WHEN** a span carries an id, as in `[#here]#text#`, `[id=here]#text#` or
+  `[#here.underline]#text#`
+- **THEN** the text appears on the page, set as the span's other attributes
+  say
+- **AND** the id is named in the skipped report as an id
+- **AND** the id does not appear in the rendered text
+
+#### Scenario: An option on a span is reported
+
+- **WHEN** a span carries an option, as in `[%step]#text#`,
+  `[opts=step]#text#` or `[options="a,b"]#text#`
+- **THEN** the text appears on the page
+- **AND** each option is named in the skipped report as an option
+
+#### Scenario: Any other attribute on a span is reported
+
+- **WHEN** a span's attribute list carries an entry that is not a role, an id
+  or an option, as in `[x,extra]#text#`, `[,extra]#text#`,
+  `[name=value]#text#` or `["q",role=r]#text#`
+- **THEN** the text appears on the page
+- **AND** that entry is named in the skipped report as an attribute, as
+  written
+
+#### Scenario: A passthrough with an attribute list is held to the same rule
+
+- **WHEN** a passthrough has an attribute list in front of it carrying an id,
+  as in `[#here]++text++`
+- **THEN** the passthrough's text appears on the page verbatim
+- **AND** the id is named in the skipped report
+
+#### Scenario: A once-reserved character in an id is reported with it
+
+- **WHEN** a span's id is made of a character the parsing component once
+  reserved, as in ``[#\u{fdd0}]`text` ``
+- **THEN** the render succeeds and the span's text appears on the page
+- **AND** the id, holding that character, is named in the skipped report
