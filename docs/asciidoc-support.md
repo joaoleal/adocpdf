@@ -182,6 +182,16 @@ carrying the unresolved ID and being "ignored in the other cases", because a
 resolved footnote's content lives in the document's catalog. Tier 3 renders
 footnote bodies properly.
 
+**Inline anchor** is not honoured yet, and it prints nothing: it marks a place.
+In body text the report names it by its id, so the id is not lost.
+
+**Inside an attribution nothing is reported.** In a quote's attribution or
+citation title, and in a title set with `:doctitle:`, an anchor disappears
+without a report. So do a role or an id on a span, where a link points, an
+image and a footnote's body; the text a reader would see is kept, unstyled. The
+parser hands those over as finished strings, with nothing left to say what was
+there.
+
 ## Tables
 
 | Construct | Syntax | Parser | Status | Tier | Sample |

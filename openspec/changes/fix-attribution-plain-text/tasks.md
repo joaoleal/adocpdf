@@ -61,7 +61,7 @@ given, then change the code.
 
 ## 2. Inline anchors
 
-- [ ] 2.1 In `crates/adocpdf-asciidoc/src/inline.rs`, make an anchor add no text
+- [x] 2.1 In `crates/adocpdf-asciidoc/src/inline.rs`, make an anchor add no text
       in either path, and name it `anchor "<id>"` in the report for body text
       (design D4). Tests first:
       - change the `[[ann]]Ann` row of
@@ -80,12 +80,16 @@ given, then change the code.
       commit, saying why. Verified by those tests failing before the change and
       passing after, and by the only difference in that file being the removed
       ids and reference text and the three report entries that now name an id.
-- [ ] 2.2 Say in the "References" section of `docs/asciidoc-support.md` that an
+      Outcome: as described. Before the change the new tests read `annAnn` and
+      `[ann][ann] Ann Smith`. A further test pins the accepted limit, that an
+      anchor in an attribution is not reported.
+- [x] 2.2 Say in the "References" section of `docs/asciidoc-support.md` that an
       anchor prints nothing and is reported with its id in body text, and is
       not reported in an attribution or citation title, along with the other
       constructs lost there without a report (roles, ids, links, images,
       footnotes). Verified by `typos` and
       `cargo test -p adocpdf-cli --test support_inventory`.
+      Outcome: done; the paragraph covers `:doctitle:` titles as well.
 
 ## 3. Verification
 

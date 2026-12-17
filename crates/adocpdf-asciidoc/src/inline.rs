@@ -180,10 +180,13 @@ impl Builder {
             ParsedNode::Ref(reference) => self.reference(reference),
             ParsedNode::Image(image) => self.image(image),
             ParsedNode::Footnote(footnote) => self.footnote(footnote),
-            ParsedNode::Anchor(anchor) => match &anchor.reftext {
-                Some(reftext) => self.unsupported_nodes("anchor", reftext),
-                None => self.unsupported_text("anchor", &anchor.id),
-            },
+            // An anchor marks a place and shows nothing. Its id is named in the
+            // report because it is nowhere on the page; its reference text is
+            // what a cross-reference to it would show. A bibliography entry's
+            // label is in the text already, beside the anchor.
+            ParsedNode::Anchor(anchor) => {
+                self.unsupported_text(&format!("anchor {:?}", anchor.id.as_ref()), "");
+            }
             ParsedNode::Ui(ui) => match &ui.kind {
                 UiKind::Keyboard(keys) => {
                     self.unsupported_text("keyboard shortcut", &join(keys, "+"));
@@ -852,9 +855,8 @@ impl InlineRenderer for PlainTextRenderer {
         });
     }
 
-    fn render_anchor(&self, id: &str, reftext: Option<String>, dest: &mut String) {
-        dest.push_str(reftext.as_deref().unwrap_or(id));
-    }
+    /// An anchor marks a place: it has nothing for a reader to see.
+    fn render_anchor(&self, _id: &str, _reftext: Option<String>, _dest: &mut String) {}
 
     fn render_xref(&self, params: &XrefRenderParams<'_>, dest: &mut String) {
         dest.push_str(params.provided_text.unwrap_or(params.target));
@@ -1489,7 +1491,6 @@ mod tests {
                 "See <<some-id,the section>>.",
                 "the section",
             ),
-            ("anchor", "[[marked]]Text.", "marked"),
             ("button", ":experimental:\n\nPress btn:[OK].", "OK"),
             (
                 "keyboard shortcut",
@@ -1603,7 +1604,8 @@ mod tests {
             ("icon", "icon:heart[]", "heart"),
             ("link", "https://example.com[Ann]", "Ann"),
             ("bare link", "https://example.com", "https://example.com"),
-            ("anchor", "[[ann]]Ann", "annAnn"),
+            ("anchor", "[[ann]]Ann", "Ann"),
+            ("anchor with a text", "anchor:ann[Ann Smith]Bob", "Bob"),
             (
                 "cross-reference",
                 "xref:bio[Ann's life]",
@@ -1659,6 +1661,24 @@ mod tests {
                 plain.contains(text),
                 "{construct} must keep {text:?} for the reader, got: {plain:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_anchor_shows_nothing_and_is_reported_by_its_id() {
+        // An anchor marks a place. Its id leaves the page, so the report has
+        // to carry it; its reference text is for cross-references to show.
+        for (source, seen) in [
+            ("[[ann]]Ann", "Ann"),
+            ("anchor:ann[]Ann", "Ann"),
+            ("[[ann,Ann Smith]]Bob", "Bob"),
+            ("anchor:ann[Ann *Smith*]Bob", "Bob"),
+            ("[[ann]]", ""),
+        ] {
+            let mapped = mapped(source);
+
+            assert_eq!(mapped.text.plain_text(), seen, "for {source:?}");
+            assert_eq!(mapped.unsupported, ["anchor \"ann\""], "for {source:?}");
         }
     }
 

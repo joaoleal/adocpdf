@@ -3,10 +3,10 @@
 #set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
 #show raw: set text(font: "DejaVu Sans Mono")
 #set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#par("Text " + "anchor-one" + "with an anchor and " + "Ref Text" + "another.")
-#par("An " + "anchor-three" + " macro.")
+#par("Text " + "with an anchor and " + "another.")
+#par("An " + " macro.")
 
 --- skipped ---
-anchor at 1:1
-anchor at 1:1
-anchor at 3:1
+anchor "anchor-one" at 1:1
+anchor "anchor-two" at 1:1
+anchor "anchor-three" at 3:1

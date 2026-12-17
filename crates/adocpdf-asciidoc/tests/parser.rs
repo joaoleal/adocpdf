@@ -567,3 +567,42 @@ fn an_escaped_reference_is_literal_in_a_paragraph_but_not_in_an_attribution() {
         );
     }
 }
+
+#[test]
+fn a_bibliography_entry_shows_its_label_once() {
+    let outcome = parse("[bibliography]\n* [[[ann]]] Ann Smith\n* [[[bob,2]]] Bob\n");
+    let Some(Block::List(list)) = outcome.document.body().first() else {
+        panic!("expected a list");
+    };
+
+    let entries: Vec<String> = list
+        .items()
+        .iter()
+        .flat_map(|item| paragraphs(item.body()))
+        .collect();
+    assert_eq!(entries, ["[ann] Ann Smith", "[2] Bob"]);
+
+    let reported: Vec<&str> = outcome
+        .skipped
+        .iter()
+        .map(|skip| skip.construct.as_str())
+        .collect();
+    assert!(
+        reported.contains(&"anchor \"ann\"") && reported.contains(&"anchor \"bob\""),
+        "got {reported:?}"
+    );
+}
+
+#[test]
+fn an_anchor_in_an_attribution_disappears_without_a_report() {
+    // An accepted limit: an attribution arrives as a string, so there is no
+    // anchor left to report. Reporting it is the better answer once the
+    // parser exposes a tree there, and this is the test to change then.
+    let outcome = parse("\"Body.\"\n-- [[ann]]Ann\n");
+
+    assert_eq!(
+        credits("\"Body.\"\n-- [[ann]]Ann\n").0,
+        Some("Ann".to_owned())
+    );
+    assert!(outcome.skipped.is_empty(), "got {:?}", outcome.skipped);
+}
