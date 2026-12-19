@@ -26,9 +26,14 @@
       `the_estimate_lowered_refuses_a_document_the_default_parses`,
       `the_estimate_raised_parses_a_document_the_default_refuses`,
       `the_conditionals_are_settled_as_many_times_as_the_limit_allows`. Every
-      earlier refusal still passes with the defaults. Found: a document with a
-      title and no reference passes its source by a few bytes, because the
-      title is counted where it is used, so `reference-growth=0` refuses it.
+      earlier refusal still passes with the defaults. The growth charged is
+      at most what the author's references could add, so the text of a
+      document's own, a title printed in several places or a typographic
+      quote, is never charged: `reference-growth=0` refuses no document
+      without a reference. Tests:
+      `text_of_the_document_s_own_is_never_charged_to_its_references`,
+      `a_reference_is_charged_however_its_document_s_own_text_grows`,
+      `a_document_without_references_renders_with_no_growth_allowed`.
 
 - [x] 2.2 `adocpdf-theme` takes every theme and font limit and `toc-leader`
       from `ThemeLimits`, and its constants go. Verified by a test for each

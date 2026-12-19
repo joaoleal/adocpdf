@@ -120,7 +120,7 @@ impl DocumentParser for AsciidocParser {
         limits: &DocumentLimits,
     ) -> Result<ParseOutcome, DomainError> {
         let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        refuse_costly(source, origin, today, limits.reference_estimate)?;
+        let referred = refuse_costly(source, origin, today, limits.reference_estimate)?;
         let doctype = doctype_of(source, origin, today)?;
         let resolved = Resolved::of(
             source,
@@ -138,7 +138,7 @@ impl DocumentParser for AsciidocParser {
 
         let mut mapper = Mapper::new(&parsed, &reading);
         let document = mapper.document(&parsed);
-        mapper.refuse_grown(source, origin, limits.reference_growth)?;
+        mapper.refuse_grown(source, origin, referred, limits.reference_growth)?;
 
         mapper.report_warnings(&parsed);
 
@@ -378,17 +378,18 @@ pub(crate) fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Pa
 /// # Errors
 ///
 /// Returns [`DomainError::ParseFailed`] when `operation` panics.
-/// Refuses a document that would cost too much to parse, before it is.
+/// Refuses a document that would cost too much to parse, before it is, and
+/// gives the bytes its references could add.
 fn refuse_costly(
     source: &str,
     origin: &str,
     today: Date,
     most_referred: usize,
-) -> Result<(), DomainError> {
+) -> Result<usize, DomainError> {
     let parser = new_parser(origin, today, None);
     let baseline = |name: &str| baseline_value(&parser, name);
     let reason = match cost::judge(source, &baseline, most_referred) {
-        Ok(()) => return Ok(()),
+        Ok(referred) => return Ok(referred),
         Err(TooCostly::Entries(entries)) => format!(
             "it has more than {} attribute entries ({entries})",
             cost::MOST_ENTRIES
@@ -578,15 +579,23 @@ impl<'r> Mapper<'r> {
         mapper
     }
 
-    /// Refuses a document whose text has outgrown its source by more than
-    /// `most_growth` bytes.
+    /// Refuses a document whose references have made its text more than
+    /// `most_growth` bytes longer than its source.
+    ///
+    /// The text can outgrow its source without a reference: a title is
+    /// counted where it is printed, and a typographic quote is longer than
+    /// the apostrophe it replaces. That is the document's own text. So the
+    /// growth charged is at most `referred`, what the references the author
+    /// wrote could add, and a document without one is never refused.
     fn refuse_grown(
         &self,
         source: &str,
         origin: &str,
+        referred: usize,
         most_growth: usize,
     ) -> Result<(), DomainError> {
-        if self.text > source.len().saturating_add(most_growth) {
+        let grown = self.text.saturating_sub(source.len()).min(referred);
+        if grown > most_growth {
             return Err(refused(
                 origin,
                 format!(

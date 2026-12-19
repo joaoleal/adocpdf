@@ -164,7 +164,7 @@ fn entries_are_counted_up_to_the_limit() {
             &none,
             DocumentLimits::default().reference_estimate
         ),
-        Ok(())
+        Ok(0)
     );
 }
 

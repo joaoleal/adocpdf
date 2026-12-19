@@ -77,7 +77,8 @@ pub(crate) struct Count {
 /// document begins, by its name in lower case, and nothing for one it has not.
 pub(crate) type Baseline<'b> = &'b dyn Fn(&str) -> Option<usize>;
 
-/// Judges a document from its lines.
+/// Judges a document from its lines, and gives the bytes its references
+/// could add.
 ///
 /// # Errors
 ///
@@ -88,14 +89,14 @@ pub(crate) fn judge(
     source: &str,
     baseline: Baseline<'_>,
     most_referred: usize,
-) -> Result<(), TooCostly> {
+) -> Result<usize, TooCostly> {
     let count = count(source, baseline);
     if count.entries > MOST_ENTRIES {
         Err(TooCostly::Entries(count.entries))
     } else if count.referred > most_referred {
         Err(TooCostly::Referred)
     } else {
-        Ok(())
+        Ok(count.referred)
     }
 }
 

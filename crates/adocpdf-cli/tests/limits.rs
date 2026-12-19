@@ -708,3 +708,20 @@ fn a_longer_leader_may_be_allowed_than_the_default() {
     allowed.succeeded();
     assert!(allowed.skipped().is_empty(), "{}", allowed.report);
 }
+
+#[test]
+fn a_document_without_references_renders_with_no_growth_allowed() {
+    // The title is printed on the title page, in the contents and above
+    // the chapter's text; the quotes and dashes grow in bytes. None of that
+    // is a reference's.
+    let project = Project::new().with(
+        "doc.adoc",
+        "= A Rather Long Title for a Book\n:doctype: book\n:toc:\n\n\
+         == It's a chapter -- isn't it?\n\nThe author's words... and the \
+         reader's (C) -- all 'quoted'.\n",
+    );
+
+    project.render(&["reference-growth=0"]).succeeded();
+    let refused = referring_ten_times().render(&["reference-growth=0"]);
+    refused.failed_with(DATA_ERROR);
+}

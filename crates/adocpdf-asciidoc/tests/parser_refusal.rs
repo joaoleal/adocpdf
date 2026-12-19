@@ -880,6 +880,29 @@ fn no_growth_at_all_may_be_asked_for() {
     assert!(parse_within(&referring(1), &growth_of_at_most(0)).is_err());
 }
 
+/// A book whose title is printed on its title page, in its contents and
+/// in its header, with text the typographic replacements lengthen, and not
+/// one reference.
+const TITLED_WITHOUT_REFERENCES: &str = "= A Rather Long Title for a Book\n\
+     :doctype: book\n:toc:\n\n== It's a chapter -- isn't it?\n\n\
+     The author's words... and the reader's (C) -- all 'quoted'.\n";
+
+#[test]
+fn text_of_the_document_s_own_is_never_charged_to_its_references() {
+    assert!(parse_within(TITLED_WITHOUT_REFERENCES, &growth_of_at_most(0)).is_ok());
+}
+
+#[test]
+fn a_reference_is_charged_however_its_document_s_own_text_grows() {
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let source = format!("{TITLED_WITHOUT_REFERENCES}\n:a: {value}\n\n{{a}} {{a}}\n");
+
+    let reason = refusal_within(&source, &growth_of_at_most(0));
+
+    assert!(reason.contains("more than 0 bytes longer"), "{reason}");
+    assert!(parse_within(&source, &growth_of_at_most(8 << 10)).is_ok());
+}
+
 #[test]
 fn the_estimate_lowered_refuses_a_document_the_default_parses() {
     let source = referring(10);
