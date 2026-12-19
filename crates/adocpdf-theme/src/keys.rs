@@ -38,6 +38,73 @@ const KIN: [&[&str]; 5] = [
     &["note", "tip", "important", "warning", "caution"],
 ];
 
+/// Keys that are read into the theme and that change nothing yet: the look
+/// they belong to has no place for them, or the construct is not drawn as
+/// the reference draws it. They are reported as having no effect, and
+/// `docs/theming.md` does not call them honoured.
+/// `crates/adocpdf-cli/tests/theme_keys.rs` finds them: it sets every key the
+/// page calls honoured and looks for a change.
+pub(crate) const WITHOUT_EFFECT: [&str; 53] = [
+    "abstract_title_line_height",
+    "admonition_label_caution_line_height",
+    "admonition_label_important_line_height",
+    "admonition_label_line_height",
+    "admonition_label_note_line_height",
+    "admonition_label_text_align",
+    "admonition_label_tip_line_height",
+    "admonition_label_vertical_align",
+    "admonition_label_warning_line_height",
+    "caption_background_color",
+    "caption_text_decoration",
+    "code_text_transform",
+    "codespan_line_height",
+    "footer_text_transform",
+    "heading_h1_margin_page_top",
+    "heading_h1_text_decoration",
+    "heading_h2_margin_page_top",
+    "heading_h2_text_decoration",
+    "heading_h3_text_decoration",
+    "heading_h4_text_decoration",
+    "heading_h5_text_decoration",
+    "heading_h6_text_decoration",
+    "heading_margin_page_top",
+    "heading_text_decoration",
+    "prose_text_indent_inner",
+    "quote_border_width",
+    "role_line-through_font_style",
+    "role_line-through_text_decoration",
+    "role_subtitle_font_color",
+    "role_subtitle_font_size",
+    "role_subtitle_font_style",
+    "role_subtitle_text_decoration",
+    "sidebar_title_line_height",
+    "title_page_revision_margin_bottom",
+    "toc_h1_text_decoration",
+    "toc_h1_text_transform",
+    "toc_h2_text_decoration",
+    "toc_h2_text_transform",
+    "toc_h3_text_decoration",
+    "toc_h3_text_transform",
+    "toc_text_decoration",
+    "toc_text_transform",
+    "ulist_marker_circle_font_color",
+    "ulist_marker_circle_font_family",
+    "ulist_marker_circle_font_size",
+    "ulist_marker_circle_font_style",
+    "ulist_marker_circle_line_height",
+    "ulist_marker_square_font_color",
+    "ulist_marker_square_font_family",
+    "ulist_marker_square_font_size",
+    "ulist_marker_square_font_style",
+    "ulist_marker_square_line_height",
+    "verse_border_width",
+];
+
+/// Whether `key` is read and changes what is set.
+pub(crate) fn takes_effect(key: &str, asked: &std::collections::BTreeSet<String>) -> bool {
+    asked.contains(key) && !WITHOUT_EFFECT.contains(&key)
+}
+
 /// Whether the reference reads `key`.
 pub(crate) fn is_known(key: &str) -> bool {
     if let Some((name, property)) = key

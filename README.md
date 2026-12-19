@@ -55,10 +55,11 @@ adocpdf book.adoc book.pdf
   quotes, admonitions, examples, sidebars and lists.
 - Your own theme and fonts, written as for Asciidoctor PDF: `--theme`,
   `pdf-theme`, `pdf-themesdir` and `pdf-fontsdir` find them as it does, and
-  a theme can extend another.
-- Per-section themes: a section can declare `[theme=wide]` or
-  `[theme=large-print]` and the section plus everything nested inside it renders
-  under that theme.
+  a theme can extend another. [`docs/theming.md`](docs/theming.md) says how,
+  and what each key does here.
+- Per-section themes: a section can declare any theme, `[theme=wide]` and
+  `[theme=large-print]` among those that ship, and the section plus everything
+  nested inside it renders under that theme.
 - A theme that changes the **page**, in its size or its colour, starts a new
   page; one that changes only **typography** does not. That distinction is
   deliberate and tested.
@@ -233,6 +234,7 @@ them and the condition that should end it; every other advisory still fails.
 AsciiDoc source
   → asciidoc-parser (asciidoc)  parse, in the most restrictive safe mode
   → document model  (core)      title, sections, paragraphs
+  → themes          (theme)     theme and font files, read through the sandbox
   → layout plan     (domain)    themes resolved, page breaks classified
   → Typst markup    (typst)     all content emitted as string literals
   → embedded Typst  (typst)     compiled in-process, from an in-memory World
@@ -241,7 +243,8 @@ AsciiDoc source
 
 Each parenthesised label is the `adocpdf-*` crate that holds the step. The
 source file is read earlier still, by `adocpdf-host`, which is the only crate
-that touches the filesystem.
+that touches the filesystem: it reads the theme and font files too, for
+`adocpdf-theme`, which reads none itself.
 
 Dependencies flow strictly inward and a checked-in guard fails the build if they
 do not. `adocpdf-core` has no dependencies at all; `adocpdf-domain` names no

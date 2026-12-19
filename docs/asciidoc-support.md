@@ -304,8 +304,8 @@ the attribute is the theme key with hyphens.
 
 The document's attribute wins over its theme, and its theme over the default. A
 section's own theme has no say in any of them, but it brings its own page: the
-last four do not change that one. The themes are built in, and
-there is no theme file yet; once there is, it will expose the theme side.
+last four do not change that one. Each theme key is described in
+[theming.md](theming.md).
 
 - They are read in the header only. One in the body, or one whose value means
   nothing, is reported, and the theme's setting stands. `nofooter` and
@@ -345,10 +345,14 @@ the two in one. What is set before the title is divided with it, so with `:`
 for a separator `Extra` is beneath `Appendix A`. An empty separator divides
 nothing.
 
-**Covers, logos, backgrounds and theme files** are asked for with
-attributes nothing acts on yet (`front-cover-image`, `title-logo-image`,
-`page-background-image`, `pdf-theme`, `outlinelevels` and
-their like). Each is reported.
+**Theme files** are chosen with `pdf-theme`, `pdf-themesdir` and
+`pdf-fontsdir`, or with `--theme` on the command line, which wins; a section
+names its own with `[theme=…]`. [theming.md](theming.md) says how a theme is
+found, what it may read and what is reported.
+
+**Covers, logos and backgrounds** are asked for with attributes nothing acts on
+yet (`front-cover-image`, `title-logo-image`, `page-background-image`,
+`outlinelevels` and their like). Each is reported.
 
 **Section numbering** follows Asciidoctor PDF rather than the parser. A special
 section, meaning one with a style such as `[preface]` or `[glossary]`, takes no

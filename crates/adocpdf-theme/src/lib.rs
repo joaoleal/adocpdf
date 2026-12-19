@@ -597,3 +597,58 @@ mod tests {
         }
     }
 }
+#[cfg(test)]
+mod published {
+    use std::collections::BTreeMap;
+
+    use crate::keys;
+    use crate::model::{self, Page};
+    use crate::reader::Reader;
+
+    /// What `docs/theming.md` says of each key.
+    fn page() -> BTreeMap<String, String> {
+        include_str!("../../../docs/theming.md")
+            .lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix("| `")?;
+                let (key, rest) = rest.split_once("` |")?;
+                Some((
+                    key.to_owned(),
+                    rest.trim().trim_end_matches('|').trim().to_owned(),
+                ))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_page_names_every_key_the_reference_reads_once() {
+        let page = page();
+        let listed: Vec<&str> = include_str!("../reference/keys.txt").lines().collect();
+
+        let missing: Vec<&&str> = listed
+            .iter()
+            .filter(|key| !page.contains_key(**key))
+            .collect();
+        assert!(missing.is_empty(), "not on the page: {missing:?}");
+        assert_eq!(
+            page.len(),
+            listed.len(),
+            "a key on the page the reference does not read"
+        );
+    }
+
+    #[test]
+    fn the_page_calls_honoured_exactly_the_keys_that_take_effect() {
+        let settings = crate::library::settings("default").unwrap();
+        let reader = Reader::new(&settings);
+        model::theme(&reader, &Page::default()).unwrap();
+        let (_, asked) = reader.finish();
+
+        let wrong: Vec<(String, String)> = page()
+            .into_iter()
+            .filter(|(key, status)| (status == "honoured") != keys::takes_effect(key, &asked))
+            .collect();
+
+        assert!(wrong.is_empty(), "the page is wrong about: {wrong:#?}");
+    }
+}

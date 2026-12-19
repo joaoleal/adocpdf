@@ -80,7 +80,10 @@ guard (`xtask/tests/architecture.rs`) reading `architecture.toml`:
   font every other falls back to. Maps foreign errors to `DomainError` at the
   boundary. A size, colour or distance is never written here: it is the theme's.
 - `adocpdf-theme` — the theme language, which is Asciidoctor PDF's, and the
-  themes and fonts that ship. Reads no file itself.
+  themes and fonts that ship. Reads no file itself: an author's theme and font
+  files come through the domain's `ThemeFiles` port, which confines them to the
+  project root. `docs/theming.md` lists every key and what is done with it, and
+  two tests keep it true.
 - `adocpdf-host` — the host adapters. The only crate touching the filesystem or
   the wall clock.
 - `adocpdf-cli` / `adocpdf-wasm` — composition roots. No business logic.

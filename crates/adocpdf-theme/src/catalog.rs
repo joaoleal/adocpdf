@@ -32,6 +32,8 @@ impl FontDir {
     fn written(&self) -> String {
         match self {
             Self::Shipped => shipped::FONTS_DIR.to_owned(),
+            // The directory a path relative to nothing is in.
+            Self::Authored(path) if path.as_os_str().is_empty() => ".".to_owned(),
             Self::Authored(path) => path.display().to_string(),
         }
     }
@@ -310,6 +312,13 @@ mod tests {
 
     fn family(name: &str) -> FontFamily {
         FontFamily::new(name).unwrap()
+    }
+
+    #[test]
+    fn a_directory_relative_to_nothing_is_written_as_the_current_one() {
+        assert_eq!(FontDir::Authored(PathBuf::new()).written(), ".");
+        assert_eq!(FontDir::Authored(PathBuf::from("fonts")).written(), "fonts");
+        assert_eq!(FontDir::Shipped.written(), shipped::FONTS_DIR);
     }
 
     #[test]

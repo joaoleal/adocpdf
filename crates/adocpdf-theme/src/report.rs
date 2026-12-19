@@ -49,7 +49,7 @@ pub(crate) fn of(
         ));
     }
     for (key, setting) in settings.iter() {
-        if !setting.authored || asked.contains(key) {
+        if !setting.authored || keys::takes_effect(key, asked) {
             continue;
         }
         if keys::is_known(key) {
