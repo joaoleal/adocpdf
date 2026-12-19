@@ -91,9 +91,10 @@
 
 ## 5. Integration
 
-- [ ] 5.1 Run `scripts/ci/gate.sh`. *Verified by:* all 18 jobs pass, with line
+- [x] 5.1 Run `scripts/ci/gate.sh`. *Verified by:* all 18 jobs pass, with line
       coverage at or above 90%.
-- [ ] 5.2 Validate the change: `npx @fission-ai/openspec@2.4.1 validate
+      *Outcome:* 18 of 18 jobs pass; line coverage 97.66%.
+- [x] 5.2 Validate the change: `npx @fission-ai/openspec@2.4.1 validate
       upgrade-asciidoc-parser-0-32 --strict`. *Verified by:* it reports the
       change valid.
 
