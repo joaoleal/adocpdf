@@ -1,0 +1,25 @@
+## 1. The backend
+
+- [ ] 1.1 Set the backend's attributes when the parser is built, and the
+      doctype-joined flags from the header where the source mentions them
+      (design D1). Verified by tests for each scenario of "A document is
+      converted for PDF", and by a reference document with the conditions.
+
+## 2. The footer
+
+- [ ] 2.1 Place the footer's text as the reference does, for each alignment
+      (design D2). Verified by the base theme's footer in the reference
+      corpus, and by a centred footer of the default theme.
+
+## 3. Middle dots
+
+- [ ] 3.1 Set a run of two or more middle dots in the Taiwan style (design D3).
+      Verified by five dots in the reference corpus, and by the stored
+      expected markup of every other document being unchanged.
+
+## 4. Records
+
+- [ ] 4.1 Move the three out of "Open problems" in
+      `docs/asciidoctor-pdf-differences.md`, and put what the parser derives
+      there instead. Verified by reading the file against the corpus.
+- [ ] 4.2 Run `scripts/ci/gate.sh`. Verified by it passing.
