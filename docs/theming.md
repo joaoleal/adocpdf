@@ -106,29 +106,29 @@ with `--limit NAME=VALUE`, which can be repeated. A count is digits; a size
 is digits, optionally followed by `KiB` or `MiB`. No document and no theme
 can change a limit.
 
-| Name | Default | What it bounds |
-|---|---|---|
-| `reference-growth` | 1 MiB | text a document's attribute references add to it |
-| `reference-estimate` | 16 MiB | text they could stand for, judged before parsing |
-| `conditional-rounds` | 16 | times a document's conditionals are settled |
-| `theme-applications` | 256 | theme files a render applies |
-| `theme-text` | 8 MiB | text of the theme files a render applies |
-| `theme-file-text` | 4 MiB | text one theme file stands for once its aliases are repeated |
-| `theme-values` | 200,000 | values a render's themes apply |
-| `theme-terms` | 200,000 | terms of their expressions worked out |
-| `theme-stored` | 16 MiB | keys and values stored |
-| `theme-file-size` | 1 MiB | size of one theme file |
-| `theme-files` | 32 | files of one theme, with those it extends |
-| `theme-depth` | 64 | levels one theme file is nested |
-| `theme-events` | 100,000 | pieces of one theme file |
-| `theme-expression` | 1,000 | characters of one expression worked out |
-| `font-families` | 1,024 | families the catalogs of a render name |
-| `font-files` | 256 | font files a render reads |
-| `font-faces` | 256 | faces the themes of a render may set text in |
-| `font-fallbacks` | 16 | families a theme falls back on |
-| `font-file-size` | 32 MiB | size of one font file |
-| `font-total-size` | 128 MiB | size of every font file a render reads |
-| `toc-leader` | 100 | characters of `toc_dot_leader_content` |
+Each limit, its default, and what it bounds:
+
+- `reference-growth`, 1 MiB by default: text a document's attribute references add to it
+- `reference-estimate`, 16 MiB by default: text they could stand for, judged before parsing
+- `conditional-rounds`, 16 by default: times a document's conditionals are settled
+- `theme-applications`, 256 by default: theme files a render applies
+- `theme-text`, 8 MiB by default: text of the theme files a render applies
+- `theme-file-text`, 4 MiB by default: text one theme file stands for once its aliases are repeated
+- `theme-values`, 200,000 by default: values a render's themes apply
+- `theme-terms`, 200,000 by default: terms of their expressions worked out
+- `theme-stored`, 16 MiB by default: keys and values stored
+- `theme-file-size`, 1 MiB by default: size of one theme file
+- `theme-files`, 32 by default: files of one theme, with those it extends
+- `theme-depth`, 64 by default: levels one theme file is nested
+- `theme-events`, 100,000 by default: pieces of one theme file
+- `theme-expression`, 1,000 by default: characters of one expression worked out
+- `font-families`, 1,024 by default: families the catalogs of a render name
+- `font-files`, 256 by default: font files a render reads
+- `font-faces`, 256 by default: faces the themes of a render may set text in
+- `font-fallbacks`, 16 by default: families a theme falls back on
+- `font-file-size`, 32 MiB by default: size of one font file
+- `font-total-size`, 128 MiB by default: size of every font file a render reads
+- `toc-leader`, 100 by default: characters of `toc_dot_leader_content`
 
 A theme past a limit is reported, naming the theme, the limit and the option
 that raises it, and is replaced: the document's theme by the default theme,
