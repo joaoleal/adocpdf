@@ -22,13 +22,20 @@
 
 ## 3. Middle dots
 
-- [ ] 3.1 Set a run of two or more middle dots in the Taiwan style (design D3).
+- [x] 3.1 Set a run of two or more middle dots in the Taiwan style (design D3).
       Verified by five dots in the reference corpus, and by the stored
       expected markup of every other document being unchanged.
+      One show rule in the preamble, so code is covered too: the reference
+      document `stand-ins` has five dots in Helvetica, in bold, two in
+      inline code and five in a literal block. The stored markup changed
+      by that one line of the preamble and nothing else.
 
 ## 4. Records
 
-- [ ] 4.1 Move the three out of "Open problems" in
+- [x] 4.1 Move the three out of "Open problems" in
       `docs/asciidoctor-pdf-differences.md`, and put what the parser derives
       there instead. Verified by reading the file against the corpus.
-- [ ] 4.2 Run `scripts/ci/gate.sh`. Verified by it passing.
+      The three are gone from "Open problems"; "What the parser derives
+      from the backend" is there instead, its example rendered in both.
+- [x] 4.2 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed.

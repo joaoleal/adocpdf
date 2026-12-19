@@ -67,7 +67,7 @@ until `match-default-blocks`.
       embedded fonts, following "Rules for the diagrams" in
       `docs/architecture/README.md`. Verified by the inventory tests and by
       looking at every view in light and in dark.
-- [ ] 5.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
+- [x] 5.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
       differences: move what it fixes, and add the characters
       Noto Serif lacks. Verified by rendering each
       example named there in both programs and finding what the file says, and by
@@ -76,6 +76,10 @@ until `match-default-blocks`.
       on purpose", the four differences the user approved on 2026-12-17.
       Done: the four approved differences, three of them with a test that pins
       them. Open: the rest of the list.
+      Done with `load-theme-files`: the change's row is gone from "The look
+      of the page", and "Characters a typeface lacks are printed" has Noto
+      Serif's case, rendered in both programs: the reference prints a box
+      for `★`. The four approved differences were already there.
 - [ ] 5.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.

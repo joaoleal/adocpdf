@@ -67,12 +67,14 @@ unboxed item in a checklist, and numbered captions. The inventory of keys is
 - [ ] 4.1 Update `docs/theming.md`, `docs/asciidoc-support.md` and README's
       pictures. Verified by the inventory tests.
       Done: `docs/asciidoc-support.md`. README has no pictures to update.
-- [ ] 4.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
+- [x] 4.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
       differences: move what it fixes, and put the approved difference under
       "Kept on purpose". Verified by rendering each
       example named there in both programs and finding what the file says, and by
       nothing under "Open problems" that this change fixes.
       Done: the approved difference. Open: what it fixes.
+      Done with `load-theme-files`: the change's row is gone from "The look
+      of the page"; "A box in a box, divided by a page" was already there.
 - [ ] 4.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.

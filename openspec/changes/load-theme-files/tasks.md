@@ -133,10 +133,11 @@ own theme needs.
       example named there in both programs and finding what the file says, and by
       nothing under "Open problems" that this change fixes.
       What only adds a report is left out, as the file compares pages. Four
-      things found on the way are under "Open problems": a font style of a
-      catalog's own, `backend-pdf`, middle dots side by side, and the base
-      theme's centred footer. A line of nothing but code waits for the
-      user's decision.
+      things were found on the way: a font style of a catalog's own is under
+      "Open problems"; `backend-pdf`, middle dots side by side and the base
+      theme's centred footer are fixed by
+      `match-backend-footer-and-middle-dots`. A line of nothing but code
+      waits for the user's decision.
 - [ ] 6.4 Update `docs/architecture/`: the tenth crate in `layers` with its own
       line colour and saved layout, the port's adapter in `ports`, a view of the
       crate, the steps of `render`, and the counts in its README, following

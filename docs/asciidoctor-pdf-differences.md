@@ -571,18 +571,18 @@ base:
   `each_character_is_exactly_as_wide_as_adobe_says`, and the document
   `stand-ins` of `everything_on_the_page_is_where_the_reference_has_it`
 
-### Characters Helvetica, Times and Courier lack are printed
+### Characters a typeface lacks are printed
 
 ```asciidoc
 Some body text → ✓ ★ here.
 ```
 
-with `base: {font-family: Helvetica}`.
-
-- **Asciidoctor PDF:** `Some body text ¬ ¬ ¬ here.`, and a warning for each
-- **Ours:** `Some body text → ✓ ★ here.`, the three from DejaVu Sans, which
-  stands behind every typeface. A character that no font has is reported once,
-  where it first appears.
+- **Asciidoctor PDF:** in Noto Serif, the default theme's, the arrow and the
+  tick, and a box for the star; with `base: {font-family: Helvetica}`, `Some
+  body text ¬ ¬ ¬ here.` and a warning for each
+- **Ours:** `Some body text → ✓ ★ here.` in both: what the typeface lacks
+  comes from DejaVu Sans, which stands behind every typeface. A character that
+  no font has is reported once, where it first appears.
 - **Why:** the character the author wrote is worth more than a placeholder.
 - **Approved:** 2026-12-17. **Test:**
   `a_character_no_typeface_has_is_reported_where_the_source_first_has_it`,
@@ -716,16 +716,13 @@ ordinary paragraph and the style is reported.
 
 ### The look of the page
 
-Planned in six OpenSpec changes on the branch
-`feat/themes-and-asciidoctor-styling`. They bring the default look, theme files
-and the missing content of lists and captions.
+Planned in three OpenSpec changes, which bring the rest of the page and the
+missing content of lists and captions.
 
 | Change | What it corrects |
 |---|---|
 | `fix-callouts-and-list-markers` | callouts print as plain digits, and their list has bullets; numerals and bullets do not change with depth; numeral styles, negative and reversed counts; `[ordered]` and `[unordered]` description lists; text that runs off the page; a verse line that begins with formatting is joined to the one before, and indents and tabs of a verse are lost |
 | `fix-captions-titles-and-outline` | captions and their numbers; the lead paragraph of a preamble; formatting in the titles of the preface and the contents; the outline's title, depth and open entries; how the PDF opens |
-| `match-default-page-and-text` | typeface, colours and spacing; the title page; the footer's rule; the abstract, the lead paragraph, captions, contents and inline code; four page attributes |
-| `match-default-blocks` | admonitions, description lists, quotations, verses, code, examples, sidebars, lists and thematic breaks; `%autofit` |
 | `theme-running-content` | what headers and footers say; `noheader`, `pdf-folio-placement`; columns, side margins, indented sections, breaks before parts and chapters |
 
 ### Theme keys that wait for a construct
@@ -753,44 +750,21 @@ style. Here only `normal`, `bold`, `italic` and `bold_italic` are known; the
 others are reported and the text keeps its style. Found in the RISC-V
 documentation's theme.
 
-### Middle dots side by side are narrower
+### What the parser derives from the backend
 
 ```asciidoc
-a·····b
+{basebackend} {filetype}
+
+:filetype: html
+
+{filetype}
 ```
 
-Asciidoctor PDF gives each dot its full width. The layout engine takes `·`
-for the punctuation of Chinese and Japanese, and narrows each of two side by
-side: in Helvetica five dots are 10.9 points wide at 12 points, not 16.7. One
-dot alone is as wide as in the reference.
-
-### The base theme's footer is lower
-
-```asciidoc
-= Doc
-:pdf-theme: base
-
-a
-```
-
-The page number is 4.5 points lower than in Asciidoctor PDF (831.75 against
-827.28 from the top of an A4 page). The base theme centres its footer, which
-the default theme does not, and a footer in Helvetica is centred in the
-reference by Adobe's metrics, whose descender Prawn counts as positive. The
-other themes that ship place their footers at the top and are not affected.
-
-### `backend-pdf` is not set
-
-```asciidoc
-ifdef::backend-pdf[]
-Only in the PDF.
-endif::[]
-```
-
-Asciidoctor PDF prints the line: it sets `backend-pdf` and the `filetype`
-`pdf`, and keeps `basebackend-html`. Here the parser's `backend-html5` stands,
-and the line is left out. Published documents use the condition to keep text
-for print only.
+Asciidoctor PDF prints `html pdf` and then `html`. Here `pdf pdf` and `pdf`:
+`asciidoc-parser` 0.31.3 derives both from `backend`, before it reads anything
+set, and lets no document change them. The conditions are right, as
+`ifdef::basebackend-html[]` and `:filetype-pdf!:` are; only these two values,
+read as text or in `ifeval`, are not.
 
 ### The local time is always midnight
 
