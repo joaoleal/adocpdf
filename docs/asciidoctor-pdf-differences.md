@@ -498,6 +498,40 @@ Words and words [.big]#bigger words# and more words, over several lines.
 - **Approved:** 2026-12-17. **Test:**
   `larger_text_in_a_line_leaves_the_lines_evenly_apart`
 
+### The first and last lines of a paragraph that mixes faces
+
+```asciidoc
+A plain line before.
+
+`only code here`
+
+Words and words [.big]#bigger words# and more words, over several lines.
+```
+
+- **Asciidoctor PDF:** the first baseline is below the paragraph's top by
+  the tallest ascender on the first line, and the paragraph ends at the
+  deepest descender on its last line
+- **Ours:** every line after the first is where the reference puts it, but
+  the first line's top and the last line's bottom follow the deepest
+  descent anywhere in the paragraph. Under the default theme a paragraph of
+  nothing but code is 0.95 points further from the one above, and `big`
+  text moves the paragraph's top or the next paragraph by 0.61 points, up
+  or down. A paragraph in one face, and inline code within a line of
+  prose, are not moved.
+- **Why:** placing those two edges exactly needs a second pass of layout.
+  The user chose one pass: "We don't need to follow prawn". The
+  measurements are in design D3 of `fill-and-space-lines-as-the-reference-does`.
+- **Until that change is in:** the pages follow [the entry
+  above](#larger-or-smaller-text-in-a-line-leaves-the-lines-evenly-apart)
+  and [the undecided line of
+  code](#a-line-of-nothing-but-code-is-as-far-from-the-next-as-any), which
+  the change removes.
+- **Approved:** 2026-12-19. **Test:** planned, in that change:
+  `a_paragraph_of_nothing_but_code_is_a_little_further_from_the_one_above_than_the_reference_puts_it`,
+  `the_paragraph_after_larger_text_starts_a_little_lower_than_the_reference_puts_it`
+  and
+  `a_paragraph_with_larger_text_on_its_last_line_starts_a_little_higher_than_the_reference_puts_it`
+
 ### The dots of a contents entry
 
 ```asciidoc
@@ -647,6 +681,14 @@ A theme file over 1 MiB, or fonts beyond the limits in
 - **Why:** a document should not be able to make the program read without end.
 - **Approved:** 2026-12-17. **Test:** `a_file_outside_the_root_or_too_large_stops`,
   `fonts_over_the_limit_stop`, `all_fonts_together_have_a_limit`
+- **Changed, approved 2026-12-19:** a theme file or a font past its size
+  limit no longer stops the render. The document's theme is replaced by
+  the default theme and a section's theme by the document's, and the file
+  and the limit are reported. The render still stops when the default
+  theme itself passes a limit. This takes effect with
+  `configure-the-limits`, which folds this entry into "A render's limits
+  can be configured" and renames the tests; until then the render stops as
+  above.
 
 ### The fallback fonts are not in the WASM module
 

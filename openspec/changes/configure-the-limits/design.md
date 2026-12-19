@@ -193,8 +193,8 @@ of a theme file and the number of files in a theme. So did the font file
 sizes. They now follow the same rule: the document theme is replaced by the
 default, and a section theme by the document's. That changes the approved
 entry "Theme files and fonts have size limits", whose record says "no PDF".
-It is **put to the user**, since keeping two rules for theme limits would be
-harder to explain than one.
+The user **approved the change on 2026-12-19**: one rule for every theme
+limit is easier to explain than two.
 
 What a refused theme spent:
 
@@ -240,8 +240,8 @@ changes as follows:
 
   The new entry gives the table of names and defaults, says what passing
   each does (D8), and is approved 2026-12-19. The kept entry "Theme files and
-  fonts have size limits" is folded into it, its change of effect flagged as
-  put to the user.
+  fonts have size limits" is folded into it, with its change of effect,
+  the fallback in place of no PDF, approved 2026-12-19.
 - **"Combining marks are copied twice"** moves to *Open problems*. It says
   the fault is the engine's (typst-pdf 0.15.1, krilla 0.8.2), that the
   project waits for the engine, and that no issue has been filed.

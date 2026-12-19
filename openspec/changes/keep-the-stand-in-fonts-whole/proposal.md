@@ -37,7 +37,12 @@ copyright notice and the licence go with every copy.
 - **The fonts stay out of the WASM build where that is practical.** A cargo
   feature, on for the command line, carries them. Without it, a theme naming
   one of the three is reported and its text is set in the default theme's
-  families.
+  families. The user approved this in principle on 2026-12-19.
+- **The page hands the stand-ins in.** Approved on 2026-12-19: the WASM API
+  accepts the stand-ins from the page that hosts it, fetched only when a
+  theme names one of the three, and checked against the same font limits
+  as a theme's fonts. Until the page hands them in, or if it cannot, the
+  family is reported and the default theme's fonts are used (design D7).
 - **`LICENSING.md`** says the files are no longer cut to Windows-1252.
 - **`docs/asciidoctor-pdf-differences.md`** records the approval of
   2026-12-19. The reference prints `¬` outside Windows-1252; ours prints the
@@ -55,6 +60,9 @@ copyright notice and the licence go with every copy.
 - `adocpdf-theme`: the font files, the list of shipped fonts and the new
   feature.
 - `adocpdf-cli`: the feature and tests.
+- `adocpdf-domain`: the request carries the faces handed in (design D7).
+- `adocpdf-theme`: it reads and checks them. The binding in `adocpdf-wasm`,
+  empty today, is left to the change that writes the module.
 - `scripts/fonts`, `LICENSING.md` and documentation.
 
 ## Capabilities

@@ -84,9 +84,12 @@ Without the feature:
 
 The cost of that is visible. A WASM user of the `base` theme gets the
 default theme's fonts, and lines break elsewhere. That is a difference only
-in a build without the feature, as the fallback fonts already are. It is
-recorded beside "The fallback fonts are not in the WASM module", and put to
-the user with the measured size.
+in a build without the feature, as the fallback fonts already are. The user
+approved keeping the stand-ins out of the WASM build, in principle, on
+2026-12-19, and asked what happens when a theme needs them there. D7 is the
+answer, approved the same day: the page hands them in. The report and the
+default theme's fonts above are what happens until it does, or if it
+cannot.
 
 **D5. The licence.**
 
@@ -114,12 +117,66 @@ the user with the measured size.
   the feature, in the feature-combination job of the gate.
 - The reference corpus's `stand-ins` document, unchanged.
 
+**D7. The host hands the stand-ins in.** Approved by the user on
+2026-12-19: "The page will fetch fonts when needed". The WASM module does
+not carry the stand-ins; its API accepts font files from the page that
+hosts it. The page fetches the twelve files only when a
+theme names Helvetica, Times-Roman or Courier, so a user of the default
+theme downloads nothing more. If the page does not hand them in, or cannot
+fetch them, the render goes on as D4 says: the family is reported and the
+default theme's fonts are used.
+
+`adocpdf-wasm` is empty today. What this decision settles is the contract
+the binding will be written against, not the binding:
+
+- **The request carries them.** `RenderRequest` gains the fonts handed in: a
+  domain value of named files, each name one of the twelve stand-in faces,
+  validated on construction, so an unknown name cannot be represented. The
+  names are the file names the project publishes beside the module. The
+  command line hands in none; its build has the stand-ins compiled in.
+- **They are checked as a theme's fonts are.** A face handed in is read by
+  the same path in `adocpdf-theme` as a font a catalog names. It is held to
+  `font-file-size`, counted against `font-total-size`, `font-files` and
+  `font-faces` (see `configure-the-limits`), and parsed by the same code.
+  Only the faces a theme of the render uses are read and counted; the rest
+  are ignored, as "Fonts cost what a document uses" requires.
+- **A face that fails a check is as good as not handed in.** A face past
+  `font-file-size`, the face that takes the total past `font-total-size`
+  and every one after it in name order, and bytes that are not a font are
+  each refused and reported, naming the face and the limit or the fault.
+  Text that would have used the face is then set as if nothing had been
+  handed in: the family is reported and the default theme's fonts are
+  used. The render does not stop. That departs from a theme's own font,
+  where unreadable bytes stop the render, because the page is not the
+  author: bytes it could not fetch whole are a failed fetch, not a mistake
+  in the document.
+- **Only where the build lacks them.** A build with `stand-in-fonts` ignores
+  what is handed in for those names, so the shipped faces cannot be
+  replaced.
+- **Determinism.** The files handed in are inputs, like the document and the
+  date. They are kept in order of their names, never of arrival, so the
+  same files give byte-identical output. A build without the feature, handed
+  the twelve published files, is expected to give the same bytes as a build
+  with it; a test checks it, and any difference is put to the user.
+- **What is not checked.** The module cannot tell the published files from
+  other fonts under the same names. Output matches the reference only with
+  the published files, as a theme with its own fonts matches only with
+  those fonts.
+
+The fallback fonts of "The fallback fonts are not in the WASM module" could
+come the same way. That is not part of this decision.
+
+Task 1.4 builds the contract in the domain and in `adocpdf-theme`, tested
+through the build without the feature. The binding in `adocpdf-wasm` is
+left to the change that writes the module.
+
 ## Boundaries
 
 - **Determinism.** The fonts are fixed bytes in the repository, built
   reproducibly. Nothing is read from the machine at run time. The feature
   is chosen at build time, not run time.
-- **Injection and sandbox.** Neither is touched.
+- **Injection and sandbox.** Neither is touched. Faces handed in are bytes
+  in the request, not paths, so nothing is read from a filesystem.
 - **Dependencies.** No new crate. fontTools stays a maintainer's tool.
 
 ## Risks / Trade-offs
@@ -128,4 +185,4 @@ the user with the measured size.
 - **The shaping features could move a glyph.** D2 says how that is caught,
   and the fallback.
 - **The WASM build without the stand-ins renders the base theme in other
-  fonts.** That is put to the user.
+  fonts** until the page hands them in (D7), or when it cannot.

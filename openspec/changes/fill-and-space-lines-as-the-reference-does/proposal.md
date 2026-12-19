@@ -11,7 +11,12 @@ On 2026-12-19 the user decided two questions about how lines are set.
   also covers larger or smaller text inside a line, and so reverses the
   approval "Larger or smaller text in a line leaves the lines evenly apart"
   (2026-12-17). The user's words were "match unless there is some other
-  issue". One issue was found, and it is put to the user in design D3.
+  issue". One issue was found: in one pass of layout, the first line's top
+  and the last line's bottom of a paragraph that mixes faces cannot always
+  be placed as the reference places them. Five ways of placing them were
+  measured (design D3). The user chose the simplest, one pass and no
+  correction, saying "We don't need to follow prawn", and accepted a
+  difference of up to about 1 pt on those two edges.
 
 **This re-opens a decision recorded in the project context.**
 `openspec/config.yaml` lists among the project's deliberate differences "a
@@ -40,13 +45,19 @@ them in 2.8 s. Prawn, which Asciidoctor PDF uses, wraps greedily: its
   it is put to the user.
 - **A line is as tall as the faces in it.** The distance from one baseline to
   the next is the height of the lower line's tallest face plus the
-  paragraph's leading, as in Prawn. A line of nothing but code, or with
-  larger or smaller text in it, stands where the reference puts it.
+  paragraph's leading, as in Prawn. Every run of a paragraph is given the
+  same lower edge, the deepest descent in the paragraph, so every line after
+  the first stands where the reference puts it. The first line's top and the
+  last line's bottom of a paragraph that mixes faces may be up to about 1 pt
+  from the reference's: +0.95 pt above a paragraph of nothing but code, and
+  ±0.61 pt for `big` text.
 - **Records.**
   - `docs/asciidoctor-pdf-differences.md` loses "Lines are broken by looking
     at the whole paragraph", "Larger or smaller text in a line leaves the
     lines evenly apart" and the undecided "A line of nothing but code is as
     far from the next as any".
+  - It gains "The first and last lines of a paragraph that mixes faces",
+    approved by the user on 2026-12-19.
   - Their tests are replaced by tests that the greedy breaker is used and
     that lines break and stand where the reference has them.
   - `openspec/config.yaml` is updated as above.
@@ -56,7 +67,9 @@ them in 2.8 s. Prawn, which Asciidoctor PDF uses, wraps greedily: its
 - **Page breaking.** The engine's penalties and the theme's widow and orphan
   costs stay.
 - **Hyphenation.** It stays as the theme's language asks.
-- **Choosing a remedy for the issue in D3.** That is the user's call.
+- **Matching the first and last lines of a mixed paragraph exactly.** It
+  needs a second pass of layout or a measured one, and the user chose one
+  pass (design D3).
 - **The stand-ins for Helvetica, Times and Courier.** They are undecided,
   and they belong to separate work.
 

@@ -27,7 +27,9 @@
       kind. The tests that a section theme past a limit stops the render
       are changed to expect the document's theme and a report, and the
       tests that a theme or font file too large stops the render are
-      changed to expect the fallback.
+      changed to expect the fallback, as the user approved on 2026-12-19.
+      `a_file_outside_the_root_or_too_large_stops` is split: a file outside
+      the root still stops the render.
 - [ ] 2.4 Count `font-faces` when the themes are loaded, as a theme limit
       (design D4). The renderer keeps its backstop against `RenderLimits`.
       Verified by tests that a document theme past the faces is reported

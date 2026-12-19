@@ -27,19 +27,30 @@
 
 ## 2. Spacing
 
-- [ ] 2.1 Give each run its own edges, against the paragraph's deepest descent
-      (design D3, D4). Replace `larger_text_in_a_line_leaves_the_lines_evenly_apart`
+- [ ] 2.1 Give every run of a paragraph the paragraph's deepest descent as its
+      lower edge, and its own height less that, plus half the leading, as
+      its upper edge (design D3, D4). One pass of layout; no markers, no
+      second pass. Replace `larger_text_in_a_line_leaves_the_lines_evenly_apart`
       with these tests:
       - `a_line_with_larger_text_is_as_far_from_the_one_above_as_the_reference_puts_it`;
+      - `larger_text_on_the_first_line_is_as_far_from_the_paragraph_above_as_the_reference_puts_it`;
+      - `a_line_with_smaller_and_larger_text_is_as_far_from_the_one_above_as_the_reference_puts_it`;
       - `a_line_with_smaller_text_leaves_the_lines_evenly_apart`;
-      - `a_line_of_nothing_but_code_stands_where_the_reference_puts_it`.
+      - `inline_code_in_a_line_of_prose_leaves_every_baseline_where_the_reference_has_it`;
+      - `a_paragraph_of_nothing_but_code_is_a_little_further_from_the_one_above_than_the_reference_puts_it`,
+        0.95 pt within 0.02 pt, and the next paragraph as far from it as in
+        the reference;
+      - `the_paragraph_after_larger_text_starts_a_little_lower_than_the_reference_puts_it`,
+        0.61 pt within 0.02 pt;
+      - `a_paragraph_with_larger_text_on_its_last_line_starts_a_little_higher_than_the_reference_puts_it`,
+        0.61 pt within 0.02 pt.
 
       Add the documents to the reference corpus, measured in the reference
-      program. Measure the first-line and last-line differences of design
-      D3 for code, `big` and `small` under the default and base themes, and
-      record them in the design. Verified by those tests, by a
-      characterisation test that a paragraph of one face is byte-identical
-      to before, and by the reference corpus.
+      program. Measure the first-line and last-line differences under the
+      base theme as well, and record them in the design (the default
+      theme's are there). Verified by those tests, by a characterisation
+      test that a paragraph of one face is byte-identical to before, and by
+      the reference corpus.
 
 ## 3. Records
 
@@ -47,9 +58,11 @@
       - remove "Lines are broken by looking at the whole paragraph", "Larger
         or smaller text in a line leaves the lines evenly apart" and "A line
         of nothing but code is as far from the next as any";
-      - add the first-line and last-line difference of design D3, with the
-        measurements of 2.1 and the three remedies, under *Not decided yet*;
-      - correct the count at the top.
+      - in the approved entry "The first and last lines of a paragraph that
+        mixes faces", already added with this plan, add the base theme's
+        measurements of 2.1 and replace its planned test names with the
+        tests as written;
+      - correct the counts at the top.
 
       Update `openspec/config.yaml`'s context: lines are broken as the
       reference breaks them, and pages by the engine's penalties. Verified by

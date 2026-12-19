@@ -15,6 +15,15 @@
       and report Helvetica, Times-Roman and Courier without it (design D4).
       Verified by `the_base_theme_without_the_stand_ins_is_reported` in the
       gate's feature-combination job, and by the WASM build.
+- [ ] 1.4 Accept the stand-in faces handed in with the request, in a build
+      without `stand-in-fonts` (design D7). Verified, in that build, by a
+      test for each scenario of "A build without the stand-ins takes them
+      from its host": a face handed in is used and nothing is reported;
+      none handed in, bytes that are not a font, a face past
+      `font-file-size` and faces past `font-total-size` are each reported
+      and the default theme's fonts used; a build with the feature ignores
+      them; the same files in either order give byte-identical PDFs,
+      identical to a build with the feature.
 
 ## 2. Records
 
@@ -27,8 +36,13 @@
         Cyrillic included. Ours embeds whole Liberation fonts with Adobe's
         numbers, and prints the characters themselves.
       - The Helvetica part of "Characters a typeface lacks are printed".
-      - A build without the stand-ins, under *Not decided yet*, with the
-        size measured in 1.1.
+      - "The stand-ins are fetched by the page that hosts the WASM
+        module", beside "The fallback fonts are not in the WASM module",
+        approved 2026-12-19, with the size measured in 1.1. The module
+        does not carry them; the page fetches them only when a theme names
+        Helvetica, Times or Courier and hands them in. Until it does, or
+        if it cannot, the family is reported and the default theme's fonts
+        are used, so lines break elsewhere than in the reference.
 
       Verified by every test the entries cite existing.
 - [ ] 2.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.

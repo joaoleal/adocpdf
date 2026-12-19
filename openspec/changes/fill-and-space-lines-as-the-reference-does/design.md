@@ -38,15 +38,16 @@ The user has decided on the reference's way, which is different.
 **Goals**
 
 - Lines end where the reference ends them.
-- Baselines stand where the reference puts them, for every line whose faces
-  can be known before layout.
+- Every line after a paragraph's first stands where the reference puts it,
+  in one pass of layout.
 
 **Non-goals**
 
 - Page breaking.
 - Hyphenation.
 - The stand-in fonts.
-- Choosing a remedy for D3, which is put to the user.
+- Matching the first line's top and the last line's bottom of a paragraph
+  that mixes faces. The user accepted these differences (D3).
 
 ## Decisions
 
@@ -112,8 +113,10 @@ above. In a paragraph with one face, `D` is that face's descent. The edges are
 then exactly the ones emitted today, so such a paragraph's PDF does not
 change: a characterisation test checks it byte for byte.
 
-**The issue for the user.** Two edges cannot always be known before layout:
-the top of the first line, and the bottom of the last.
+**The rule is chosen: one pass, this rule, no correction.** On 2026-12-19
+the user chose it, saying "We don't need to follow prawn". Every line after
+a paragraph's first is spaced exactly as the reference spaces it. Two edges
+are not, and are left as they fall:
 
 - **The first line's top.** Prawn places the first baseline below the box by
   the tallest ascender on that line. Ours is the tallest upper edge on it,
@@ -121,38 +124,90 @@ the top of the first line, and the bottom of the last.
 - **The last line's bottom.** Prawn ends the box at the deepest descender on
   that line. Ours is `D`, the deepest of the whole paragraph.
 
-The two agree when the paragraph has one face. They also agree when the faces
-that decide them are on the first and last lines. Otherwise they differ. The
-difference is the spread, among the paragraph's faces, of `line_gap +
-descent` for the first line and of the descent for the last line.
+The two agree when the paragraph has one face, and when the faces that decide
+them are on the first and last lines. Otherwise they differ by the spread,
+among the paragraph's faces, of `line_gap + descent` for the first line and
+of the descent for the last line. Measured against the reference under the
+default theme, that is:
 
-As an example, take the default theme's fonts' own `hhea` numbers at 10.5 pt.
-That is about 0.95 pt for a first line with code in it, and about 0.3 pt for
-a paragraph whose deepest face is not on its last line. These numbers are
-**not verified against the reference**: Prawn may read the `OS/2` values
-instead. Task 2.1 measures them.
+- +0.95 pt above a paragraph of nothing but code;
+- ±0.61 pt on either side of a paragraph with `big` text on one of its lines;
+- nothing for inline code within a line of prose.
 
-The remedies, for the user to choose from:
+These are recorded in `docs/asciidoctor-pdf-differences.md` as approved on
+2026-12-19.
 
-1. **Accept the difference,** recorded under *Not decided yet* until the user
-   approves it. No cost.
-2. **Measure the first line.** Lines are filled greedily now (D1), so the
-   words on the first line are the longest prefix that fits. The emitter
-   already finds such a prefix for a first line of its own style, by halving
-   (`first_line` in `emitter.rs`). It can find it the same way for any
-   paragraph that mixes faces, and lift the paragraph so that its first line
-   has Prawn's top. The cost is about log₂ of the words measured, once per
-   mixed paragraph. Only the last line's bottom is then left, at about 0.3 pt.
-3. **Measure every line.** Find each line's words the same way and set the
-   paragraph line by line, with Prawn's edges for each. This is exact. It
-   costs a measurement for every line of every mixed paragraph, and it gives
-   up the engine's own paragraph layout for those paragraphs, including its
-   widow and orphan handling, which would then have to be rebuilt.
+**The alternatives that were measured.** Four were built as throwaway
+prototypes in a scratch copy of this branch, none of them committed:
 
-Remedy 2 is recommended. It removes the larger part of the difference at a
-small cost, and keeps the engine's paragraphs whole. This change implements
-remedy 1's mechanism, D3 above. A task for remedy 2 or 3 is added once the
-user decides.
+- **R2, measure the first line.** Find the first line's words by halving
+  with `measure()`, and lift the paragraph to Prawn's top. The last line's
+  bottom is left.
+- **R2 + shortcut.** R2, measuring only where the lift could depend on which
+  words land on the first line.
+- **R3, measure every line.** Set the paragraph line by line in script, each
+  line with Prawn's edges.
+- **Two passes.** Lay out with this rule, read each mixed paragraph's first
+  and last lines from the laid-out pages through markers and the
+  introspector, emit corrections for the paragraphs that need them, and lay
+  out again. The cap is three passes.
+
+All variants used the greedy breaker of D1. "Today" is the spacing before
+this change, which keeps every line evenly apart, with the same breaker.
+
+**Distance from Asciidoctor PDF.** Six paragraphs that mix faces, each between
+two paragraphs of prose, under the default theme. The baselines were read
+from both PDFs. The table gives ours minus the reference, in points; values
+under 0.02 pt are shown as 0:
+
+| Where | Today | Chosen (R1) | R2 | R2 + shortcut | R3 | Two passes |
+|---|---|---|---|---|---|---|
+| Above a first line holding `big` text | −2.25 | 0 | 0 | 0 | 0 | 0 |
+| Below a paragraph whose `big` text is not on its last line | 0 | +0.61 | +0.61 | +0.61 | 0 | 0 |
+| Above a paragraph with `big` text on its last line | 0 | −0.61 | 0 | 0 | 0 | 0 |
+| A line with `small` and `big` text, from the line above | −2.85 | 0 | 0 | 0 | 0 | 0 |
+| Below that paragraph | −0.62 | 0 | 0 | 0 | 0 | 0 |
+| Above a paragraph of nothing but code | +2.19 | +0.95 | 0 | 0 | 0 | 0 |
+| Below it | +1.59 | 0 | 0 | 0 | 0 | 0 |
+| Code on a first, middle or last line of prose | 0 | 0 | 0 | 0 | 0 | 0 |
+
+**Cost.** Release build, wall time and peak memory, median of three runs,
+each run under a 6 GB limit. The two-pass column comes from a later build of
+the prototype; on it, Today and R1 measured within 0.05 s and 2 MB of the
+figures shown.
+
+| Document | Today | Chosen (R1) | R2 | R2 + shortcut | R3 | Two passes |
+|---|---|---|---|---|---|---|
+| Pro Git 2.1.433, 405 pages, about 1,400 paragraphs with inline code | 0.73 s, 549 MB | 0.75 s, 556 MB | 1.22 s, 694 MB | 0.79 s, 556 MB | 1.72 s, 988 MB | 0.75 s, 554 MB |
+| 1,388 pages of prose, no mixed paragraph | 2.75 s, 1,976 MB | 2.75 s, 1,977 MB | 2.76 s, 1,977 MB | 2.72 s, 1,977 MB | 2.77 s, 1,977 MB | 2.73 s, 1,978 MB |
+| The same with code in each of 16,400 paragraphs | 3.38 s, 2,190 MB | 3.69 s, 2,275 MB | 13.50 s, 4,200 MB | 3.99 s, 2,275 MB | killed past 6 GB at 21.3 s | 3.96 s, 2,451 MB |
+| Its first tenth, 138 pages | 0.37 s, 240 MB | 0.40 s, 249 MB | 1.32 s, 395 MB | 0.42 s, 249 MB | 2.14 s, 637 MB | 0.42 s, 266 MB |
+| The same tenth with `big` text instead of code | 0.37 s, 236 MB | 0.39 s, 245 MB | 1.28 s, 379 MB | 1.30 s, 380 MB | 2.04 s, 606 MB | 0.72 s, 475 MB |
+| All 1,388 pages with `big` text in 16,400 paragraphs | 3.32 s, 2,150 MB | 3.64 s, 2,241 MB | - | - | - | 7.38 s, 4,573 MB |
+
+The two passes were only needed where a paragraph's faces differ in reach,
+as with `big` text. Inline code under the default theme needed no
+correction, so those documents were laid out once. Where every paragraph
+was corrected, two passes always settled: a correction moves a paragraph
+up or down and never changes which words are on its first and last lines.
+Clearing the engine's cache between passes brought the last row to 6.89 s
+and 2,610 MB.
+
+**Why each was not chosen:**
+
+- **R2** costs a measured layout per mixed paragraph, 3.5 to 4 times slower
+  where most paragraphs mix faces, and still leaves the last line's bottom.
+- **R2 + shortcut** costs what the chosen rule costs for inline code, but
+  is as slow as R2 wherever sizes mix, and also leaves the last line.
+- **R3** is exact but the most expensive: it passed 6 GB on the large mixed
+  document. Setting each line as its own paragraph also gives up the
+  engine's widow and orphan control, which would reverse the approved
+  difference "No single line of a paragraph is alone on a page".
+- **Two passes** was exact and kept widow and orphan control. It cost
+  nothing where no paragraph needed a correction, but twice the layout
+  where every paragraph did. It needs markers, a frame walk and a second
+  layout. The user chose the simpler one-pass rule, whose differences are
+  about a point or less.
 
 **D4. Where the edges come from.** The edges of a run are set in
 `Styles::text`. It stops dropping `top-edge` and `bottom-edge`, and computes
