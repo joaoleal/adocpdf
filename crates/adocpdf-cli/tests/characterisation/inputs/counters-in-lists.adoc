@@ -1,0 +1,21 @@
+a {counter:n}:: First.
+b {counter:n}:: Second.
+
+After the terms, {counter:n}.
+
+* item
++
+.T {counter:m}
+Body.
+
+After the title, {counter:m}.
+
+* item
+
+[#id-{counter:k}]
+b {counter:k}
+
+* item
++
+.T footnote:[one]
+b footnote:[two]

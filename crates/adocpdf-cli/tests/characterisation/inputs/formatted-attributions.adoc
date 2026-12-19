@@ -1,0 +1,23 @@
+"Four score and seven years ago."
+-- *Abraham* Lincoln, _Gettysburg Address_
+
+[quote, '*Abraham* Lincoln', '_Gettysburg_ Address']
+____
+A single-quoted value.
+____
+
+[quote, *Abraham* Lincoln, _Gettysburg_ Address]
+____
+An unquoted value.
+____
+
+"An escape on the line."
+-- Ann \&#167; Bob
+
+[quote, 'Ann \&#167; Bob']
+____
+An escape in a single-quoted value.
+____
+
+"An anchor on the line."
+-- [[ann]]Ann
