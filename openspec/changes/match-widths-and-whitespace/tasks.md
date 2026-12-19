@@ -152,7 +152,7 @@
 
 ## 3. Records
 
-- [ ] 3.1 Update `docs/asciidoctor-pdf-differences.md`:
+- [x] 3.1 Update `docs/asciidoctor-pdf-differences.md`:
       - remove the four undecided entries;
       - add the approved entries for split kerning tables and for a theme's
         own fonts, dated 2026-12-19;
@@ -162,4 +162,14 @@
       Update `LICENSING.md` and the `ABOUT-` files (design D10), `README.md`
       and the architecture model where they become untrue. Verified by every
       test the differences file cites existing.
+
+      Outcome, 2026-12-19:
+      - One entry is left undecided, the kerning residual. The count says
+        so.
+      - Every test the differences file cites exists.
+      - `README.md` says how lines end, how whitespace is set and how a word
+        wider than its place is divided.
+      - The architecture model is still true. No crate, port, adapter or CI
+        step changed. The font scripts are run by hand, as the reference
+        scripts are.
 - [ ] 3.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
