@@ -181,14 +181,20 @@
 
 The user decided these on 2026-12-19 (design D11).
 
-- [ ] 4.1 Record the kerning residual as approved, with its measurement:
+- [x] 4.1 Record the kerning residual as approved, with its measurement:
       worst 0.0014 pt a line in Pro Git, 0.0008 pt in the corpus. "Not
       decided yet" becomes empty. Verified by the differences file.
-- [ ] 4.2 Ship the SIL OFL 1.1 text for the Noto and Noto Emoji files
+- [x] 4.2 Ship the SIL OFL 1.1 text for the Noto and Noto Emoji files
       beside their Apache-2.0 text, covering both readings of their
       licence, and list it wherever licences are listed. Verified by a
       test that every licence text `LICENSING.md` names exists, and that
       the Noto files have both.
+
+      Outcome, 2026-12-19: `LICENSE-noto-ofl` holds the OFL 1.1 text and
+      the files' copyright notices. `crates/adocpdf-cli/tests/licences.rs`
+      failed without it and passes with it. No test or packaging step
+      covered the licence files before; nothing packages a release yet,
+      and `LICENSING.md`'s list for releases names the new file.
 - [ ] 4.3 Rewrite `blocks_nested_beyond_what_can_be_boxed_still_have_their_text`
       to nest blocks a document could hold: examples, sidebars, quotations
       and lists, deep enough to pass what can be boxed. Its innermost text

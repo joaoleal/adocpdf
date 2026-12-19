@@ -47,10 +47,10 @@ compiled into the binary, so they are redistributed with every copy.
 | Files | Licence | Full text, in `crates/adocpdf-theme/assets/` |
 |---|---|---|
 | `themes/*-theme.yml`, but for our `wide` and `large-print` | MIT | `themes/LICENSE-asciidoctor-pdf` |
-| `fonts/notoserif-*`, `fonts/notosans-*` | Apache-2.0 | `fonts/LICENSE-noto` |
+| `fonts/notoserif-*`, `fonts/notosans-*` | Apache-2.0, or the SIL Open Font License 1.1 their files name | `fonts/LICENSE-noto`, `fonts/LICENSE-noto-ofl` |
 | `fonts/mplus1mn-*` | the M+ licence: free to use, copy and distribute, modified or not | `fonts/LICENSE-mplus` |
 | `fonts/mplus1p-regular-fallback.ttf` | the M+ licence | `fonts/LICENSE-mplus` |
-| `fonts/notoemoji-subset.ttf` | Apache-2.0, as Asciidoctor PDF's `NOTICE.adoc` gives it | `fonts/LICENSE-noto` |
+| `fonts/notoemoji-subset.ttf` | Apache-2.0, as Asciidoctor PDF's `NOTICE.adoc` gives it, or the SIL Open Font License 1.1 its file names | `fonts/LICENSE-noto`, `fonts/LICENSE-noto-ofl` |
 | `fonts/adocpdf-sans-*`, `fonts/adocpdf-serif-*`, `fonts/adocpdf-mono-*` | SIL Open Font License 1.1 | `fonts/LICENSE-stand-ins` |
 
 The Noto and M+ fonts are subsets that the Asciidoctor PDF project cut; each
@@ -68,8 +68,9 @@ say so beside the fonts.
 
 - **Noto, Noto Emoji:** Asciidoctor PDF's `NOTICE.adoc` gives them as
   Apache-2.0, and `LICENSE-noto` holds that text; the files themselves say,
-  in their name table, that they are under the SIL Open Font License 1.1.
-  Both permit modified versions. Apache-2.0 asks that a modified file carry
+  in their name table, that they are under the SIL Open Font License 1.1,
+  and `LICENSE-noto-ofl` holds that text with their copyright notices. Both
+  texts ship, so either reading is met. Both permit modified versions. Apache-2.0 asks that a modified file carry
   a prominent notice that it was changed: this section, and the line in each
   `ABOUT-` file, are that notice. The OFL asks that a modified version stay
   under the OFL, not be sold by itself, and not use a Reserved Font Name.
@@ -158,7 +159,9 @@ layout engine pulls in for text segmentation) came to be on it.
 ## Before releasing
 
 - Ship `LICENSE-DejaVu.txt`, `LICENSE-asciidoctor-pdf`, `LICENSE-noto`,
-  `LICENSE-mplus` and `LICENSE-stand-ins` with every binary artefact.
+  `LICENSE-noto-ofl`, `LICENSE-mplus` and `LICENSE-stand-ins` with every
+  binary artefact. `crates/adocpdf-cli/tests/licences.rs` checks that
+  each of them exists.
 - Ship [`LICENSE`](LICENSE), the Apache-2.0 text, and a NOTICE file if one is
   added.
 - Re-check this file whenever a dependency is added — `architecture.toml` makes

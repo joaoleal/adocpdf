@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. One at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. None at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -613,6 +613,26 @@ it’s “A” Ạ
   `everything_on_the_page_is_where_the_reference_has_it`, which holds its
   title to exactly that much narrower
 
+### Kerning rounded to the grid of the shipped fonts
+
+- **Asciidoctor PDF:** kerns a pair of Noto by the font's amount times
+  1,000 over 2,048 thousandths of an em, unrounded
+- **Ours:** the shipped fonts are drawn at 16,000 units per em, which holds
+  every width Prawn measures exactly but rounds each kerning pair to the
+  nearest unit: at most 1/32,000 em a pair. Measured over every line of the
+  reference corpus, the 1,680 paragraphs set to find where lines end, and
+  the 9,280 lines of Pro Git, a line differs by at most 0.0014 points. No
+  units per em holds both exactly: it would have to be a multiple of 1,000
+  and of 2,048, and the format allows 16,384. The two stand-ins for bold
+  Helvetica are drawn at 1,000, where an anchor of Liberation's does not
+  fit 16,000; Adobe's numbers are whole thousandths, and exact at either.
+- **Why:** no grid holds both Prawn's widths and Noto's kerning exactly,
+  and the widths decide where lines end. The rounding is far below what a
+  line's position is measured to.
+- **Approved:** 2026-12-19. **Test:**
+  `every_pair_the_reference_kerns_is_kerned_as_prawn_kerns_it`, which
+  allows each pair the grid's half unit and no more
+
 ### A font a theme brings keeps its own widths
 
 ```yaml
@@ -1189,17 +1209,4 @@ project waits for the engine to fix it; no issue has been filed there yet.
 
 ## Not decided yet
 
-### Kerning rounded to the grid of the shipped fonts
-
-- **Asciidoctor PDF:** kerns a pair of Noto by the font's amount times
-  1,000 over 2,048 thousandths of an em, unrounded
-- **Ours:** the shipped fonts are drawn at 16,000 units per em, which holds
-  every width Prawn measures exactly but rounds each kerning pair to the
-  nearest unit: at most 1/32,000 em a pair. Measured over every line of the
-  reference corpus, the 1,680 paragraphs set to find where lines end, and
-  the 9,280 lines of Pro Git, a line differs by at most 0.0014 points. No
-  units per em holds both exactly: it would have to be a multiple of 1,000
-  and of 2,048, and the format allows 16,384. The two stand-ins for bold
-  Helvetica are drawn at 1,000, where an anchor of Liberation's does not
-  fit 16,000; Adobe's numbers are whole thousandths, and exact at either.
-- **Asked:** whether to accept this.
+None at present.
