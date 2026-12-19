@@ -114,20 +114,149 @@ impl State {
     }
 }
 
+/// The tokens of a text that is written in several runs, as wide as their
+/// letters in every run make them.
+///
+/// A token can go on across runs, as `**aaa**aaaa` does, and the reference
+/// measures it whole. Its width is known only once its last run is written,
+/// so the runs are written once to learn it, and again where a token wider
+/// than a line was judged in parts.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Tokens {
+    /// How wide the widest line is, in points.
+    widest: f64,
+    /// Each token's whole width, in order, from the pass that learnt them.
+    known: Option<Vec<f64>>,
+    /// The width of each token closed so far in this pass, in order.
+    closed: Vec<f64>,
+    /// How wide the open token is so far, over every run.
+    across: f64,
+    /// How many runs before this one put letters in the open token.
+    parts: usize,
+    /// Whether the last letter of the run before was in a token wider than
+    /// a line.
+    last_wide: bool,
+    /// Whether this pass judged in parts a token over several runs that is
+    /// wider than a line whole, or began a line with a token wider than one
+    /// after spaces another run ended with: either way, the text has to be
+    /// written again, knowing the widths.
+    misjudged: bool,
+    /// Whether the run before ended with a space.
+    after_space: bool,
+}
+
+impl Tokens {
+    /// No token yet, in text whose lines are at most `widest` points wide.
+    pub(crate) const fn new(widest: f64) -> Self {
+        Self {
+            widest,
+            known: None,
+            closed: Vec::new(),
+            across: 0.0,
+            parts: 0,
+            last_wide: false,
+            misjudged: false,
+            after_space: false,
+        }
+    }
+
+    /// Begins a pass over the text, keeping what an earlier one learnt.
+    pub(crate) fn restart(&mut self) {
+        *self = Self {
+            known: self.known.take(),
+            ..Self::new(self.widest)
+        };
+    }
+
+    /// Begins a pass over another text, forgetting what was learnt.
+    pub(crate) fn forget(&mut self) {
+        *self = Self::new(self.widest);
+    }
+
+    /// Whether this pass judged a token in parts that is wider than a line
+    /// whole, and so the text has to be written again.
+    pub(crate) const fn misjudged(&self) -> bool {
+        self.misjudged
+    }
+
+    /// Keeps the widths this pass found for the next.
+    pub(crate) fn learn(&mut self) {
+        let mut known = std::mem::take(&mut self.closed);
+        known.push(self.across);
+        self.known = Some(known);
+    }
+
+    /// Ends the open token where a line is ended by force.
+    pub(crate) fn line_break(&mut self) {
+        self.close(0.0);
+        self.last_wide = false;
+    }
+
+    /// Notes the end of a run of `letters`, written as `pieces` and then
+    /// `rest`, from which the spaces at its end are taken where the next run
+    /// begins with a token wider than a line: the line ends there, and the
+    /// next run cannot take them back.
+    fn end_run(&mut self, letters: &[char], pieces: &[Piece], rest: &mut String) {
+        if self.known.is_some() && self.across <= 0.0 && self.is_wide(0.0) {
+            rest.truncate(rest.trim_end_matches(is_reference_space).len());
+        }
+        if self.known.is_none() && self.after_space && pieces.first() == Some(&Piece::EndLine) {
+            self.misjudged = true;
+        }
+        if let Some(&last) = letters.last() {
+            self.after_space = is_reference_space(last);
+        }
+    }
+
+    /// Whether the open token, `here` points of which are in this run, is
+    /// wider than a line.
+    fn is_wide(&self, here: f64) -> bool {
+        self.known.as_ref().map_or(here > self.widest, |known| {
+            known
+                .get(self.closed.len())
+                .is_some_and(|&whole| whole > self.widest)
+        })
+    }
+
+    /// Closes the open token, `here` points of which are in this run. One
+    /// with no width is not counted: so the open token, after a space, is
+    /// the one the next letter begins.
+    fn close(&mut self, here: f64) {
+        if self.across <= 0.0 {
+            return;
+        }
+        let parts = self.parts + usize::from(here > 0.0);
+        if self.known.is_none() && parts > 1 && self.across > self.widest {
+            self.misjudged = true;
+        }
+        self.closed.push(self.across);
+        self.across = 0.0;
+        self.parts = 0;
+    }
+}
+
 /// Divides `text`, which follows the text `state` describes, into pieces
 /// that end lines where the reference ends them, and moves `state` to its
-/// end. A token wider than `widest` points, as `width` measures its
-/// characters, gets a line of its own and may end one between any two
+/// end. A token wider than a line, as `width` measures its characters and
+/// `tokens` its runs, gets a line of its own and may end one between any two
 /// characters.
 pub(crate) fn pieces(
     text: &str,
     state: &mut State,
-    widest: f64,
+    tokens: &mut Tokens,
     width: impl Fn(char) -> f64,
 ) -> Vec<Piece> {
     let letters: Vec<char> = text.chars().collect();
-    let wide = wide_letters(&letters, *state, widest, &width);
-    let is_wide = |index: usize| wide.get(index).copied().unwrap_or(false);
+    let wide = wide_letters(&letters, *state, tokens, &width);
+    let last_wide = tokens.last_wide;
+    tokens.last_wide = wide.last().copied().unwrap_or(last_wide);
+    let is_wide = |index: usize| {
+        if index == usize::MAX {
+            last_wide
+        } else {
+            wide.get(index).copied().unwrap_or(false)
+        }
+    };
     let mut pieces = Vec::new();
     let mut run = String::new();
     for (index, &letter) in letters.iter().enumerate() {
@@ -175,40 +304,42 @@ pub(crate) fn pieces(
             token,
         };
     }
+    tokens.end_run(&letters, &pieces, &mut run);
     if !run.is_empty() {
         pieces.push(Piece::Text(run));
     }
     pieces
 }
 
-/// For each of `letters`, whether it is in a token wider than `widest`.
+/// For each of `letters`, whether it is in a token wider than a line.
 fn wide_letters(
     letters: &[char],
     mut state: State,
-    widest: f64,
+    tokens: &mut Tokens,
     width: impl Fn(char) -> f64,
 ) -> Vec<bool> {
     let mut wide = vec![false; letters.len()];
     let mut start = 0;
-    let mut across = 0.0;
-    let close = |wide: &mut Vec<bool>, start: usize, end: usize, across: f64| {
-        if across > widest
-            && let Some(token) = wide.get_mut(start..end)
-        {
+    let mut here = 0.0;
+    let fill = |wide: &mut Vec<bool>, start: usize, end: usize, is: bool| {
+        if is && let Some(token) = wide.get_mut(start..end) {
             token.fill(true);
         }
     };
     for (index, &letter) in letters.iter().enumerate() {
         let (breaks, token) = state.step(letter);
         if breaks || is_reference_space(letter) || letter == ZERO_WIDTH_SPACE {
-            close(&mut wide, start, index, across);
+            fill(&mut wide, start, index, tokens.is_wide(here));
+            tokens.close(here);
             start = index;
-            across = 0.0;
+            here = 0.0;
         }
         if is_reference_space(letter) || letter == ZERO_WIDTH_SPACE {
             start = index + 1;
         } else if letter != SOFT_HYPHEN {
-            across += width(letter);
+            let letter = width(letter);
+            here += letter;
+            tokens.across += letter;
         }
         state = State {
             last: Some(letter),
@@ -216,7 +347,8 @@ fn wide_letters(
             token,
         };
     }
-    close(&mut wide, start, letters.len(), across);
+    fill(&mut wide, start, letters.len(), tokens.is_wide(here));
+    tokens.parts += usize::from(here > 0.0);
     wide
 }
 
@@ -371,7 +503,12 @@ mod tests {
     use super::*;
 
     fn divided(text: &str, widest: f64) -> Vec<Piece> {
-        pieces(text, &mut State::default(), widest, |_| 1.0)
+        pieces(
+            text,
+            &mut State::default(),
+            &mut Tokens::new(widest),
+            |_| 1.0,
+        )
     }
 
     fn text(text: &str) -> Piece {
@@ -470,10 +607,11 @@ mod tests {
     #[test]
     fn what_came_before_decides_where_the_next_text_may_end_a_line() {
         let mut state = State::default();
-        pieces("one/", &mut state, 100.0, |_| 1.0);
+        let mut tokens = Tokens::new(100.0);
+        pieces("one/", &mut state, &mut tokens, |_| 1.0);
 
         assert_eq!(
-            pieces("two", &mut state, 100.0, |_| 1.0),
+            pieces("two", &mut state, &mut tokens, |_| 1.0),
             [Piece::Hold, text("two")]
         );
     }
@@ -486,5 +624,82 @@ mod tests {
             divided("a\u{ad}b c", 100.0),
             [text("a"), Piece::SoftHyphen, text("b c")]
         );
+    }
+
+    /// `runs`, written one after another as one text with lines `widest`
+    /// wide, in one pass over `tokens`.
+    fn written(runs: &[&str], tokens: &mut Tokens) -> Vec<Vec<Piece>> {
+        tokens.restart();
+        let mut state = State::default();
+        runs.iter()
+            .map(|run| pieces(run, &mut state, tokens, |_| 1.0))
+            .collect()
+    }
+
+    #[test]
+    fn a_token_over_two_runs_is_divided_once_its_whole_width_is_learnt() {
+        let mut tokens = Tokens::new(5.0);
+        let judged = written(&["x aaa", "aaa y"], &mut tokens);
+        assert!(tokens.misjudged());
+        assert_eq!(judged, [vec![text("x aaa")], vec![text("aaa y")]]);
+
+        tokens.learn();
+        let divided = written(&["x aaa", "aaa y"], &mut tokens);
+        assert!(!tokens.misjudged());
+        assert_eq!(
+            divided,
+            [
+                vec![
+                    text("x"),
+                    Piece::EndLine,
+                    text("a"),
+                    Piece::Open,
+                    text("a"),
+                    Piece::Open,
+                    text("a")
+                ],
+                vec![
+                    Piece::Open,
+                    text("a"),
+                    Piece::Open,
+                    text("a"),
+                    Piece::Open,
+                    text("a y")
+                ],
+            ]
+        );
+    }
+
+    #[test]
+    fn spaces_a_run_ends_with_end_the_line_before_a_wide_token_in_the_next() {
+        let mut tokens = Tokens::new(5.0);
+        written(&["x ", "aaaaaa y"], &mut tokens);
+        assert!(tokens.misjudged());
+
+        tokens.learn();
+        let divided = written(&["x ", "aaaaaa y"], &mut tokens);
+        assert_eq!(divided[0], [text("x")]);
+        assert_eq!(divided[1].first(), Some(&Piece::EndLine));
+    }
+
+    #[test]
+    fn a_token_within_one_run_is_judged_without_a_second_pass() {
+        let mut tokens = Tokens::new(5.0);
+        written(&["x aaaaaa", " y"], &mut tokens);
+        assert!(!tokens.misjudged());
+    }
+
+    #[test]
+    fn a_forced_line_break_ends_the_token_before_it() {
+        let mut tokens = Tokens::new(5.0);
+        tokens.restart();
+        let mut state = State::default();
+        pieces("x aaa", &mut state, &mut tokens, |_| 1.0);
+        tokens.line_break();
+        let mut state = State::default();
+        pieces("aaa", &mut state, &mut tokens, |_| 1.0);
+        assert!(!tokens.misjudged());
+        tokens.forget();
+        assert!(!tokens.misjudged());
     }
 }

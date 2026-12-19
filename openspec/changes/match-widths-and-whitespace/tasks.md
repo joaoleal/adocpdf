@@ -120,7 +120,7 @@
       - No line-end test changed, and no generator did.
       - The undecided entry is removed. Its no-break-space half was wrong:
         both programs copy U+00A0.
-- [ ] 2.3 Carry each place's width to the inline writer: list items at every
+- [x] 2.3 Carry each place's width to the inline writer: list items at every
       level, boxes, admonitions and horizontal descriptions. Measure a word
       continued across formatting whole (design D7). Add a reference
       document of the places. Verified by:
@@ -129,6 +129,26 @@
       - `a_word_continued_across_formatting_is_measured_whole`, each failing
         first;
       - the new reference document.
+
+      Outcome, 2026-12-19:
+      - The three tests, and three more for a nested list, a box and a
+        horizontal description, all failed first and pass now.
+      - The reference document `wide-words` matches the reference
+        everywhere: a list item and one in a nested list, an admonition,
+        an example, a sidebar, a quotation, a horizontal description, and a
+        word across bold.
+      - The spaces before a wide word that begins a run of formatting are
+        now dropped with the line they end. Before, they stayed and the
+        justified line was set wrong.
+      - The test of twelve admonitions inside one another now holds one
+        word. Its innermost place is narrower than "The innermost.", which
+        is now divided as the reference divides it, and the space between
+        the two words ended a line.
+      - The term column is not written as a number. The emitter estimates
+        it from the advances of the terms' letters, to judge the
+        description's width; the engine still measures it for the layout.
+        The two differ by kerning and by formatting inside a term. That
+        matters only for a word within that much of the description's edge.
 
 ## 3. Records
 

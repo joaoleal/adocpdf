@@ -123,8 +123,11 @@ impl Emitter<'_> {
         self.out.push('#');
         let frame = &look.block.frame;
         let begun = if self.has_room_for(BOX + LABELLED) {
+            let column = self.label_column(&look, caption, &style);
             let label = self.label_cell(&look, caption, style);
-            self.begin_labelled_box(frame, &label, look.rule.as_ref())
+            let begun = self.begin_labelled_box(frame, &label, look.rule.as_ref());
+            self.inset += column;
+            begun
         } else {
             let begun = self.begin_box(frame);
             self.text_block(&TextBlock {
@@ -147,6 +150,16 @@ impl Emitter<'_> {
     /// in the case the theme asks for.
     fn label(&self, caption: &InlineText, style: &TextStyle) -> String {
         self.inline(caption, style, Formatting::Replaces)
+    }
+
+    /// How wide the column of an admonition's label is: its caption or the
+    /// theme's least width, the wider, and the padding on either side.
+    fn label_column(&self, look: &AdmonitionLook, caption: &InlineText, style: &TextStyle) -> f64 {
+        let padding = look.label_padding.unwrap_or(look.block.frame.padding);
+        self.width_of(caption, style)
+            .max(look.label_min_width.points())
+            + padding.left.points()
+            + padding.right.points()
     }
 
     /// The label of an admonition in the column it has.

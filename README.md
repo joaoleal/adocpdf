@@ -67,7 +67,8 @@ adocpdf book.adoc book.pdf
   justified or not, and ends only where the reference can end one: at a space,
   after a hyphen, at a soft hyphen or a zero-width space. A run of spaces or
   tabs in prose is one space, as there. A word wider than the
-  page's text is divided between its letters. Widow and orphan avoidance is
+  place it is in, the page's text, a list item, a box or a column, is
+  divided between its letters at that place's edge. Widow and orphan avoidance is
   on. Source wrapping does not reach
   the page: hard-wrap your `.adoc` however you like and the same prose comes out
   the same, because a newline inside a paragraph is the editor's and not the

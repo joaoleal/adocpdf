@@ -206,6 +206,99 @@ fn a_word_wider_than_a_line_starts_one_and_is_divided_where_it_is_full() {
     assert!(lines[2].ends_with("a end"), "{lines:?}");
 }
 
+/// How many of `letter` set in the body's text are as wide as a line of
+/// the page's text can hold, and no more: a word of them fits the page's
+/// text and no narrower place in it.
+fn as_wide_as_the_body(letter: char) -> usize {
+    let pages = layout::render(&format!("x {letter}\n"));
+    let page = &pages[0];
+    let run = layout::run_containing(page, &letter.to_string());
+    let (_, advance) = run
+        .advances
+        .iter()
+        .find(|(text, _)| text.starts_with(letter))
+        .unwrap();
+    let left = page.lines()[0].left;
+    let body = left.mul_add(-2.0, page.width);
+    let count = (1..10_000_u32)
+        .take_while(|count| f64::from(*count) * advance <= body)
+        .last()
+        .unwrap();
+    assert!(count > 1, "{body} {advance}");
+    usize::try_from(count).unwrap()
+}
+
+/// The lines of `source`'s first page that hold `x x`, `a` or `end`, as a
+/// reader sees them: the label of an admonition is left out.
+fn lines_with_the_word(source: &str) -> Vec<String> {
+    layout::render(source)[0]
+        .line_texts()
+        .iter()
+        .map(|line| visible(line).replace("NOTE", ""))
+        .filter(|line| line.contains("x x") || line.contains('a') || line.contains("end"))
+        .collect()
+}
+
+/// Whether `lines` are `x x`, then a line of the word alone, then the rest of
+/// the word and `end`: the word was divided where its line was full.
+fn divided_at_the_edge(lines: &[String]) -> bool {
+    lines.len() == 3
+        && lines[0].ends_with("x x")
+        && !lines[1].contains(' ')
+        && lines[1].starts_with('a')
+        && lines[2].ends_with("a end")
+}
+
+#[test]
+fn a_word_wider_than_a_list_item_is_divided_at_its_edge() {
+    let word = "a".repeat(as_wide_as_the_body('a'));
+    let lines = lines_with_the_word(&format!("* x x {word} end\n"));
+
+    assert!(divided_at_the_edge(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_word_wider_than_an_item_of_a_nested_list_is_divided_at_its_edge() {
+    // Narrower than the page's text by less than one list's indent, and
+    // wider than the text of an item three lists in.
+    let word = "a".repeat(as_wide_as_the_body('a') * 95 / 100);
+    let lines = lines_with_the_word(&format!("* y\n** y\n*** x x {word} end\n"));
+
+    assert!(divided_at_the_edge(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_word_wider_than_an_admonitions_text_is_divided_at_its_edge() {
+    let word = "a".repeat(as_wide_as_the_body('a'));
+    let lines = lines_with_the_word(&format!("NOTE: x x {word} end\n"));
+
+    assert!(divided_at_the_edge(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_word_wider_than_a_box_is_divided_at_its_edge() {
+    let word = "a".repeat(as_wide_as_the_body('a'));
+    let lines = lines_with_the_word(&format!("====\nx x {word} end\n====\n"));
+
+    assert!(divided_at_the_edge(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_word_wider_than_a_horizontal_description_is_divided_at_its_edge() {
+    let word = "a".repeat(as_wide_as_the_body('a'));
+    let lines = lines_with_the_word(&format!("[horizontal]\nterm:: x x {word} end\n"));
+
+    assert!(divided_at_the_edge(&lines), "{lines:?}");
+}
+
+#[test]
+fn a_word_continued_across_formatting_is_measured_whole() {
+    let half = "a".repeat(as_wide_as_the_body('a') * 2 / 3);
+    let lines = lines_with_the_word(&format!("x x **{half}**{half} end\n"));
+
+    assert!(divided_at_the_edge(&lines), "{lines:?}");
+}
+
 #[test]
 fn the_text_a_reader_copies_holds_no_mark_of_where_a_line_may_end() {
     let pdf = layout::pdf("A x--y, a wait...more, a https://example.com/a/b and 25%-50%.\n");

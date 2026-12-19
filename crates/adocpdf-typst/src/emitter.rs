@@ -72,6 +72,7 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
         padded: false,
         title_inside: None,
         followed: None,
+        inset: 0.0,
     };
 
     emitter.out.push_str(BLOCKS_STAND_APART_AS_TOLD);
@@ -178,6 +179,9 @@ pub(crate) struct Emitter<'a> {
     /// Where a list that comes next is directly in an item of another: whether
     /// something comes after that item.
     pub(crate) followed: Option<bool>,
+    /// How much narrower than a line of the body the place being written
+    /// into is, in points: lists, boxes and columns each take some of it.
+    pub(crate) inset: f64,
 }
 
 impl Emitter<'_> {
@@ -298,11 +302,35 @@ impl Emitter<'_> {
         Inline::new(self.styles, self.theme.look(), self.widest()).write(text, style, formatting)
     }
 
-    /// How wide a line of the body is, which no line in it is wider than.
-    fn widest(&self) -> f64 {
+    /// How wide a line of the place being written into is, which no line in
+    /// it is wider than.
+    pub(crate) fn widest(&self) -> f64 {
         let geometry = self.theme.geometry();
         let margins = geometry.margins();
-        geometry.width().points() - margins.left.points() - margins.right.points()
+        geometry.width().points() - margins.left.points() - margins.right.points() - self.inset
+    }
+
+    /// How wide `text` is set in `style`, in its letters' case, as the
+    /// advances of its letters add up: what the engine measures, less
+    /// kerning and the formatting inside it.
+    pub(crate) fn width_of(&self, text: &InlineText, style: &TextStyle) -> f64 {
+        let plain = text.plain_text();
+        let cased = style
+            .letter_case
+            .map_or_else(|| plain.clone(), |case| case.apply(&plain));
+        cased
+            .chars()
+            .map(|letter| self.styles.width(letter, style))
+            .sum()
+    }
+
+    /// Writes what `write` does in a place `narrower` points narrower than
+    /// the one around it.
+    pub(crate) fn narrowed(&mut self, narrower: f64, write: impl FnOnce(&mut Self)) {
+        let inset = self.inset;
+        self.inset += narrower;
+        write(self);
+        self.inset = inset;
     }
 
     /// Writes the space between what came before and a block that wants `above`

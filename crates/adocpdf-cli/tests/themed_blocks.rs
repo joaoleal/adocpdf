@@ -454,7 +454,9 @@ fn a_theme_sets_the_markers_of_lists_and_not_their_text() {
 
 #[test]
 fn blocks_nested_beyond_what_can_be_boxed_still_have_their_text() {
-    let mut source = "The innermost.".to_owned();
+    // One word: the innermost place is narrower than two, and a line ends
+    // at the space between them, which the page's text then does not hold.
+    let mut source = "Innermost.".to_owned();
     for depth in 1..=12 {
         let fence = "=".repeat(4 + depth);
         source = format!("[NOTE]\n{fence}\nLevel {depth}.\n\n{source}\n{fence}");
@@ -462,7 +464,7 @@ fn blocks_nested_beyond_what_can_be_boxed_still_have_their_text() {
     let pages = layout::render(&source);
     let text: String = pages.iter().map(Page::text).collect();
 
-    assert!(text.contains("The innermost."));
+    assert!(text.contains("Innermost."));
     for depth in 1..=12 {
         assert!(text.contains(&format!("Level {depth}.")), "{depth}");
     }

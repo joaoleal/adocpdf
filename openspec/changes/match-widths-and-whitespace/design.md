@@ -243,6 +243,30 @@ it now carries its width so far too.
 Not verified: that every place's width, as computed, equals the reference's.
 The tests compare each kind of place with the reference.
 
+Outcome, 2026-12-19. Built as follows, with three departures from the plan:
+
+- The emitter keeps `inset`, how much narrower the place is than the
+  page's text. A box adds its padding when it begins and gives it back when
+  it ends. A quotation's rule adds nothing more, because the outer box holds
+  half of it inside the padding. A list adds `list.indent`, and a stacked
+  description adds `description.indent`.
+- **Border:** a box narrows by its padding alone. The engine draws a border
+  over the padding, and this layout already matches the reference.
+- **Term column:** it is not written as a number. The emitter estimates it
+  from the terms' letters to judge the description's width, and the engine
+  still measures it. Writing the number would move every horizontal list
+  by the kerning inside its terms. The estimate can be wrong only for a
+  word within that much of the edge.
+- **Across formatting:** the state does not carry the width. A token's
+  whole width is known only after its last run, and its first run is
+  written by then. So `Inline::write` writes the text once and notes each
+  token's whole width. It writes the text again, knowing them, only where
+  a token over several runs was wider than a line, or where a wide token
+  began a run after spaces another run ended with. Those spaces are taken
+  out with the line they end.
+
+The reference document `wide-words` holds each place, and ours matches it.
+
 **D8. The soft hyphen.** Verified by a prototype on 2026-12-19:
 
 - **The run.** A U+00AD written in a run of its own,

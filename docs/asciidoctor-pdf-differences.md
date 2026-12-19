@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Two at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. One at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -1203,21 +1203,3 @@ project waits for the engine to fix it; no issue has been filed there yet.
   Helvetica are drawn at 1,000, where an anchor of Liberation's does not
   fit 16,000; Adobe's numbers are whole thousandths, and exact at either.
 - **Asked:** whether to accept this.
-
-### A word wider than a list item, a box or a cell
-
-```asciidoc
-* x x aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa end
-```
-
-- **Asciidoctor PDF:** the word starts a line and is divided where the
-  line is full, as it divides a word wider than the page's text
-- **Ours:** a word wider than the page's text is divided the same way; one
-  wider only than a narrower place, such as a list item, runs past its
-  right edge
-- **Why it differs:** the emitter decides which words to divide before
-  layout, and knows the width of the page's text but not of each place
-  inside it. A word that continues across formatting, as in
-  `**aaa**aaaa…`, is measured only in part for the same reason.
-- **Asked:** whether to carry each place's width to the emitter, or to
-  accept this.

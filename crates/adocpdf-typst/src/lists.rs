@@ -165,7 +165,10 @@ impl Emitter<'_> {
     /// enumeration syntax — emitter output being reinterpreted as markup, which
     /// is exactly what this crate's string-literal discipline exists to
     /// prevent everywhere else.
-    fn begin_marked(&mut self, element: &str, marker: &str) {
+    ///
+    /// Returns how much narrower than a line of the body the place around the
+    /// list is, which [`Self::end_marked`] goes back to.
+    fn begin_marked(&mut self, element: &str, marker: &str) -> f64 {
         let gap = self.styles.width(GAP, self.style());
         let indent = self.theme.look().list.indent.points() - gap;
         let _ = writeln!(
@@ -175,9 +178,15 @@ impl Emitter<'_> {
             points(gap),
         );
         self.nested += MARKED;
+        let around = self.inset;
+        // An item's text begins the indent in from the list's edge, whatever
+        // the marker.
+        self.inset += self.theme.look().list.indent.points();
+        around
     }
 
-    fn end_marked(&mut self) {
+    fn end_marked(&mut self, around: f64) {
+        self.inset = around;
         self.nested -= MARKED;
         let _ = writeln!(self.out, ")");
     }
@@ -198,34 +207,34 @@ impl Emitter<'_> {
     fn bulleted(&mut self, bullet: ListMarker, items: &[Item<'_>]) {
         let change = self.theme.look().list.markers.bullet(bullet).clone();
         let marker = self.marker(&string_literal(&bullet.glyph().to_string()), &change);
-        self.begin_marked("list", &format!("marker-align: top, marker: {marker}"));
+        let around = self.begin_marked("list", &format!("marker-align: top, marker: {marker}"));
         for item in items {
             let _ = write!(self.out, "list.item(");
             self.item_body(item, self.item_spacing());
             let _ = writeln!(self.out, "),");
         }
-        self.end_marked();
+        self.end_marked(around);
     }
 
     /// Every item carries the number the planner counted for it, from whatever
     /// start the source declared.
     fn numbered(&mut self, items: &[Item<'_>]) {
         let change = self.theme.look().list.numeral.clone();
-        self.begin_numbered(&change);
+        let around = self.begin_numbered(&change);
         for item in items {
             let _ = write!(self.out, "enum.item({}, ", item.position);
             self.item_body(item, self.item_spacing());
             let _ = writeln!(self.out, "),");
         }
-        self.end_marked();
+        self.end_marked(around);
     }
 
-    fn begin_numbered(&mut self, change: &TextChange) {
+    fn begin_numbered(&mut self, change: &TextChange) -> f64 {
         let marker = self.marker("str(n) + \".\"", change);
         self.begin_marked(
             "enum",
             &format!("number-align: top, numbering: n => {marker}"),
-        );
+        )
     }
 
     /// Emits a list whose markers show which items are done.
@@ -253,7 +262,7 @@ impl Emitter<'_> {
                 self.marker(&string_literal(&marker.to_string()), change)
             })
             .collect();
-        self.begin_marked(
+        let around = self.begin_marked(
             "enum",
             &format!(
                 "number-align: top, numbering: n => ({},).at(n - 1)",
@@ -265,7 +274,7 @@ impl Emitter<'_> {
             self.item_body(item, self.item_spacing());
             let _ = writeln!(self.out, "),");
         }
-        self.end_marked();
+        self.end_marked(around);
     }
 
     /// The terms of a description, one below another, as an expression that
@@ -312,7 +321,8 @@ impl Emitter<'_> {
                     points(self.below_heads(&look.term)),
                     points(look.indent.points()),
                 );
-                self.item_body(&item, self.paragraph_spacing());
+                let spacing = self.paragraph_spacing();
+                self.narrowed(look.indent.points(), |this| this.item_body(&item, spacing));
                 self.out.push(')');
             } else {
                 self.out.push_str("[]");
@@ -340,6 +350,18 @@ impl Emitter<'_> {
             .iter()
             .map(|description| self.heads(&description.terms, &term, Formatting::Adds))
             .collect();
+        // The description's column is what the term's leaves, less its
+        // padding on both sides; the engine measures the terms as below.
+        let term_style = self.style().changed(&term);
+        let widest_term = descriptions
+            .iter()
+            .flat_map(|description| description.terms.iter())
+            .map(|text| self.width_of(text, &term_style))
+            .fold(0.0, f64::max);
+        let column = COLUMN_PADDING
+            .mul_add(2.0, widest_term)
+            .min(COLUMN_PADDING.mul_add(-2.0, self.widest() / 2.0));
+        let beside = COLUMN_PADDING.mul_add(2.0, column);
         let both = points(COLUMN_PADDING * 2.0);
         let _ = writeln!(
             self.out,
@@ -356,7 +378,8 @@ impl Emitter<'_> {
                 "pad(left: {padding}, terms.at({index})), pad(left: {padding}, right: {padding}, "
             );
             if let Some(item) = item {
-                self.item_body(&item, self.paragraph_spacing());
+                let spacing = self.paragraph_spacing();
+                self.narrowed(beside, |this| this.item_body(&item, spacing));
             } else {
                 self.out.push_str("[]");
                 self.owed = Owed::default();
@@ -377,7 +400,7 @@ impl Emitter<'_> {
             color: self.theme.look().list.markers.disc.color,
             ..TextChange::default()
         };
-        self.begin_numbered(&numeral);
+        let around = self.begin_numbered(&numeral);
         for (index, Description { terms, item }) in descriptions.into_iter().enumerate() {
             let heads = self.heads(&terms, &question, Formatting::Adds);
             let _ = write!(self.out, "enum.item({}, {heads}", index + 1);
@@ -387,7 +410,7 @@ impl Emitter<'_> {
             }
             let _ = writeln!(self.out, "),");
         }
-        self.end_marked();
+        self.end_marked(around);
     }
 
     /// Emits what an item holds as one content value.

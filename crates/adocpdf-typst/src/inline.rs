@@ -1,12 +1,12 @@
 //! Writing text within a line as engine markup.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
 use adocpdf_core::look::Look;
 use adocpdf_core::style::{FontStyle, InlineLook, LetterCase, TextStyle};
 
-use crate::breaks::{self, BEFORE_WIDE, HOLD, OPEN, Piece, SOFT, State};
+use crate::breaks::{self, BEFORE_WIDE, HOLD, OPEN, Piece, SOFT, State, Tokens};
 use crate::markup::string_literal;
 use crate::style::{Joins, Paragraph, Styles, half_leading, listed};
 
@@ -31,9 +31,9 @@ pub(crate) struct Inline<'a> {
     within_a_word: Cell<bool>,
     /// The text so far, as far as where a line may end depends on it.
     breaks: Cell<State>,
-    /// How wide the widest line is, in points: a token wider than that is
-    /// divided between any two characters, as the reference divides it.
-    widest: f64,
+    /// The tokens so far, and how wide they are: a token wider than a line
+    /// is divided between any two characters, as the reference divides it.
+    tokens: RefCell<Tokens>,
     /// Whether each run of spaces, tabs and line feeds is set as one space,
     /// as the reference sets prose.
     collapses: bool,
@@ -58,7 +58,7 @@ impl<'a> Inline<'a> {
             look,
             within_a_word: Cell::new(false),
             breaks: Cell::new(State::default()),
-            widest,
+            tokens: RefCell::new(Tokens::new(widest)),
             collapses: true,
         }
     }
@@ -66,7 +66,7 @@ impl<'a> Inline<'a> {
     /// The same, keeping every space, tab and line feed as it is written,
     /// where the reference does not normalize the text: a quotation's
     /// attribution, the revision line, an entry of the contents.
-    pub(crate) const fn keeping_whitespace(self) -> Self {
+    pub(crate) fn keeping_whitespace(self) -> Self {
         Self {
             collapses: false,
             ..self
@@ -97,6 +97,7 @@ impl<'a> Inline<'a> {
         let write = || {
             self.within_a_word.set(false);
             self.breaks.set(State::default());
+            self.tokens.borrow_mut().restart();
             self.nodes(text.nodes(), &surroundings)
         };
         // Written once to find the paragraph's faces. Where they all have the
@@ -104,7 +105,17 @@ impl<'a> Inline<'a> {
         // written again, every run with the edges the paragraph gives it.
         let outer = self.styles.enter(None);
         let before = self.styles.watch();
-        let mut content = write();
+        self.tokens.borrow_mut().forget();
+        let first = write();
+        // A word across runs of formatting that is wider than a line whole
+        // is divided as one: written again, knowing each word's width.
+        let misjudged = self.tokens.borrow().misjudged();
+        let mut content = if misjudged {
+            self.tokens.borrow_mut().learn();
+            write()
+        } else {
+            first
+        };
         let seen = self.styles.seen(before);
         if seen.mixed {
             let paragraph = Paragraph {
@@ -136,6 +147,7 @@ impl<'a> Inline<'a> {
     pub(crate) fn line_below(&self, text: &InlineText, name: &str, style: &TextStyle) -> String {
         self.within_a_word.set(false);
         self.breaks.set(State::default());
+        self.tokens.borrow_mut().forget();
         let around = Surroundings {
             style: style.clone(),
             face: Some(style.style),
@@ -184,6 +196,7 @@ impl<'a> Inline<'a> {
             InlineNode::LineBreak => {
                 self.within_a_word.set(false);
                 self.breaks.set(State::default());
+                self.tokens.borrow_mut().line_break();
                 return "linebreak()".to_owned();
             }
             InlineNode::Styled { style, children } => (*style, children.as_slice()),
@@ -334,7 +347,7 @@ impl<'a> Inline<'a> {
     /// nowhere else.
     fn broken(&self, text: &str, style: &TextStyle) -> String {
         let mut state = self.breaks.get();
-        let pieces = breaks::pieces(text, &mut state, self.widest, |letter| {
+        let pieces = breaks::pieces(text, &mut state, &mut self.tokens.borrow_mut(), |letter| {
             self.styles.width(letter, style)
         });
         self.breaks.set(state);

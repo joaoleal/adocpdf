@@ -53,6 +53,8 @@ pub(crate) struct Begun {
     division: Option<Division>,
     /// How many elements the engine had opened around it.
     nested: usize,
+    /// How much narrower than a line of the body the place around it was.
+    inset: f64,
 }
 
 /// What marks where a box ends, so that the dashes over its edges can be
@@ -284,7 +286,11 @@ impl Emitter<'_> {
         let Frame {
             opening, closing, ..
         } = frame(look, line / 2.0, 0.0);
-        self.begin_beside(look, Some(bar), padding, &opening, closing)
+        let begun = self.begin_beside(look, Some(bar), padding, &opening, closing);
+        // The outer box holds the content half the rule's width in, and the
+        // inner one the rest of the padding.
+        self.inset += line / 2.0;
+        begun
     }
 
     /// Begins the box of `look` with `cell`, a cell of a grid, at the left of
@@ -345,6 +351,8 @@ impl Emitter<'_> {
         };
         let nested = self.nested;
         self.nested += BOX;
+        let inset = self.inset;
+        self.inset += padding.left.points() + padding.right.points();
         let _ = writeln!(self.out, "{opening}{}{grid}[", frame.opening);
         let above = padding.top.points() - frame.taken;
         if above != 0.0 {
@@ -356,6 +364,7 @@ impl Emitter<'_> {
             bottom: padding.bottom.points() - frame.taken,
             division,
             nested,
+            inset,
         }
     }
 
@@ -378,9 +387,11 @@ impl Emitter<'_> {
             closing,
             division,
             nested,
+            inset,
             ..
         } = begun;
         self.nested = nested;
+        self.inset = inset;
         if let Some(Division { number, right }) = division {
             // Where the box ends, at its right edge, and the box itself are
             // found after layout; see `crate::divisions`.
