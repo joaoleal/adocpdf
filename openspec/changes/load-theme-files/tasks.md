@@ -192,5 +192,22 @@ own theme needs.
       test, failing first: a broken `large-print-theme.yml` that no section
       names does not stop the render. Done: the test harnesses that load
       the shipped themes directly now name the section themes they use.
-- [ ] 8.4 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [ ] 8.4 Read `base_hyphens` as Asciidoctor PDF 2.3.24 does
+      (`converter.rb` lines 415 to 420): lower case, a hyphen as an
+      underscore, and `true`, `en` or nothing as `en_us`. Map the names of
+      `text-hyphen` 1.5.0 to the engine's: `en_us` to `en` in the US,
+      `en_uk` to `en` in Great Britain, `de1` and `de2` to `de`, `hu1` and
+      `hu2` to `hu`, `no1` and `no2` to `no`, and the rest to themselves.
+      Verified by a test, failing first: `base_hyphens: en_us` renders
+      and divides words, where it stopped the render before.
+- [ ] 8.5 Report a name `text-hyphen` does not know, with its file and
+      line, and keep the value inherited. Asciidoctor PDF stops the render.
+      Verified by a test, failing first, of `en-GB`. Record the difference
+      as approved on 2026-12-19.
+- [ ] 8.6 Accept `eu`, `ga`, `hsb`, `ia`, `id` and `ms`, which the engine
+      has no patterns for, divide no word, and report it once. Verified by
+      a test, failing first, of `id`. Record the difference as approved on
+      2026-12-19, and add to the open problems that the points where words
+      are divided have not been compared with the reference.
+- [ ] 8.7 Run `scripts/ci/gate.sh`. Verified by it passing.
 

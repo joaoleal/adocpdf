@@ -68,6 +68,31 @@ as `transparent`. A colour SHALL never be read as a number or a comment.
 - **THEN** the report names it, with its file and line
 - **AND** the key keeps the value it would have without that line
 
+### Requirement: A theme names the language words are divided in
+
+`base_hyphens` SHALL name a language as the reference's hyphenation library
+names it, `en_us` or `de`, with a hyphen read as an underscore and any case;
+`true`, `en` and an empty name SHALL mean `en_us`.
+
+#### Scenario: A language as the reference names it
+
+- **WHEN** a theme sets `base: hyphens: en_us` and justified text
+- **THEN** the PDF is written, and long words are divided at the end of a
+  line by English rules
+
+#### Scenario: A language the reference does not know
+
+- **WHEN** a theme sets `base: hyphens: en-GB`
+- **THEN** the report names the key, with its file and line
+- **AND** the key keeps the value it would have without that line
+- **AND** the PDF is written
+
+#### Scenario: A language with no rules for dividing words here
+
+- **WHEN** a theme sets `base: hyphens: id`
+- **THEN** the report says once that words in it are not divided
+- **AND** the PDF is written, with no word divided
+
 ### Requirement: A theme can extend others
 
 `extends` SHALL name one theme or several, loaded in order before the file's
