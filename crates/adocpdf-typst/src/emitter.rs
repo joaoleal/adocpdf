@@ -198,13 +198,9 @@ impl Emitter<'_> {
             PlanItem::TitlePage(header) => self.title_page(header),
             // Reached only through `title_page`, which knows how each is set.
             PlanItem::Subtitle(text) | PlanItem::Authors(text) | PlanItem::Revision(text) => {
+                let part = TitlePagePart::default();
                 let written = matches!(item, PlanItem::Revision(_));
-                self.title_page_part(
-                    text,
-                    &TitlePagePart::default(),
-                    &TextChange::default(),
-                    written,
-                );
+                self.title_page_part(text, &part, &TextChange::default(), written);
             }
             PlanItem::Mark(mark) => {
                 let _ = writeln!(self.out, "#[#metadata(none) <{}>]", page::label_of(*mark));
@@ -289,7 +285,7 @@ impl Emitter<'_> {
     /// reference does not normalize the text.
     pub(crate) fn inline_as_written(&self, text: &InlineText, style: &TextStyle) -> String {
         Inline::new(self.styles, self.theme.look(), self.widest())
-            .as_written()
+            .keeping_whitespace()
             .write(text, style, Formatting::Replaces)
     }
 
@@ -540,7 +536,7 @@ impl Emitter<'_> {
         }
     }
 
-    /// Emits one line of a title page: `as_written` keeps its spaces as the
+    /// Emits one line of a title page: `keeping_whitespace` keeps its spaces as the
     /// source has them, as the reference keeps the revision line's.
     fn title_page_part(
         &mut self,

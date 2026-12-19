@@ -66,7 +66,7 @@ impl<'a> Inline<'a> {
     /// The same, keeping every space, tab and line feed as it is written,
     /// where the reference does not normalize the text: a quotation's
     /// attribution, the revision line, an entry of the contents.
-    pub(crate) const fn as_written(self) -> Self {
+    pub(crate) const fn keeping_whitespace(self) -> Self {
         Self {
             collapses: false,
             ..self
@@ -517,7 +517,7 @@ mod tests {
         let style = testing::theme().typography().text.clone();
         let look = Look::default();
         Inline::new(&styles, &look, f64::INFINITY)
-            .as_written()
+            .keeping_whitespace()
             .write(text, &style, Formatting::Replaces)
     }
 

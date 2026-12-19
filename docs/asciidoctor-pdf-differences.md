@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Four at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Two at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.

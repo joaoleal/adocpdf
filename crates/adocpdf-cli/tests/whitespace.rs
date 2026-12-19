@@ -2,7 +2,12 @@
 //! prose and keeps as they are where it does not normalize the text. The
 //! `whitespace` document of the reference corpus holds the same cases
 //! against the reference's own pages.
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 mod layout;
 
