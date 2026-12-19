@@ -1,0 +1,35 @@
+text 1 218.19 64.84 158.90 27.00 NotoSerif-Bold 333333 "Whitespace"
+text 1 48.24 95.48 498.80 10.50 NotoSerif 333333 "Runs of spaces, tabs and line feeds, which the reference sets as one space in prose and keeps where"
+text 1 48.24 111.26 278.96 10.50 NotoSerif 333333 "it does not normalize: an attribution, and verbatim text."
+text 1 48.24 139.04 32.10 10.50 NotoSerif 333333 "a b c d"
+text 1 48.24 166.82 190.38 10.50 NotoSerif 333333 "alpha beta gamma, alpha beta gamma"
+text 1 48.24 194.60 261.45 10.50 NotoSerif 333333 "first source line second source line begins with a tab"
+text 1 48.24 222.38 498.80 10.50 NotoSerif 333333 "x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x xxxx yyyyy zzz"
+text 1 48.24 238.16 18.83 10.50 NotoSerif 333333 "end"
+text 1 48.24 265.94 498.80 10.50 NotoSerif 333333 "x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x yyyyy"
+text 1 48.24 281.72 18.83 10.50 NotoSerif 333333 "end"
+text 1 48.24 309.50 99.39 10.50 NotoSerif 333333 "ten  kilometres and "
+text 1 147.63 309.50 84.00 10.50 mplus1mn-regular B12146 "code with spaces"
+text 1 231.63 309.50 24.55 10.50 NotoSerif 333333 " and "
+text 1 256.18 309.50 47.69 10.50 NotoSerif-Bold 333333 "bold text"
+text 1 48.24 337.28 8.62 10.50 NotoSerif 333333 "a "
+text 1 56.86 337.28 6.80 10.50 NotoSerif-Bold 333333 "b"
+text 1 63.66 337.28 22.39 10.50 NotoSerif 333333 " c, d "
+text 1 86.05 337.28 12.98 10.50 NotoSerif-Bold 333333 "e f"
+text 1 99.03 337.28 8.37 10.50 NotoSerif 333333 " g"
+text 1 48.24 365.06 54.59 10.50 NotoSerif 333333 "break here"
+text 1 48.24 380.84 45.86 10.50 NotoSerif 333333 "and after"
+shape 1 50.24 396.66 0.00 51.06 stroke EEEEEE 4.00
+text 1 62.24 414.47 85.23 13.00 NotoSerif 333333 "quoted words"
+text 1 62.24 441.45 131.25 9.00 NotoSerif 999999 "— Somebody  Famous, A  Book"
+shape 1 48.24 459.72 498.80 36.74 fill F5F5F5
+shape 1 48.24 459.72 498.80 36.74 stroke CCCCCC 0.75
+text 1 59.24 482.55 132.00 11.00 mplus1mn-regular 333333 "listing  keeps    spaces"
+shape 1 48.24 508.46 498.80 36.74 fill F5F5F5
+shape 1 48.24 508.46 498.80 36.74 stroke CCCCCC 0.75
+text 1 59.24 531.29 126.50 11.00 mplus1mn-regular 333333 "literal  keeps   spaces"
+text 1 48.24 569.17 16.89 10.50 NotoSerif 333333 "An "
+text 1 65.13 569.17 68.67 10.50 NotoSerif 333333 " anchor and a"
+text 1 133.80 569.17 110.34 10.50 NotoSerif 333333 " term between spaces."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

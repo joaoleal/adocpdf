@@ -198,7 +198,13 @@ impl Emitter<'_> {
             PlanItem::TitlePage(header) => self.title_page(header),
             // Reached only through `title_page`, which knows how each is set.
             PlanItem::Subtitle(text) | PlanItem::Authors(text) | PlanItem::Revision(text) => {
-                self.title_page_part(text, &TitlePagePart::default(), &TextChange::default());
+                let written = matches!(item, PlanItem::Revision(_));
+                self.title_page_part(
+                    text,
+                    &TitlePagePart::default(),
+                    &TextChange::default(),
+                    written,
+                );
             }
             PlanItem::Mark(mark) => {
                 let _ = writeln!(self.out, "#[#metadata(none) <{}>]", page::label_of(*mark));
@@ -273,9 +279,18 @@ impl Emitter<'_> {
     }
 
     /// The text as it is, with its formatting and nothing from a theme's block
-    /// styles.
+    /// styles, and its spaces as the source has them, as the reference keeps
+    /// an entry of the contents.
     fn plain(&self, text: &InlineText) -> String {
-        self.inline(text, self.style(), Formatting::Replaces)
+        self.inline_as_written(text, self.style())
+    }
+
+    /// `text` in `style`, keeping every space, tab and line feed where the
+    /// reference does not normalize the text.
+    pub(crate) fn inline_as_written(&self, text: &InlineText, style: &TextStyle) -> String {
+        Inline::new(self.styles, self.theme.look(), self.widest())
+            .as_written()
+            .write(text, style, Formatting::Replaces)
     }
 
     pub(crate) fn inline(
@@ -516,7 +531,8 @@ impl Emitter<'_> {
             };
             if !part.hidden {
                 self.opens = true;
-                self.title_page_part(text, part, &look.text);
+                let written = matches!(item, PlanItem::Revision(_));
+                self.title_page_part(text, part, &look.text, written);
             }
         }
         if look.background.is_some() {
@@ -524,8 +540,15 @@ impl Emitter<'_> {
         }
     }
 
-    /// Emits one line of a title page.
-    fn title_page_part(&mut self, text: &InlineText, part: &TitlePagePart, shared: &TextChange) {
+    /// Emits one line of a title page: `as_written` keeps its spaces as the
+    /// source has them, as the reference keeps the revision line's.
+    fn title_page_part(
+        &mut self,
+        text: &InlineText,
+        part: &TitlePagePart,
+        shared: &TextChange,
+        as_written: bool,
+    ) {
         let style = self.style().changed(shared).changed(&part.text);
         let alignment = self
             .theme
@@ -534,7 +557,11 @@ impl Emitter<'_> {
             .alignment
             .unwrap_or_else(|| self.alignment());
         self.space(part.margin.top.points());
-        let content = self.inline(text, &style, Formatting::Replaces);
+        let content = if as_written {
+            self.inline_as_written(text, &style)
+        } else {
+            self.inline(text, &style, Formatting::Replaces)
+        };
         let expression = self.text_expression(&TextBlock {
             content: &content,
             style: &style,

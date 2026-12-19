@@ -317,7 +317,13 @@ impl Builder {
                 ),
             },
             // An invisible index term carries no text; it is still reported, so
-            // its absence from the page is not a silent one.
+            // its absence from the page is not a silent one. It leaves the text
+            // on either side one text, as the reference leaves no tag there:
+            // a run of spaces across it is one run, which an anchor's, which
+            // the reference writes as a tag, is not.
+            ParsedNode::IndexTerm(term) if term.children.is_empty() => {
+                self.unsupported.push("index term".to_owned());
+            }
             ParsedNode::IndexTerm(term) => self.unsupported_nodes("index term", &term.children),
             ParsedNode::Callout(callout) => self.unsupported_text("callout", &callout.number),
             // Mathematical notation is not typeset as mathematics. Its text is

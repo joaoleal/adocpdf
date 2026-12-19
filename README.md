@@ -65,7 +65,8 @@ adocpdf book.adoc book.pdf
   deliberate and tested.
 - **Lines end where Asciidoctor PDF ends them.** Each line is filled in turn,
   justified or not, and ends only where the reference can end one: at a space,
-  after a hyphen, at a soft hyphen or a zero-width space. A word wider than the
+  after a hyphen, at a soft hyphen or a zero-width space. A run of spaces or
+  tabs in prose is one space, as there. A word wider than the
   page's text is divided between its letters. Widow and orphan avoidance is
   on. Source wrapping does not reach
   the page: hard-wrap your `.adoc` however you like and the same prose comes out

@@ -267,9 +267,22 @@ markup is parsed. It follows that:
 - **Inline code** is in the string, so it is collapsed.
 - **No-break spaces** are not in the set, so they are kept.
 
-The emitter's inline writer does the same: within a text node, and across
-text nodes with nothing between them, each run of space, tab and line feed
-becomes one space. It does not collapse for the places that pass
+The emitter's inline writer does the same within a text node: each run of
+space, tab and line feed becomes one space.
+
+As built, a run ends with its text node. The adapter gathers text that is
+contiguous in the source into one node. Two text nodes side by side had
+something between them that left no text, and the reference measured
+differently for the two such things:
+
+- **An anchor:** the reference writes it as a tag, and `An [[here]] macro.`
+  keeps both spaces.
+- **A hidden index term:** the reference writes nothing, and
+  `a (((hidden))) term` sets one space.
+
+So the adapter no longer divides the text at a hidden index term. It still
+reports one. The `whitespace` document of the reference corpus holds both
+cases. It does not collapse for the places that pass
 `normalize: false`:
 
 - a quote's attribution and citation;

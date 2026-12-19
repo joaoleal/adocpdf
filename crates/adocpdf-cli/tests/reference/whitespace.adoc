@@ -1,0 +1,36 @@
+= Whitespace
+
+Runs of spaces, tabs and line feeds, which the reference sets as one space
+in prose and keeps where it does not normalize: an attribution, and
+verbatim text.
+
+a  b    c d
+
+alpha	beta gamma, alpha			beta gamma
+
+first source line
+	second source line begins with a tab
+
+x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x xxxx				yyyyy	zzz end
+
+x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x   yyyyy end
+
+ten{nbsp}{nbsp}kilometres and `code  with    spaces` and *bold  text*
+
+a  *b*  c, d *e  f* g
+
+break here +
+  and   after
+
+[quote,Somebody  Famous,A  Book]
+____
+quoted   words
+____
+
+----
+listing  keeps    spaces
+----
+
+ literal  keeps   spaces
+
+An [[here]] anchor  and a (((hidden))) term  between spaces.

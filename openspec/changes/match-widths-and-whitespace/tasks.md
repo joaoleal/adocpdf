@@ -71,7 +71,7 @@
 
 ## 2. The text
 
-- [ ] 2.1 Collapse whitespace in prose where the reference normalizes it, and
+- [x] 2.1 Collapse whitespace in prose where the reference normalizes it, and
       keep it where it does not (design D9). Add a reference document of
       the cases. Verified by:
       - `runs_of_spaces_in_prose_are_set_as_one`;
@@ -80,6 +80,30 @@
       - `verbatim_text_keeps_every_space`;
       - `an_attribution_keeps_its_spaces`;
       - the new reference document, each failing first where it can.
+
+      Outcome:
+      - `Inline` collapses each text node, unless it is made `as_written`.
+        The quotation's attribution and citation, the revision line, and
+        contents and outline entries are written as they are.
+      - Alt text and the audio and video labels are not emitted as text
+        today, so nothing is to keep there.
+      - `whitespace.adoc` is in the reference corpus and is compared
+        whole.
+      - `whitespace.rs` holds the named tests and two more:
+        `spaces_on_either_side_of_formatting_are_each_kept_once` and
+        `inline_code_is_collapsed_too`.
+      - Five of the cli tests failed with collapsing off. The no-break
+        space and verbatim tests passed either way, as they guard what
+        must not change.
+      - The characterisation corpus showed that a hidden index term divided
+        the text in two, where the reference has one run (design D9). The
+        adapter now leaves it whole. `index-terms.expected` was replaced by
+        hand: `" and a " + " here."` became `" and a here."`.
+      - The comparison reads a no-break space as a space on both sides, as
+        it already did for the reference's side. That ours keeps one is
+        `no_break_spaces_are_not_collapsed`.
+      - The asciidoc inline property tests pass at
+        `PROPTEST_CASES=50000`.
 - [x] 2.2 Write a soft hyphen in a run of its own (design D8). Verified by:
       - `a_soft_hyphen_inside_a_line_is_not_copied`;
       - `a_line_ending_at_a_soft_hyphen_copies_one`, each failing first;

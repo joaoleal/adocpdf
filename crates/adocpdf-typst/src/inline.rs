@@ -34,6 +34,9 @@ pub(crate) struct Inline<'a> {
     /// How wide the widest line is, in points: a token wider than that is
     /// divided between any two characters, as the reference divides it.
     widest: f64,
+    /// Whether each run of spaces, tabs and line feeds is set as one space,
+    /// as the reference sets prose.
+    collapses: bool,
 }
 
 /// Whether bold and italic in the source are added to the face of the text they
@@ -56,6 +59,17 @@ impl<'a> Inline<'a> {
             within_a_word: Cell::new(false),
             breaks: Cell::new(State::default()),
             widest,
+            collapses: true,
+        }
+    }
+
+    /// The same, keeping every space, tab and line feed as it is written,
+    /// where the reference does not normalize the text: a quotation's
+    /// attribution, the revision line, an entry of the contents.
+    pub(crate) const fn as_written(self) -> Self {
+        Self {
+            collapses: false,
+            ..self
         }
     }
 
@@ -163,7 +177,8 @@ impl<'a> Inline<'a> {
         let (style, children) = match node {
             InlineNode::Text(text) => {
                 self.styles.note(&around.style);
-                let text = self.cased(text, &around.style);
+                let text = self.collapsed(text);
+                let text = self.cased(&text, &around.style);
                 return self.broken(&text, &around.style);
             }
             InlineNode::LineBreak => {
@@ -173,6 +188,44 @@ impl<'a> Inline<'a> {
             }
             InlineNode::Styled { style, children } => (*style, children.as_slice()),
         };
+        self.styled(style, children, around, joins)
+    }
+
+    /// `text` with each run of spaces, tabs and line feeds set as one space,
+    /// as Asciidoctor PDF's formatter does before it reads the formatting:
+    /// `string.tr_s(" \t\n", " ")`. A no-break space is not in it.
+    ///
+    /// A run ends with its text node. The adapter gathers text that is
+    /// contiguous in the source into one node, and two nodes side by side
+    /// had something between them that left no text, an anchor or an index
+    /// term, which the reference writes as a tag: and a tag ends a run there.
+    fn collapsed(&self, text: &str) -> String {
+        if !self.collapses {
+            return text.to_owned();
+        }
+        let mut after_space = false;
+        let mut out = String::with_capacity(text.len());
+        for letter in text.chars() {
+            if matches!(letter, ' ' | '\t' | '\n') {
+                if !after_space {
+                    out.push(' ');
+                }
+                after_space = true;
+            } else {
+                out.push(letter);
+                after_space = false;
+            }
+        }
+        out
+    }
+
+    fn styled(
+        &self,
+        style: InlineStyle,
+        children: &[InlineNode],
+        around: &Surroundings,
+        joins: Joins,
+    ) -> String {
         let look = |name| self.look.role(name);
         match style {
             InlineStyle::Strong => self.faced(children, FontStyle::Bold, around),
@@ -454,6 +507,60 @@ mod tests {
             ..testing::theme().typography().text.clone()
         };
         Inline::new(&styles, look, f64::INFINITY).write(text, &style, formatting)
+    }
+
+    /// `text` as written where the reference keeps it as the source has it.
+    fn written_as_is(text: &InlineText) -> String {
+        let catalog = testing::fonts();
+        let fonts = Fonts::load(&catalog);
+        let styles = Styles::new(&fonts, &catalog);
+        let style = testing::theme().typography().text.clone();
+        let look = Look::default();
+        Inline::new(&styles, &look, f64::INFINITY)
+            .as_written()
+            .write(text, &style, Formatting::Replaces)
+    }
+
+    #[test]
+    fn a_run_of_spaces_tabs_and_line_feeds_in_prose_is_one_space() {
+        let text = InlineText::from_nodes(vec![
+            InlineNode::text("a \t b\n\nc "),
+            InlineNode::text(" d\u{a0}\u{a0}e"),
+        ]);
+
+        let written = written(&text, FontStyle::Normal, Formatting::Adds, &Look::default());
+
+        assert!(written.contains(r#""a b c ""#), "got: {written}");
+        // A node of its own is a run of its own: an anchor may have stood
+        // between, which the reference writes as a tag.
+        assert!(written.contains("\" d\u{a0}\u{a0}e\""), "got: {written}");
+    }
+
+    #[test]
+    fn a_space_on_either_side_of_formatting_is_kept() {
+        let text = InlineText::from_nodes(vec![
+            InlineNode::text("a "),
+            styled(InlineStyle::Strong, " b "),
+            InlineNode::text(" c"),
+        ]);
+
+        let written = written(&text, FontStyle::Normal, Formatting::Adds, &Look::default());
+
+        assert!(written.contains(r#""a ""#), "got: {written}");
+        assert!(written.contains(r#"" b ""#), "got: {written}");
+        assert!(written.contains(r#"" c""#), "got: {written}");
+    }
+
+    #[test]
+    fn text_kept_as_written_keeps_every_space() {
+        let text = InlineText::from_nodes(vec![InlineNode::text("Somebody  Famous,\tA  Book")]);
+
+        let written = written_as_is(&text);
+
+        assert!(
+            written.contains(r#""Somebody  Famous,\tA  Book""#),
+            "got: {written}"
+        );
     }
 
     #[test]

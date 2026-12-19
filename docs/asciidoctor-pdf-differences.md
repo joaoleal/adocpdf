@@ -1181,12 +1181,3 @@ project waits for the engine to fix it; no issue has been filed there yet.
   `**aaa**aaaa…`, is measured only in part for the same reason.
 - **Asked:** whether to carry each place's width to the emitter, or to
   accept this.
-
-### A tab in a paragraph
-
-A paragraph whose words are separated by a tab character.
-
-- **Asciidoctor PDF:** the tab is a space, and a line may end there
-- **Ours:** the tab is not drawn and the words run together, as
-  `alphabeta`
-- **Asked:** whether a tab should be a space, as in the reference.

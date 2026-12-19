@@ -229,7 +229,7 @@ impl Emitter<'_> {
         let parts: Vec<String> = source
             .into_iter()
             .flatten()
-            .map(|text| self.inline(text, &style, Formatting::Replaces))
+            .map(|text| self.inline_as_written(text, &style))
             .collect();
         self.owed.margin = self.theme.look().block_margin.points();
         self.space(0.0);

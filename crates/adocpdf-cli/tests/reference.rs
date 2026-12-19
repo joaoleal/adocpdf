@@ -228,7 +228,9 @@ fn as_a_line(shape: Shape) -> Shape {
 }
 
 /// The text at the end of `line`, which is in quotes. The reference makes the
-/// spaces that indent a line of code ones that cannot break.
+/// spaces that indent a line of code ones that cannot break, and ours does
+/// not, so a no-break space is read as a space on both sides; that one is
+/// kept where the source has it is `no_break_spaces_are_not_collapsed`.
 fn written_text(line: &str) -> String {
     let (_, text) = line.split_once('"').expect("a text");
     text.strip_suffix('"')
@@ -286,7 +288,7 @@ fn found(pages: &[Page]) -> (Vec<Piece>, Vec<(usize, Shape)>) {
             size: run.size,
             face: run.face.clone(),
             color: run.color.clone(),
-            text: run.text.clone(),
+            text: run.text.replace('\u{a0}', " "),
         }));
         shapes.extend(
             page.shapes
