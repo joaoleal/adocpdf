@@ -10,23 +10,30 @@
 
 ## 2. Adapters read the limits they are given
 
-- [ ] 2.1 `adocpdf-asciidoc` takes `reference-growth`, `reference-estimate`
-      and `attribute-entries` from `DocumentLimits`, and its constants go.
+- [ ] 2.1 `adocpdf-asciidoc` takes `reference-growth`, `reference-estimate`,
+      `attribute-entries` and `conditional-rounds` from `DocumentLimits`, and
+      its constants go.
       Verified by tests that each limit, set low, refuses a document the
       default renders, and set high, renders one the default refuses. The
       hostile cases of `parser_refusal.rs` are still refused with the
       defaults.
-- [ ] 2.2 `adocpdf-theme` takes the six theme limits and `font-families`,
-      `font-files` and `font-fallbacks` from `ThemeLimits`, and its constants
-      go. Verified by a test for each limit, set low and set high, for a
-      document theme (reported, default used) and a section theme (stopped).
-      A further test checks that a limit the default theme itself passes
-      stops the render (design D5).
-- [ ] 2.3 Count `font-faces` when the themes are loaded, as a theme limit
+- [ ] 2.2 `adocpdf-theme` takes every theme and font limit and `toc-leader`
+      from `ThemeLimits`, and its constants go. Verified by a test for each
+      limit, set low and set high.
+- [ ] 2.3 Replace a theme past any limit instead of stopping (design D8): the
+      document's by the default theme, a section's by the document's.
+      Verified by a test for each scenario of "A theme past a limit is
+      replaced", "A refused section theme's spending counts" and "The
+      default theme past a limit stops the render", for a limit of each
+      kind. The tests that a section theme past a limit stops the render
+      are changed to expect the document's theme and a report, and the
+      tests that a theme or font file too large stops the render are
+      changed to expect the fallback.
+- [ ] 2.4 Count `font-faces` when the themes are loaded, as a theme limit
       (design D4). The renderer keeps its backstop against `RenderLimits`.
       Verified by tests that a document theme past the faces is reported
-      and the default used, and that a section theme past them stops the
-      render. A further test hands the renderer a plan past its limit
+      and the default used, and that a section theme past them is replaced
+      by the document's. A further test hands the renderer a plan past its limit
       directly.
 
 ## 3. The command line

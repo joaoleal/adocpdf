@@ -48,6 +48,22 @@ and how to raise it.
 
 ## ADDED Requirements
 
+### Requirement: Settling conditionals is bounded by a limit that can be set
+
+The system SHALL settle a document's conditionals at most as many times as
+the render's `conditional-rounds` limit, 16 by default, as it does today
+with a fixed 16. The limit SHALL be set as any other.
+
+#### Scenario: More rounds allowed
+
+- **WHEN** a document is rendered with `--limit conditional-rounds=32`
+- **THEN** its conditionals are settled up to 32 times
+
+#### Scenario: No rounds given
+
+- **WHEN** a document is rendered without that limit
+- **THEN** its PDF is byte-identical to the one rendered before this change
+
 ### Requirement: A render's limits are set from outside it
 
 The system SHALL take each configurable limit of a render from the request,

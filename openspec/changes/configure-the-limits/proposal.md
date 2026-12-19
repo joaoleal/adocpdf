@@ -13,8 +13,13 @@ which has none of them. On 2026-12-19 the user decided:
   must not be able to raise them.
 - **A font limit falls back to the default theme**, as the other theme limits
   do.
-- **The leader of a table of contents keeps its fixed limit of 100
-  characters.**
+- **A section theme past any limit is replaced by the document's theme**, and
+  reported; the render does not stop.
+- **The limits that were fixed before the reviews become configurable too**:
+  the size of a theme file, the files of a theme, its depth, its YAML
+  events, the length of an expression, the size of a font file and of all
+  fonts, the rounds of settling conditionals, and the 100 characters of a
+  contents entry's leader.
 - **`:warning-caption!:` prints `WARNING`, and angle brackets in a caption are
   printed as typed.** Both stay as they are now.
 - **Combining marks copied twice from the PDF are left to the engine.** They
@@ -37,14 +42,17 @@ which has none of them. On 2026-12-19 the user decided:
   `more than 2000 attribute entries (2100); raise it with --limit
   attribute-entries=N`.
 - **The faces a render may need become a theme limit.** They are counted when
-  the themes are loaded, with the families and the font files. A document
-  theme that passes any font limit is reported and the default theme is used.
-  A section theme stops the render, as for the other theme limits.
+  the themes are loaded, with the families and the font files.
+- **A theme past a limit is replaced, never fatal.** The document's theme is
+  replaced by the default, and a section's by the document's. Both are
+  reported. The render stops only if the default theme itself passes a
+  limit. This now holds for the sizes of theme and font files too, which
+  stopped the render before.
 - **`docs/asciidoctor-pdf-differences.md` records the decisions.**
-  - The leader limit, the unset caption and the angle brackets move to *Kept
-    on purpose*, approved 2026-12-19.
-  - The limits on themes, fonts, references and entries become one approved
-    entry, *A render's limits can be configured*.
+  - The unset caption and the angle brackets move to *Kept on purpose*,
+    approved 2026-12-19.
+  - Every limit, the leader's included, becomes one approved entry, *A
+    render's limits can be configured*.
   - The doubled combining marks become an engine entry under *Open problems*.
 
 ## Non-goals
@@ -53,11 +61,10 @@ which has none of them. On 2026-12-19 the user decided:
   key changes one.
 - **No environment variable.** It is state the user cannot see in the command,
   and the project reads none.
-- **The limits that were approved as fixed are not made configurable.**
-  - A theme file of 1 MiB, 32 files to a theme, and 64 levels.
-  - 100,000 YAML events.
-  - A font file of 32 MiB, and 128 MiB of fonts together.
-  - The 16 rounds of settling conditionals, and the leader of 100 characters.
+- **The structural ceilings are not made configurable**: the depth of
+  groups and blocks that follow the parser's own depth of 32, and the depth
+  of boxes that follows the engine's 64 elements. Raising them could not
+  help, and could break the engine.
 - **No WASM binding.** `adocpdf-wasm` is empty and stays so. Only the shape it
   will take is settled here.
 - **No change to what is counted**, nor to when a limit applies. Only where
@@ -80,5 +87,5 @@ which has none of them. On 2026-12-19 the user decided:
 - `document-rendering`: the limits on what a document stands for take their
   values from the request.
 - `theming`: the limits on loading themes, on the work of applying them and on
-  fonts take their values from the request. A font limit, faces included,
-  falls back to the default theme.
+  fonts take their values from the request. A theme past any limit is
+  replaced: the document's by the default, a section's by the document's.

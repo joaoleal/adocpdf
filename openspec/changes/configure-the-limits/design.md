@@ -1,9 +1,9 @@
 ## Context
 
-Thirteen limits bound what one render may cost. The reviews of the
-default-look branch put them in, and the user approved them on 2026-12-19 on
-the condition that they can be changed. Today each is a constant in the crate
-that applies it:
+Twenty-two limits bound what one render may cost. The first thirteen were
+added by the reviews of the default-look branch; the other nine were there
+before. On 2026-12-19 the user approved all of them on the condition that
+they can be changed. Today each is a constant in the crate that applies it:
 
 | Name | Default | Where today | What passing it does |
 |---|---|---|---|
@@ -20,10 +20,30 @@ that applies it:
 | `font-files` | 256 | `adocpdf-theme` `catalog::MAX_FONT_FILES` | theme limit |
 | `font-faces` | 256 | `adocpdf-typst` `fonts::MAX_FACES` | render stopped, today |
 | `font-fallbacks` | 16 | `adocpdf-theme` `catalog::MAX_FALLBACKS` | the rest reported |
+| `theme-file-size` | 1 MiB | `adocpdf-theme` `library::THEME_LIMIT` | render stopped, today |
+| `theme-files` | 32 | `adocpdf-theme` `library::MAX_FILES` | render stopped, today |
+| `theme-depth` | 64 | `adocpdf-theme` `yaml::MAX_DEPTH` | theme limit |
+| `theme-events` | 100,000 | `adocpdf-theme` `yaml::MAX_EVENTS` | theme limit |
+| `theme-expression` | 1,000 | `adocpdf-theme` `arithmetic::MAX_EXPRESSION` | value reported, today |
+| `font-file-size` | 32 MiB | `adocpdf-theme` `catalog::FONT_LIMIT` | render stopped, today |
+| `font-total-size` | 128 MiB | `adocpdf-theme` `catalog::TOTAL_LIMIT` | render stopped, today |
+| `conditional-rounds` | 16 | `adocpdf-asciidoc` `parser::MOST_ROUNDS` | settling ends |
+| `toc-leader` | 100 | `adocpdf-theme` `model::MAX_LEADER` | reported, shipped leader kept |
 
 "Theme limit" means what D1, D11 and D20 of `settle-the-default-look-review`
 made of it: a document theme past the limit is reported and the default
-theme used; a section theme past it stops the render.
+theme used; a section theme past it stops the render. The user changed the
+second half on 2026-12-19 (D8).
+
+Three constants are left out, because they are not costs a user could
+choose to pay. Raising them could break the engine or the parser, and
+lowering them only loses content:
+
+- `MOST_GROUPS` (8) and `MOST_NESTING` (64) in `reading/blocks.rs` follow the
+  parser's own depth of 32 blocks;
+- `DEEPEST` (30) in `boxes.rs` follows the engine's 64 nested elements.
+
+They are noted here so that nobody takes them for forgotten.
 
 The user's condition is that the limits are "configurable, not through the
 theme". The coordinator of the work added three more conditions:
@@ -44,9 +64,7 @@ theme". The coordinator of the work added three more conditions:
 
 **Non-goals**
 
-- Making configurable the limits the user approved as fixed: the theme file,
-  font file and YAML limits, the rounds of settling conditionals, and the
-  leader.
+- The three structural ceilings named above.
 - A WASM binding.
 - Changing what is counted.
 
@@ -57,9 +75,11 @@ theme". The coordinator of the work added three more conditions:
 use them:
 
 - `DocumentLimits`: `reference_growth`, `reference_estimate`,
-  `attribute_entries`.
+  `attribute_entries`, `conditional_rounds`.
 - `ThemeLimits`: `applications`, `text`, `file_text`, `values`, `terms`,
-  `stored`, `families`, `files`, `faces` and `fallbacks`.
+  `stored`, `families`, `files`, `faces`, `fallbacks`, `file_size`,
+  `files_per_theme`, `depth`, `events`, `expression`, `font_file_size`,
+  `font_total_size` and `leader`.
 - `RenderLimits`: `faces`, the renderer's backstop (D4).
 
 Each field is a `usize` or a `u64` byte count. `Limits::default()` holds
@@ -96,7 +116,7 @@ rendering untrusted input may want exactly that.
 can be represented. The command line's parse is where text becomes a number.
 
 **D3. The command line has one repeatable option, `--limit NAME=VALUE`.**
-The other way is one option per limit, thirteen of them. That would double
+The other way is one option per limit, twenty-two of them. That would double
 the length of `--help`, and every new limit would add another. One option
 keeps the names in a single table, the one in `docs/theming.md` and `--help`,
 and it is checked as one. Under D1 the names belong to the composition root,
@@ -144,8 +164,8 @@ have used. That is the price of deciding before layout. With a default of
 
 `adocpdf-theme` counts the faces with the families and files. A document
 theme past the limit is reported and the default is used; a section theme
-past it stops the render. The renderer keeps its own count against
-`RenderLimits::faces` as a backstop. It stops the render with
+past it is replaced by the document's theme (D8). The renderer keeps its
+own count against `RenderLimits::faces` as a backstop. It stops the render with
 `LayoutFailed` if the two counts ever disagree, and a test reaches it by
 handing the renderer a plan directly.
 
@@ -154,6 +174,34 @@ lowers a theme limit below what the default theme needs (it takes 266
 values) has left the fallback nowhere to go. The render stops, naming the
 default theme and the limit. Falling back to nothing, or to a theme without
 fonts, would produce a PDF nobody asked for.
+
+**D8. A section theme past a limit is replaced by the document's theme.**
+The user decided on 2026-12-19 that a section theme past any limit does not
+stop the render. Its section is set in the theme the document is set in,
+which is the default theme if the document's own was replaced. It is
+reported, naming the theme and the limit. This applies to every theme limit,
+the seven fixed ones included.
+
+Two of those seven stopped the render even for the document theme: the size
+of a theme file and the number of files in a theme. So did the font file
+sizes. They now follow the same rule: the document theme is replaced by the
+default, and a section theme by the document's. That changes the approved
+entry "Theme files and fonts have size limits", whose record says "no PDF".
+It is **put to the user**, since keeping two rules for theme limits would be
+harder to explain than one.
+
+What a refused theme spent:
+
+- **A section theme's spending stays counted.** Each section can name its own
+  theme. If spending were given back, a thousand section themes could each
+  spend a whole limit, and the limits would bound nothing.
+- **A document theme's spending is given back**, as D20 of
+  `settle-the-default-look-review` already does. It happens once per render,
+  and the default theme must have the room it needs.
+
+A section theme that names a file outside the project root, or a font that
+cannot be read, still stops the render. Those are not limits: they are
+errors in what the author asked for.
 
 **D6. The messages name the option.** Each error and each report that names a
 limit says how to raise it, for example:
@@ -171,11 +219,11 @@ will say it its own way.
 changes as follows:
 
 - **Kept on purpose, approved 2026-12-19:**
-  - "The dots of a contents entry are at most 100 characters";
   - "A caption attribute that is unset", as now, `WARNING`;
   - "Angle brackets in a caption", as now, printed as typed.
 - **One approved entry**, "A render's limits can be configured", in place of
-  the six undecided ones:
+  the seven undecided ones:
+  - "The dots of a contents entry are at most 100 characters";
   - "A render applies at most 256 theme files, and 8 MiB of theme text";
   - "A theme file stands for at most 4 MiB of text";
   - "The work of applying a render's themes is bounded";
@@ -183,16 +231,18 @@ changes as follows:
   - "A document's text may outgrow its source by 1 MiB";
   - "A document has at most 2,000 attribute entries".
 
-  The new entry gives the table of names and defaults, and is approved
-  2026-12-19.
+  The new entry gives the table of names and defaults, says what passing
+  each does (D8), and is approved 2026-12-19. The kept entry "Theme files and
+  fonts have size limits" is folded into it, its change of effect flagged as
+  put to the user.
 - **"Combining marks are copied twice"** moves to *Open problems*. It says
   the fault is the engine's (typst-pdf 0.15.1, krilla 0.8.2), that the
   project waits for the engine, and that no issue has been filed.
 - **The count of undecided entries** follows what is left.
 
-The line-spacing entry ("A line of nothing but code") and the stand-ins
-belong to other work. Line spacing is in `fill-and-space-lines-as-the-reference-does`.
-The stand-ins wait for the user's choice between the options put to them.
+The line-spacing entry ("A line of nothing but code") is in
+`fill-and-space-lines-as-the-reference-does`, and the stand-ins in
+`keep-the-stand-in-fonts-whole`.
 
 ## Boundaries
 
