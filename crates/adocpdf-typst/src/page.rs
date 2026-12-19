@@ -8,6 +8,7 @@ use adocpdf_core::style::{Color, Factor, TextStyle};
 use adocpdf_core::theme::Theme;
 use adocpdf_domain::document_plan::{PageMark, PageStart, Pagination};
 
+use crate::divisions::EDGES;
 use crate::markup::string_literal;
 use crate::style::{Arguments, Styles, color, half_leading, listed, points, strokes_across};
 
@@ -69,29 +70,13 @@ pub(crate) fn pagination(
         "#let foot(across, before, after, below) = {}",
         drawn.unwrap_or_else(|| "none".to_owned())
     );
-    out.push_str(DIVISIONS);
+    // Where the text of a page begins and ends, marked for the dashes drawn
+    // where a page divides a box: see `crate::divisions`.
+    let _ = writeln!(
+        out,
+        "#let edges(first, last) = [#metadata((first, last))<{EDGES}>]"
+    );
 }
-
-/// What the edges of a box look like where a page divides it.
-///
-/// Only once everything is laid out is it known which boxes are divided, so
-/// each one that is says so at its end, and each page draws what is on it.
-const DIVISIONS: &str = "\
-#let divided = state(\"divided\", ())
-#let divisions(first, last) = context {
-  let at = here().page()
-  for cut in divided.final() {
-    let dashes(down) = place(
-      top + left,
-      dx: cut.left,
-      dy: down,
-      line(length: cut.right - cut.left, stroke: cut.stroke),
-    )
-    if at > cut.from and at <= cut.to { dashes(first + cut.shift) }
-    if at >= cut.from and at < cut.to { dashes(last - cut.shift) }
-  }
-}
-";
 
 /// The room the footer's text has, of the `height` below its rule, and how
 /// its letters are set. The room is measured once, as Asciidoctor PDF
@@ -209,7 +194,7 @@ pub(crate) fn set(out: &mut String, theme: &Theme) {
         "#set page(width: {width}, height: {height}, \
          margin: (top: {top}, right: {right}, bottom: {bottom}, left: {left}), fill: {background}, \
          footer-descent: 0pt, footer: foot({width}, {left}, {right}, {bottom}), \
-         foreground: divisions({top}, {height} - {bottom}))"
+         foreground: edges({top}, {height} - {bottom}))"
     );
 }
 

@@ -64,9 +64,6 @@ pub(crate) fn dirs_of(theme_dir: Option<&Path>) -> Vec<FontDir> {
     )
 }
 
-/// `fonts` with the stand-ins for Helvetica, Times and Courier, for each of
-/// them it has no faces for of its own: a catalog that gives one of these
-/// names files wins.
 /// `fonts`, with where `settings` name each family it does not have, so that
 /// text set in one can be refused saying where. A stand-in and a typeface
 /// every PDF reader has are not missing.
@@ -94,6 +91,9 @@ pub(crate) fn with_places_named(mut fonts: FontCatalog, settings: &Settings) -> 
     fonts
 }
 
+/// `fonts` with the stand-ins for Helvetica, Times and Courier, for each of
+/// them it has no faces for of its own: a catalog that gives one of these
+/// names files wins.
 pub(crate) fn with_stand_ins(mut fonts: FontCatalog) -> FontCatalog {
     for (name, file) in shipped::STAND_INS {
         let Ok(family) = FontFamily::new(name) else {

@@ -19,20 +19,7 @@
     place(top + left, dx: 1pt, dy: edge + 6.125pt, block(width: across - before - after - 2pt, height: 23.875pt, align((if calc.odd(number) { right } else { left }) + top, text(font: ("Noto Serif", "DejaVu Sans"), size: 9pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 9.612pt, bottom-edge: -2.628pt, numbering(pattern, number)))))
   }
 }
-#let divided = state("divided", ())
-#let divisions(first, last) = context {
-  let at = here().page()
-  for cut in divided.final() {
-    let dashes(down) = place(
-      top + left,
-      dx: cut.left,
-      dy: down,
-      line(length: cut.right - cut.left, stroke: cut.stroke),
-    )
-    if at > cut.from and at <= cut.to { dashes(first + cut.shift) }
-    if at >= cut.from and at < cut.to { dashes(last - cut.shift) }
-  }
-}
-#set page(width: 595.28pt, height: 841.89pt, margin: (top: 36pt, right: 48.24pt, bottom: 48.24pt, left: 48.24pt), fill: auto, footer-descent: 0pt, footer: foot(595.28pt, 48.24pt, 48.24pt, 48.24pt), foreground: divisions(36pt, 841.89pt - 48.24pt))
+#let edges(first, last) = [#metadata((first, last))<page-edges>]
+#set page(width: 595.28pt, height: 841.89pt, margin: (top: 36pt, right: 48.24pt, bottom: 48.24pt, left: 48.24pt), fill: auto, footer-descent: 0pt, footer: foot(595.28pt, 48.24pt, 48.24pt, 48.24pt), foreground: edges(36pt, 841.89pt - 48.24pt))
 
 --- skipped ---

@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #par("A " + underline(evade: false, offset: 1.25pt, stroke: 1pt + rgb("#333333"), "underlined") + " and " + strike(offset: -3.3642pt, stroke: 1pt + rgb("#333333"), "struck") + " span.")
 #v(12.75pt, weak: true)
 #par("A " + text(size: 12.6pt, "larger") + " and " + text(size: 8.4pt, "smaller") + " span.")

@@ -782,8 +782,8 @@ impl<'r> Mapper<'r> {
 
     /// Reports an attribute that asks for something nothing here does.
     fn report_attribute(&mut self, entry: &Attribute<'_>) {
-        if settings::goes_unhonoured(entry) {
-            self.skip(format!("attribute {:?}", name_of(entry)), entry.span());
+        if let Some(construct) = settings::unhonoured(entry) {
+            self.skip(construct, entry.span());
         }
     }
 
@@ -1372,9 +1372,27 @@ impl<'r> Mapper<'r> {
                     self.children(admonition.child_blocks())
                 };
 
-                self.titled(block, Block::Admonition(Admonition::new(kind, body)))
+                let caption = self.admonition_caption(kind, block);
+                let admonition = Admonition::new(kind, body).with_caption(caption);
+                self.titled(block, Block::Admonition(admonition))
             }
         }
+    }
+
+    /// What an admonition is labelled with: its own `caption`, or the
+    /// document's caption for its kind where it stands, or the caption of its
+    /// kind. Text and nothing else, as in Asciidoctor PDF, which prints a
+    /// caption's `*` and `<` as they are.
+    fn admonition_caption(&mut self, kind: AdmonitionKind, block: &SourceBlock<'_>) -> InlineText {
+        let own = block
+            .attrlist()
+            .and_then(|attrlist| attrlist.named_attribute("caption"))
+            .map(|caption| caption.value().to_owned());
+        let name = format!("{}-caption", kind.caption().to_ascii_lowercase());
+        let caption = own
+            .or_else(|| self.current.value(&name).map(str::to_owned))
+            .unwrap_or_else(|| kind.caption().to_owned());
+        self.plain(&caption)
     }
 
     /// Maps a quotation, prose or verse, with whatever attribution it carries.

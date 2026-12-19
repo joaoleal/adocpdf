@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #par("A " + "visible term" + " and a " + " here.")
 #v(12.75pt, weak: true)
 #par("Macro " + "visible two" + " and " + ".")

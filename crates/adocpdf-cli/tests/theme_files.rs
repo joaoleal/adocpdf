@@ -775,3 +775,208 @@ fn a_file_that_is_not_a_font_stops_nothing_where_no_text_is_set_in_it() {
     rendered.succeeded();
     assert!(rendered.skipped().is_empty(), "{}", rendered.report);
 }
+
+/// A theme of 32 files: the default, and `a.yml` 30 times, which has an
+/// unknown key.
+fn insisting(project: Project, name: &str) -> Project {
+    let again = vec!["'./a.yml !important'"; 30].join(", ");
+    project
+        .with(
+            &format!("themes/{name}-theme.yml"),
+            &format!("extends: [default, {again}]\n"),
+        )
+        .with("themes/a.yml", "unknown-key: 1\n")
+}
+
+#[test]
+fn a_problem_two_section_themes_share_is_reported_once() {
+    let project = insisting(insisting(Project::new(), "one"), "two").with(
+        "doc.adoc",
+        &format!(
+            "= Title\n{IN_THEMES}\n[theme=one]\n== One\n\nText.\n\n[theme=two]\n== Two\n\nText.\n"
+        ),
+    );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    let unknown = rendered
+        .skipped()
+        .into_iter()
+        .filter(|line| line.contains("unknown_key"))
+        .count();
+    assert_eq!(unknown, 1, "{}", rendered.report);
+}
+
+#[test]
+fn section_themes_that_apply_too_many_files_stop_the_render_naming_the_limit() {
+    let names = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
+    let mut project = Project::new();
+    let mut source = format!("= Title\n{IN_THEMES}\n");
+    for name in names {
+        project = insisting(project, name);
+        let _ = write!(source, "[theme={name}]\n== {name}\n\nText.\n\n");
+    }
+    let project = project.with("doc.adoc", &source);
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered.report.contains("more than 256"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_document_theme_that_insists_on_a_large_file_renders_in_seconds() {
+    let keys: String = (0..49_000).fold(String::new(), |mut keys, key| {
+        let _ = writeln!(keys, "k{key}: 1");
+        keys
+    });
+    let again = vec!["'./a.yml !important'"; 31].join(", ");
+    let project = Project::new()
+        .with("a.yml", &keys)
+        .with("t0.yml", &format!("extends: [{again}]\n"))
+        .with("doc.adoc", "= S\n:pdf-theme: t0.yml\n\nx\n");
+
+    let started = std::time::Instant::now();
+    let rendered = project.render(&[]);
+
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    rendered.succeeded();
+    assert!(
+        rendered.report.contains("more than 8388608 bytes"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_leader_of_450_kb_is_reported_with_the_limit_and_the_render_ends() {
+    let mut source = String::from("= Title\n:toc:\n:pdf-theme: long.yml\n\n");
+    for heading in 0..50 {
+        let _ = write!(source, "== Heading {heading}\n\nText.\n\n");
+    }
+    let project = Project::new()
+        .with(
+            "long.yml",
+            &format!(
+                "extends: default\ntoc:\n  dot-leader-content: '{}'\n",
+                ". ".repeat(225_000)
+            ),
+        )
+        .with("doc.adoc", &source);
+
+    let started = std::time::Instant::now();
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    assert!(
+        rendered.report.contains(
+            "theme key \"toc_dot_leader_content\", which is 450000 characters long, \
+             more than the 100 it may be"
+        ),
+        "{}",
+        rendered.report
+    );
+}
+
+#[cfg(unix)]
+impl Project {
+    /// Makes a named pipe at `path` within the project, with the system's
+    /// `mkfifo`, which needs no `unsafe` call from the test.
+    fn with_pipe(self, path: &str) -> Self {
+        let at = self.root.join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let status = Command::new("mkfifo").arg(&at).status().unwrap();
+        assert!(status.success(), "mkfifo made {}", at.display());
+        self
+    }
+
+    /// Renders `document`, and if it has not ended within 30 seconds, writes
+    /// nothing into every pipe in `pipes` so that a render waiting on one
+    /// ends, and fails the test: a pipe must never be opened.
+    fn render_beside_pipes(&self, document: &str, extra: &[&str], pipes: &[&str]) -> Rendered {
+        std::thread::scope(|scope| {
+            let (done, finished) = std::sync::mpsc::channel();
+            scope.spawn(move || done.send(self.render_document(document, extra)));
+            finished
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .unwrap_or_else(|_| {
+                    for pipe in pipes {
+                        drop(
+                            fs::OpenOptions::new()
+                                .write(true)
+                                .open(self.root.join(pipe)),
+                        );
+                    }
+                    panic!("the render waited on a pipe");
+                })
+        })
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_document_that_is_a_pipe_is_refused_without_being_opened() {
+    let project = Project::new().with_pipe("doc.adoc");
+
+    let rendered = project.render_beside_pipes("doc.adoc", &[], &["doc.adoc"]);
+
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered.report.contains("it is not a regular file"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_theme_that_is_a_pipe_is_reported_and_the_default_is_used() {
+    let project = Project::new().with_pipe("themes/pipe-theme.yml").with(
+        "doc.adoc",
+        &document(&format!("{IN_THEMES}:pdf-theme: pipe")),
+    );
+
+    let rendered = project.render_beside_pipes("doc.adoc", &[], &["themes/pipe-theme.yml"]);
+
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(line.contains("it is not a regular file"), "{line}");
+    assert!(line.contains("the default theme is used"), "{line}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_font_that_is_a_pipe_stops_the_render_naming_it() {
+    let project = Project::new()
+        .with(
+            "themes/piped-theme.yml",
+            "extends: default\nfont:\n  catalog:\n    T: piped.ttf\nbase:\n  font-family: T\n",
+        )
+        .with_pipe("fonts/piped.ttf")
+        .with(
+            "doc.adoc",
+            &document(&format!(
+                "{IN_THEMES}:pdf-theme: piped\n:pdf-fontsdir: {{docdir}}/fonts"
+            )),
+        );
+
+    let rendered = project.render_beside_pipes("doc.adoc", &[], &["fonts/piped.ttf"]);
+
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered.report.contains("fonts/piped.ttf"),
+        "{}",
+        rendered.report
+    );
+    assert!(
+        rendered.report.contains("it is not a regular file"),
+        "{}",
+        rendered.report
+    );
+}

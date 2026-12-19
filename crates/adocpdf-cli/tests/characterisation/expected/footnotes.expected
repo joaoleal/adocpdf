@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #par("A sentence." + "[1]" + " Another." + "[2]" + " Again." + "[2]")
 
 --- skipped ---

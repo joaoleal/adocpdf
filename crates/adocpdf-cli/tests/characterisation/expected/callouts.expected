@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
 #v(11pt)
 #{
@@ -7,12 +7,7 @@
   set par(leading: 1.375pt, justify: false)
   raw(block: true, lang: none, "puts \"hello\" 1\nexit 2")
 }
-#place(right, dx: 11pt, context {
-  let (from, to) = (locate(<box-1>).position(), here().position())
-  if from.page != to.page {
-    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
-  }
-})
+#place(right, dx: 11pt, [#metadata(1)<box-end>])
 ]))<box-1>#v(12pt, weak: true)
 #list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
 list.item([

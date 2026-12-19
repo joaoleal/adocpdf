@@ -123,7 +123,7 @@ fn a_concatenated_strong_run_is_actually_bold() {
 
 use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
 use adocpdf_domain::document_plan::{LayoutPlan, plan_document};
-use adocpdf_typst::emitter::emit;
+use adocpdf_typst::emitter::{MIDDLE_DOTS_KEEP_THEIR_WIDTH, emit};
 
 /// A paragraph that the two line breakers lay out differently.
 ///
@@ -206,13 +206,34 @@ fn no_language_is_named_unless_the_theme_names_one() {
     let named: Vec<&str> = markup
         .lines()
         .filter(|line| line.contains("lang:"))
-        .filter(|line| !line.starts_with("#show regex(\"\\u{b7}{2,}\")"))
+        .filter(|line| format!("{line}\n") != MIDDLE_DOTS_KEEP_THEIR_WIDTH)
         .collect();
     assert!(
         named.is_empty(),
         "a language nobody asked for would turn on hyphenation nobody asked for: {named:?}"
     );
     assert!(markup.contains("hyphenate: false"), "{markup}");
+}
+
+/// The markup of `count` example blocks.
+fn examples(count: usize) -> String {
+    use adocpdf_asciidoc::parser::AsciidocParser;
+    use adocpdf_domain::ports::DocumentParser;
+
+    let source: String = (0..count).map(|_| "====\nText.\n====\n\n").collect();
+    let outcome = AsciidocParser::new()
+        .parse(&source, "examples.adoc", Date::new(2026, 8, 20).unwrap())
+        .expect("the source parses");
+    emitted(&plan_document(&outcome.document, &themes()).expect("the document plans"))
+}
+
+#[test]
+fn a_box_brings_no_script_of_its_own() {
+    // A piece of script in a box costs the engine work on every pass, and
+    // thousands of boxes made a document several times slower to lay out.
+    let scripts = |markup: &str| markup.matches("context").count();
+
+    assert_eq!(scripts(&examples(30)), scripts(&examples(1)));
 }
 
 /// The whole path: source through the parser, plan, emitter and engine.

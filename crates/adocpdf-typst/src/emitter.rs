@@ -27,6 +27,7 @@ use adocpdf_core::title::Title;
 use adocpdf_core::typography::FontFamily;
 use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, Listing, PlanItem};
 
+use crate::boxes::Cut;
 use crate::fonts::Fonts;
 use crate::inline::{Formatting, Inline, Word, words};
 use crate::markup::string_literal;
@@ -40,13 +41,16 @@ const SUBTITLE_ROLE: &str = "subtitle";
 const LEAD_ROLE: &str = "lead";
 
 /// A plan as engine source, and what that source needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Emitted {
     /// The engine source.
     pub markup: String,
     /// Every face it sets text in. The engine takes another, without a word,
     /// for one that is missing, so whoever compiles it looks first.
     pub faces: BTreeSet<(FontFamily, FontStyle)>,
+    /// What is drawn where a page divides each box the source labels, by the
+    /// number in its label, less one.
+    pub(crate) cuts: Vec<Cut>,
 }
 
 /// Renders a plan as engine source, to be set in `fonts`.
@@ -63,7 +67,7 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
         owed: Owed::default(),
         opens: false,
         nested: 0,
-        boxes: 0,
+        cuts: Vec::new(),
         gutter: None,
         padded: false,
         title_inside: None,
@@ -80,6 +84,7 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
     Emitted {
         markup: emitter.out,
         faces: styles.used(),
+        cuts: emitter.cuts,
     }
 }
 
@@ -88,15 +93,16 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
 const BLOCKS_STAND_APART_AS_TOLD: &str =
     "#set block(above: 0pt, below: 0pt)\n#set strong(delta: 0)\n";
 
-/// Middle dots side by side keep their width, as in the reference. The engine
-/// takes `·` for the punctuation of Chinese and Japanese and narrows each of
+/// Middle dots side by side keep their width, as in the reference.
+///
+/// The engine takes `·` for the punctuation of Chinese and Japanese and narrows each of
 /// two neighbours, in every language but the Chinese of Taiwan and Hong Kong,
 /// and no setting turns that off. So a run of them is set in that language,
 /// which changes nothing else about a dot: line breaking follows the
 /// paragraph's language and not the run's, nothing hyphenates a dot, and the
 /// dot is not Chinese script, so no space is put beside it. It applies to code
 /// too, which a wrapper around the content could not reach.
-const MIDDLE_DOTS_KEEP_THEIR_WIDTH: &str =
+pub const MIDDLE_DOTS_KEEP_THEIR_WIDTH: &str =
     "#show regex(\"\\u{b7}{2,}\"): set text(lang: \"zh\", region: \"TW\")\n";
 
 /// How the text around a block is set.
@@ -159,8 +165,9 @@ pub(crate) struct Emitter<'a> {
     pub(crate) opens: bool,
     /// Roughly how many elements the engine has opened around what comes next.
     pub(crate) nested: usize,
-    /// How many boxes with something to draw at a page's end there are so far.
-    pub(crate) boxes: usize,
+    /// What is drawn where a page divides each box with something to draw
+    /// there, so far, in the order of their numbers.
+    pub(crate) cuts: Vec<Cut>,
     /// The space below the box whose last paragraph comes next, which is kept
     /// on the page of that paragraph's last line.
     pub(crate) gutter: Option<f64>,
@@ -602,7 +609,7 @@ impl Emitter<'_> {
     /// That of a sidebar or of an admonition is inside it, so it waits.
     fn block_title(&mut self, text: &InlineText, next: Option<&PlanItem>) {
         if let Some(PlanItem::Group {
-            kind: GroupKind::Container(ContainerKind::Sidebar) | GroupKind::Admonition(_),
+            kind: GroupKind::Container(ContainerKind::Sidebar) | GroupKind::Admonition(..),
             ..
         }) = next
         {
@@ -696,7 +703,9 @@ impl Emitter<'_> {
         }
         self.depth += 1;
         match kind {
-            GroupKind::Admonition(admonition) => self.admonition(*admonition, children),
+            GroupKind::Admonition(admonition, caption) => {
+                self.admonition(*admonition, caption, children);
+            }
             GroupKind::Quotation {
                 kind,
                 attribution,

@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #par("Symbols © ® ™ here.")
 #v(12.75pt, weak: true)
 #par("A spaced — dash and an unspaced—dash.")

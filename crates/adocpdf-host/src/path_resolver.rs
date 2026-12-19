@@ -1,6 +1,7 @@
 //! Resolving paths against the real filesystem.
 
 use std::ffi::OsString;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -68,5 +69,14 @@ impl PathResolver for FilesystemPathResolver {
 
     fn is_directory(&self, path: &Path) -> bool {
         path.is_dir()
+    }
+
+    /// Asks after following links, as reading would. What does not exist,
+    /// or cannot be asked about, is not special: reading it fails on its own.
+    fn is_special(&self, path: &Path) -> bool {
+        fs::metadata(path).is_ok_and(|metadata| {
+            let kind = metadata.file_type();
+            !kind.is_file() && !kind.is_dir()
+        })
     }
 }

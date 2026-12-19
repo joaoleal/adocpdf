@@ -22,13 +22,16 @@ pub(crate) fn of(
 ) -> Vec<SkippedConstruct> {
     let mut reports = Vec::new();
     for value in meaningless {
-        reports.push(at(
-            &value.place,
-            format!(
-                "theme key {:?} with value {:?}, which means nothing to it",
-                value.key, value.value
-            ),
-        ));
+        let construct = value.why.as_ref().map_or_else(
+            || {
+                format!(
+                    "theme key {:?} with value {:?}, which means nothing to it",
+                    value.key, value.value
+                )
+            },
+            |why| format!("theme key {:?}, which is {why}", value.key),
+        );
+        reports.push(at(&value.place, construct));
     }
     for unknown in &settings.unknown {
         reports.push(at(

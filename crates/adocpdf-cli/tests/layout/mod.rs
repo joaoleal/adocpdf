@@ -26,13 +26,11 @@ use adocpdf_domain::ports::{
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::emitter::emit;
 use adocpdf_typst::fonts::Fonts;
-use adocpdf_typst::renderer::TypstRenderer;
-use adocpdf_typst::world::InMemoryWorld;
+use adocpdf_typst::renderer::{TypstRenderer, lay_out};
 use typst::foundations::Smart;
 use typst::layout::{Abs, Frame, FrameItem, Point};
 use typst::text::TextItem;
 use typst::visualize::{Geometry, Paint};
-use typst_layout::PagedDocument;
 
 /// A run of text as the engine placed it.
 ///
@@ -233,11 +231,7 @@ fn laid_out(document: &Document, themes: &ThemeSet) -> Vec<Page> {
     let today = a_date();
     let plan = plan_document(document, themes).expect("the fixture plans");
 
-    let fonts = fonts_of(&plan);
-    let world = InMemoryWorld::new(emit(&plan, &fonts).markup, fonts, today);
-    let document = typst::compile::<PagedDocument>(&world)
-        .output
-        .expect("the emitted markup compiles");
+    let document = lay_out(&plan, "layout.adoc", today).expect("the emitted markup compiles");
 
     document
         .pages()

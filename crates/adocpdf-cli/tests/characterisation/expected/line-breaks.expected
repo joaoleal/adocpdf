@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #par("line one" + linebreak() + "line two")
 #v(12.75pt, weak: true)
 #par("first" + linebreak() + "second" + linebreak() + "third")

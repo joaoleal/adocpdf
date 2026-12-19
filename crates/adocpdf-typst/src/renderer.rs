@@ -1,6 +1,6 @@
 //! Laying a plan out with the embedded engine and exporting PDF bytes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;
 
 use adocpdf_domain::document_plan::{LayoutPlan, PageMark, PageStart};
@@ -9,13 +9,14 @@ use adocpdf_domain::ports::{Date, DocumentRenderer, Rendered};
 use typst::diag::{EcoVec, SourceDiagnostic};
 use typst::foundations::Label;
 use typst::introspection::Introspector as _;
-use typst::layout::{Frame, FrameItem};
+use typst::layout::{Frame, FrameItem, Point};
 use typst::model::{Document as _, Numbering, NumberingPattern};
 use typst::utils::PicoStr;
 use typst_layout::{Page, PagedDocument};
 
 use adocpdf_core::fonts::FontCatalog;
 
+use crate::divisions;
 use crate::emitter::{Emitted, emit};
 use crate::fonts::Fonts;
 use crate::page::label_of;
@@ -52,18 +53,7 @@ impl DocumentRenderer for TypstRenderer {
         let fonts = Fonts::load(plan.fonts());
         let emitted = emit(plan, &fonts);
         ensure_faces(&emitted, &fonts, plan.fonts()).map_err(failed)?;
-        let world = InMemoryWorld::new(emitted.markup, fonts, today);
-
-        // Warnings are discarded rather than reported. Every one would be about
-        // markup this crate generated, not about anything the author wrote, so
-        // surfacing them would blame the author for our output.
-        let compiled = typst::compile::<PagedDocument>(&world);
-
-        let document = compiled
-            .output
-            .map_err(|diagnostics| failed(describe(&diagnostics)))?;
-
-        let document = labelled(&document, plan.pagination().counted_from);
+        let document = compiled(plan, emitted, fonts, today).map_err(failed)?;
         let mut missing = BTreeSet::new();
         for page in document.pages() {
             unprinted(&page.frame, &mut missing);
@@ -76,6 +66,40 @@ impl DocumentRenderer for TypstRenderer {
             missing: missing.into_iter().collect(),
         })
     }
+}
+
+/// The pages of `plan`, laid out, with what is drawn on them once everything
+/// is laid out and the labels a PDF viewer shows for them.
+///
+/// # Errors
+///
+/// Returns [`DomainError::LayoutFailed`], naming `origin`, where the engine
+/// cannot lay the plan out.
+pub fn lay_out(plan: &LayoutPlan, origin: &str, today: Date) -> Result<PagedDocument, DomainError> {
+    let fonts = Fonts::load(plan.fonts());
+    let emitted = emit(plan, &fonts);
+    compiled(plan, emitted, fonts, today).map_err(|reason| DomainError::LayoutFailed {
+        path: origin.to_owned(),
+        reason,
+    })
+}
+
+/// `emitted`, the source of `plan`, laid out in `fonts`.
+fn compiled(
+    plan: &LayoutPlan,
+    emitted: Emitted,
+    fonts: Fonts,
+    today: Date,
+) -> Result<PagedDocument, String> {
+    let world = InMemoryWorld::new(emitted.markup, fonts, today);
+    // Warnings are discarded rather than reported. Every one would be about
+    // markup this crate generated, not about anything the author wrote, so
+    // surfacing them would blame the author for our output.
+    let document = typst::compile::<PagedDocument>(&world)
+        .output
+        .map_err(|diagnostics| describe(&diagnostics))?;
+    let dashes = divisions::dashes(&document, &emitted.cuts);
+    Ok(labelled(&document, plan.pagination().counted_from, dashes))
 }
 
 /// Refuses text in a face no font has.
@@ -135,7 +159,11 @@ fn unprinted(frame: &Frame, missing: &mut BTreeSet<char>) {
 /// Done to the pages rather than in the markup because the engine changes a
 /// page's numbering only where a page begins, and the count can start in the
 /// middle of text that runs on over several.
-fn labelled(document: &PagedDocument, start: PageStart) -> PagedDocument {
+fn labelled(
+    document: &PagedDocument,
+    start: PageStart,
+    mut dashes: BTreeMap<usize, Vec<(Point, FrameItem)>>,
+) -> PagedDocument {
     let pattern = |pattern| {
         NumberingPattern::from_str(pattern)
             .ok()
@@ -144,17 +172,27 @@ fn labelled(document: &PagedDocument, start: PageStart) -> PagedDocument {
     let (counted, before) = (pattern("1"), pattern("i"));
     let first = first_page(document, start);
 
-    let pages = document.pages().iter().zip(1..).map(|(page, physical)| {
-        let (numbering, number) = match first {
-            Some(first) if physical >= first => (counted.clone(), physical - first + 1),
-            _ => (before.clone(), physical),
-        };
-        Page {
-            numbering,
-            number,
-            ..page.clone()
-        }
-    });
+    let pages = document
+        .pages()
+        .iter()
+        .zip(1..)
+        .enumerate()
+        .map(|(index, (page, physical))| {
+            let (numbering, number) = match first {
+                Some(first) if physical >= first => (counted.clone(), physical - first + 1),
+                _ => (before.clone(), physical),
+            };
+            let mut frame = page.frame.clone();
+            if let Some(items) = dashes.remove(&index) {
+                divisions::draw(&mut frame, items);
+            }
+            Page {
+                numbering,
+                number,
+                frame,
+                ..page.clone()
+            }
+        });
     PagedDocument::new(pages.collect(), document.info().clone())
 }
 

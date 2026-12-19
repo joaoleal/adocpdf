@@ -10,7 +10,8 @@ mod layout;
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{
-    AdmonitionKind, Block, BreakKind, ContainerKind, ListKind, QuotationKind, VerbatimKind,
+    AdmonitionKind, Block, BreakKind, ContainerKind, InlineText, ListKind, QuotationKind,
+    VerbatimKind,
 };
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
@@ -130,7 +131,10 @@ fn every_admonition_kind_is_recognised_in_paragraph_form() {
         };
 
         assert_eq!(admonition.kind(), expected);
-        assert_eq!(admonition.kind().label(), marker);
+        assert_eq!(
+            admonition.caption(),
+            &InlineText::new(admonition.kind().caption())
+        );
         assert_eq!(text_of(&Block::Admonition(admonition)), "Mind this.");
     }
 }
@@ -161,15 +165,11 @@ fn a_quote_carries_its_attribution_and_citation() {
 
     assert_eq!(quotation.kind(), QuotationKind::Quote);
     assert_eq!(
-        quotation
-            .attribution()
-            .map(adocpdf_core::InlineText::plain_text),
+        quotation.attribution().map(InlineText::plain_text),
         Some("Ursula K. Le Guin".to_owned())
     );
     assert_eq!(
-        quotation
-            .citation()
-            .map(adocpdf_core::InlineText::plain_text),
+        quotation.citation().map(InlineText::plain_text),
         Some("The Dispossessed".to_owned())
     );
 }
@@ -353,9 +353,7 @@ fn a_description_list_pairs_terms_with_descriptions() {
     assert_eq!(list.kind(), ListKind::Description);
     assert_eq!(list.items().len(), 2);
     assert_eq!(
-        list.items()[0]
-            .term()
-            .map(adocpdf_core::InlineText::plain_text),
+        list.items()[0].term().map(InlineText::plain_text),
         Some("first".to_owned())
     );
     assert!(text_of(&Block::List(list)).contains("the first thing"));

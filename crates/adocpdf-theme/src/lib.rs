@@ -42,7 +42,7 @@ use adocpdf_domain::ports::{
 };
 
 use crate::catalog::{FontDir, Fonts};
-use crate::library::{Found, Origin};
+use crate::library::{Found, Origin, Shelf};
 
 /// The theme of a document that names none.
 pub const DEFAULT: &str = "default";
@@ -77,7 +77,8 @@ impl ThemeRepository for ShippedThemes {
         files: &dyn ThemeFiles,
     ) -> Result<LoadedThemes, DomainError> {
         let places = Places::of(request);
-        let (name, found, mut skipped) = document_theme(request, &places, files)?;
+        let mut on_shelf = Shelf::new(files);
+        let (name, found, mut skipped) = document_theme(request, &places, &mut on_shelf)?;
         let mut fonts = Fonts::new(files);
         let catalog = fonts.add(
             FontCatalog::new(),
@@ -99,7 +100,7 @@ impl ThemeRepository for ShippedThemes {
         let mut catalog = catalog;
         for name in sections(request) {
             let Some((theme, with_its_fonts, refused)) =
-                section_theme(&name, &places, files, &mut fonts, catalog.clone())?
+                section_theme(&name, &places, &mut on_shelf, &mut fonts, catalog.clone())?
             else {
                 continue;
             };
@@ -110,9 +111,25 @@ impl ThemeRepository for ShippedThemes {
         }
         Ok(LoadedThemes {
             themes: themes.with_fonts(catalog::with_stand_ins(catalog)),
-            skipped,
+            skipped: once_each(skipped),
         })
     }
+}
+
+/// `skipped` with each report kept the first time only: themes that share a
+/// file share its problems, and one report of each is enough.
+fn once_each(skipped: Vec<SkippedConstruct>) -> Vec<SkippedConstruct> {
+    let mut seen = std::collections::BTreeSet::new();
+    skipped
+        .into_iter()
+        .filter(|report| {
+            seen.insert((
+                report.construct.clone(),
+                report.file.clone(),
+                report.location,
+            ))
+        })
+        .collect()
 }
 
 /// The names of the themes a section may have: those the sections name, and
@@ -190,7 +207,7 @@ impl Places {
 fn document_theme(
     request: &ThemeRequest,
     places: &Places,
-    files: &dyn ThemeFiles,
+    shelf: &mut Shelf<'_>,
 ) -> Result<(String, Found, Vec<SkippedConstruct>), DomainError> {
     let themes_dir = places.themes_dir.as_deref();
     let (name, origin, dir, asked) = match (&request.command_line, &request.theme) {
@@ -214,11 +231,14 @@ fn document_theme(
             (name.to_owned(), origin, dir, Asking::Nobody)
         }
     };
-    match library::load(&origin, dir.as_deref(), files, &asked.asker()) {
+    match library::load(&origin, dir.as_deref(), shelf, &asked.asker()) {
         Ok(found) => Ok((name, found, Vec::new())),
         Err(failure) => {
             let reason = failure.reason()?;
-            let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, files, DEFAULT)
+            // What the theme applied is not used, so it does not count, and
+            // the default is never refused for what it took.
+            shelf.forget_applied();
+            let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, shelf, DEFAULT)
                 .map_err(|failure| {
                 invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string()))
             })?;
@@ -268,13 +288,13 @@ impl Asking<'_> {
 fn section_theme(
     name: &str,
     places: &Places,
-    files: &dyn ThemeFiles,
+    shelf: &mut Shelf<'_>,
     fonts: &mut Fonts<'_>,
     catalog: FontCatalog,
 ) -> Result<Option<(Theme, FontCatalog, Vec<SkippedConstruct>)>, DomainError> {
     let (origin, dir) = Origin::find(name, places.themes_dir.as_deref());
     let asker = format!("section theme {name:?}");
-    let found = match library::load(&origin, dir.as_deref(), files, &asker) {
+    let found = match library::load(&origin, dir.as_deref(), shelf, &asker) {
         Ok(found) => found,
         Err(library::Failure::Missing(_)) => return Ok(None),
         Err(failure) => {

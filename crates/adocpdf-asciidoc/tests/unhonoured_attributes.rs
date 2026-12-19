@@ -308,15 +308,27 @@ fn what_a_document_asks_of_the_pages_or_the_theme_is_reported() {
     ] {
         let expected = [format!("attribute {name:?}")];
         assert_eq!(
-            skipped(&format!("= T\n:{name}: prepress\n\nBody.\n")),
+            skipped(&format!("= T\n:{name}: other\n\nBody.\n")),
             expected
         );
         assert_eq!(
-            skipped(&format!("= T\n\nBody.\n\n:{name}: prepress\n")),
+            skipped(&format!("= T\n\nBody.\n\n:{name}: other\n")),
             expected,
             "wherever it stands"
         );
     }
+}
+
+#[test]
+fn prepress_is_reported_with_what_of_it_is_not_done() {
+    assert_eq!(
+        skipped("= T\n:media: prepress\n\nBody.\n"),
+        [
+            "attribute \"media\" with value \"prepress\" (no blank page is added so that a \
+             chapter begins on a right-hand page, and pages do not alternate their inner and \
+             outer margins)"
+        ]
+    );
 }
 
 #[test]
@@ -372,10 +384,10 @@ fn what_a_header_asks_of_its_theme_is_handed_on_as_it_is_written() {
         .iter()
         .map(|skip| skip.construct.as_str())
         .collect();
-    assert_eq!(
-        reported,
-        ["attribute \"media\""],
-        "what media changes beside the theme is not done"
+    assert!(
+        reported.is_empty(),
+        "print picks the theme, and prints the address of a link, and links are \
+         reported each on its own: {reported:?}"
     );
 }
 

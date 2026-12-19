@@ -214,9 +214,10 @@ pub(crate) fn is_settled_by_the_header(name: &str) -> bool {
 /// What Asciidoctor PDF takes an attribute for, about the pages, the outline or
 /// the theme, and nothing here does.
 ///
-/// `media` picks the theme where the document names none, and that is all it
-/// does here: what it changes about links, index pages and the sides of
-/// pages is not done, so it is still reported.
+/// `media` picks the theme where the document names none. `print` does
+/// nothing more there but print the address of a link after its text, and
+/// links are reported each on its own; `prepress` does more, and is
+/// reported saying what (see [`PREPRESS`]).
 const UNHONOURED: [&str; 8] = [
     "back-cover-image",
     "front-cover-image",
@@ -240,13 +241,36 @@ const UNHONOURED_FAMILIES: [&str; 7] = [
     "title-page-",
 ];
 
+/// What of `:media: prepress` is not done.
+const PREPRESS: &str = "attribute \"media\" with value \"prepress\" (no blank page is added so \
+                        that a chapter begins on a right-hand page, and pages do not alternate \
+                        their inner and outer margins)";
+
+/// What to report of an attribute that asks for something nothing here acts
+/// on, or nothing where it asks for nothing of the kind.
+pub(crate) fn unhonoured(entry: &Attribute<'_>) -> Option<String> {
+    if !goes_unhonoured(entry) {
+        return None;
+    }
+    let name = name_of(entry);
+    Some(match entry.value() {
+        InterpretedValue::Value(value) if name == "media" && value == "prepress" => {
+            PREPRESS.to_owned()
+        }
+        _ => format!("attribute {name:?}"),
+    })
+}
+
 /// Whether an attribute asks for something that nothing here acts on.
-pub(crate) fn goes_unhonoured(entry: &Attribute<'_>) -> bool {
+fn goes_unhonoured(entry: &Attribute<'_>) -> bool {
     let name = name_of(entry);
     let asked = match entry.value() {
         InterpretedValue::Unset => false,
-        // What Asciidoctor PDF does when nobody asks.
-        InterpretedValue::Value(value) => !(name == "media" && value == "screen"),
+        // What Asciidoctor PDF does when nobody asks, and what is done here
+        // of print.
+        InterpretedValue::Value(value) => {
+            !(name == "media" && matches!(value.as_str(), "screen" | "print"))
+        }
         InterpretedValue::Set => true,
     };
     asked

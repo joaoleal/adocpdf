@@ -182,3 +182,50 @@ fn the_resolver_reports_directories_as_directories() {
     assert!(resolver.is_directory(temp.path()));
     assert!(!resolver.is_directory(&file));
 }
+
+/// Makes a named pipe at `path` with the system's `mkfifo`, which needs no
+/// `unsafe` call from the test.
+#[cfg(unix)]
+fn fifo_at(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo runs");
+    assert!(status.success(), "mkfifo made {}", path.display());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_resolver_reports_a_named_pipe_and_nothing_else_as_special() {
+    let temp = TempDir::new("is-special");
+    let file = temp.write("book.adoc", "= Title\n");
+    let pipe = temp.path().join("pipe.adoc");
+    fifo_at(&pipe);
+    let resolver = FilesystemPathResolver::new();
+
+    assert!(resolver.is_special(&pipe));
+    assert!(!resolver.is_special(&file));
+    assert!(!resolver.is_special(temp.path()));
+    assert!(!resolver.is_special(&temp.path().join("missing.adoc")));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_inside_the_root_is_refused_for_reading_without_opening_it() {
+    let temp = TempDir::new("fifo");
+    let pipe = temp.path().join("pipe.adoc");
+    fifo_at(&pipe);
+    let link = temp.path().join("link.adoc");
+    std::os::unix::fs::symlink(&pipe, &link).expect("can create a symlink");
+    let root = root_at(temp.path());
+
+    for path in [&pipe, &link] {
+        let error = SandboxedPath::readable(path, &root, &FilesystemPathResolver::new())
+            .expect_err("a pipe is not a file to read");
+
+        assert!(
+            matches!(error, DomainError::InputUnreadable { .. }),
+            "{error:?}"
+        );
+    }
+}

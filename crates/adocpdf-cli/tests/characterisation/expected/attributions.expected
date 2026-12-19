@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
 #v(3pt)
 #set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)

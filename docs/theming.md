@@ -42,6 +42,9 @@ Keys may be nested, flat or hyphenated: `base: {font-size: 12}`,
 by the reference's rules: lengths with units, arithmetic with spaced operators
 and `round`, `floor` and `ceil`, `$key` for a value set before, and colours
 however they are written. A colour is never read as a number or a comment.
+A merge key, `<<: *anchor`, merges as the reference's YAML reader merges: a map
+or a list of maps, the first of a list winning; a key written after the merge
+key wins over what it merges, and one written before it loses.
 
 ## Fonts
 
@@ -84,7 +87,17 @@ Theme and font files are read only from inside the project root, judged by
 where a path resolves; an escaping path stops the render and names what asked
 for it. A theme file may be 1 MiB, a theme 32 files and 64 levels deep, and
 100,000 values once aliases are expanded. A font may be 32 MiB, and all of a
-render's 128 MiB. A URL is never fetched.
+render's 128 MiB. A URL is never fetched. Only regular files are read.
+
+Each file is read once per render, however many themes name it. Applying one
+counts each time, though: a render applies at most 256 theme files, and at most
+8 MiB of theme text, counting a file once for every `!important` and every
+section theme that applies it. A document theme that goes over is reported and
+the default theme is used; a section theme that goes over stops the render.
+Every theme that ships comes to 14 KiB together. `toc_dot_leader_content` may
+be 100 characters; a longer value is reported and the shipped one kept. These
+limits are differences from the reference, put to the user in
+[asciidoctor-pdf-differences.md](asciidoctor-pdf-differences.md#not-decided-yet).
 
 ## Every key
 

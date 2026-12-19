@@ -14,7 +14,8 @@ use adocpdf_core::look::{
 };
 use adocpdf_core::presentation::Alignment;
 use adocpdf_core::style::{
-    Color, Decoration, DecorationLine, Distance, Edges, FontStyle, InlineLook, Size, TextChange,
+    Color, Decoration, DecorationLine, Distance, Edges, FontStyle, InlineLook, RuleStyle, Size,
+    TextChange,
 };
 use adocpdf_core::theme::{Theme, plain_theme};
 use adocpdf_core::typography::{LanguageTag, Typography};
@@ -161,10 +162,7 @@ fn look(reader: &Reader<'_>) -> Look {
         quote: quote(reader, "quote"),
         verse: quote(reader, "verse"),
         thematic_break: BreakLook {
-            // No colour of its own, no line.
-            rule: reader
-                .color("thematic_break_border_color")
-                .and_then(|_| reader.rule("thematic_break_border")),
+            rule: thematic_break(reader),
             padding: reader.edges("thematic_break_padding"),
         },
         list: list(reader),
@@ -450,6 +448,38 @@ fn title_page(reader: &Reader<'_>) -> TitlePageLook {
     }
 }
 
+/// The rule of a thematic break. The reference strokes it in the colour
+/// strokes have, black, where the theme gives none, and half a point thick
+/// where it gives no width; the colour every other border falls back on is
+/// not asked.
+fn thematic_break(reader: &Reader<'_>) -> Option<RuleStyle> {
+    let color = match reader.read("thematic_break_border_color", reader::paint) {
+        Some(color) => color?,
+        None => Color::BLACK,
+    };
+    let width = match reader.distance("thematic_break_border_width") {
+        Some(width) => width,
+        None => Distance::from_points(HAIRLINE).ok()?,
+    };
+    if width.points() <= 0.0 {
+        return None;
+    }
+    Some(RuleStyle {
+        width,
+        color,
+        style: reader.line_style("thematic_break_border"),
+    })
+}
+
+/// How thick, in points, the reference draws a rule it is given no width
+/// for.
+const HAIRLINE: f64 = 0.5;
+
+/// The most characters the leader of a table of contents may be. The
+/// reference has no limit; a leader is repeated along every entry, and one of
+/// hundreds of thousands of characters takes minutes and gigabytes to set.
+const MAX_LEADER: usize = 100;
+
 fn contents(reader: &Reader<'_>) -> ContentsLook {
     let mut leader = LeaderLook {
         text: reader.change(&["toc_dot_leader"]),
@@ -459,7 +489,7 @@ fn contents(reader: &Reader<'_>) -> ContentsLook {
     // The dots are upright unless a key says otherwise, whatever the entries
     // are.
     leader.text.style = leader.text.style.or(Some(FontStyle::Normal));
-    if let Some(content) = reader.text("toc_dot_leader_content") {
+    if let Some(content) = reader.text_of_at_most("toc_dot_leader_content", MAX_LEADER) {
         leader.content = content;
     }
     ContentsLook {
@@ -508,6 +538,7 @@ fn footer(reader: &Reader<'_>) -> FooterLook {
 mod tests {
     use std::rc::Rc;
 
+    use adocpdf_core::look::HeadingRank;
     use adocpdf_core::style::{FontStyle, LineStyle};
 
     use super::*;
@@ -593,6 +624,25 @@ mod tests {
     }
 
     #[test]
+    fn a_leader_of_more_than_100_characters_is_reported_and_the_shipped_one_kept() {
+        let at_most = look_of(&format!(
+            "toc:\n  dot-leader-content: '{}'\n",
+            "-".repeat(100)
+        ));
+        assert_eq!(at_most.contents.leader.content, "-".repeat(100));
+
+        let (look, meaningless) = changed(&format!(
+            "toc:\n  dot-leader-content: '{}'\n",
+            "-".repeat(101)
+        ));
+        assert_eq!(meaningless, [("toc_dot_leader_content".to_owned(), 2)]);
+        assert_eq!(
+            look.contents.leader.content,
+            look_of("toc:\n  indent: 15\n").contents.leader.content
+        );
+    }
+
+    #[test]
     fn a_border_with_a_thickness_for_each_side_has_square_corners() {
         let look = look_of("example:\n  border-width: [1, 0, 2, 0]\n  border-radius: 5\n");
         let frame = look.example.frame;
@@ -671,6 +721,29 @@ mod tests {
         assert_eq!(list.numeral.style, Some(FontStyle::Bold));
         assert_eq!(list.markers.disc.color, Some(Color::rgb(0, 0xFF, 0)));
         assert_eq!(list.markers.square.color, Some(RED));
+    }
+
+    #[test]
+    fn a_merged_brand_colours_a_heading_set_in_italic() {
+        let look = look_of(
+            "brand: &brand\n  font-color: FF0000\nheading:\n  <<: *brand\n  font-style: italic\n",
+        );
+
+        let heading = &look.headings.of(HeadingRank::CHAPTER).text;
+        assert_eq!(heading.color, Some(RED));
+        assert_eq!(heading.style, Some(FontStyle::Italic));
+    }
+
+    #[test]
+    fn a_thematic_break_without_a_colour_is_black_and_half_a_point_thick() {
+        let settings = library::settings("base").unwrap();
+        let reader = Reader::new(&settings);
+
+        let rule = look(&reader).thematic_break.rule.unwrap();
+
+        assert_eq!((rule.color, rule.width), (Color::BLACK, pt(0.5)));
+        let transparent = look_of("thematic-break:\n  border-color: transparent\n");
+        assert_eq!(transparent.thematic_break.rule, None);
     }
 
     #[test]

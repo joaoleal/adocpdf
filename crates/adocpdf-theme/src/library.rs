@@ -1,6 +1,6 @@
 //! Finding a theme, and every theme it extends.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
@@ -23,6 +23,14 @@ pub(crate) const MAX_FILES: usize = 32;
 
 /// How large one theme file may be.
 pub(crate) const THEME_LIMIT: u64 = 1 << 20;
+
+/// How many times one render may apply a theme file, counting every theme of
+/// its sections: eight themes of the most files one may have.
+pub(crate) const MAX_APPLIED: usize = 256;
+
+/// How much theme text one render may apply, counting every theme of its
+/// sections: eight files of the most one may hold.
+pub(crate) const MAX_APPLIED_BYTES: u64 = 8 << 20;
 
 /// Where a theme is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,7 +124,7 @@ pub(crate) fn settings(name: &str) -> Result<Settings, DomainError> {
     load(
         &Origin::Shipped(name.to_owned()),
         None,
-        &adocpdf_domain::ports::NoThemeFiles,
+        &mut Shelf::new(&adocpdf_domain::ports::NoThemeFiles),
         "a test",
     )
     .map(|found| found.settings)
@@ -126,21 +134,109 @@ pub(crate) fn settings(name: &str) -> Result<Settings, DomainError> {
     })
 }
 
-/// The theme at `origin`, and every theme it extends, reading an author's
-/// files from `files`. `dir` is where the themes it extends by name are.
+/// The files of the themes of one render: each read and parsed once,
+/// whatever extends it and however many themes name it, and what the render
+/// has applied of them.
+pub(crate) struct Shelf<'a> {
+    files: &'a dyn ThemeFiles,
+    read: BTreeMap<Origin, Result<Rc<Parsed>, Failure>>,
+    applied: usize,
+    bytes: u64,
+}
+
+/// A theme file, read.
+struct Parsed {
+    /// What it says, without what it extends.
+    root: Option<Node>,
+    /// What it extends: each name, and whether it is loaded even where it was
+    /// loaded before.
+    extends: Vec<(String, bool)>,
+    file: File,
+    /// The directory the themes it extends with `./` are in.
+    own_dir: Option<PathBuf>,
+    /// How much text it is.
+    size: u64,
+}
+
+impl<'a> Shelf<'a> {
+    /// A shelf with nothing on it, whose authors' files are in `files`.
+    pub(crate) fn new(files: &'a dyn ThemeFiles) -> Self {
+        Self {
+            files,
+            read: BTreeMap::new(),
+            applied: 0,
+            bytes: 0,
+        }
+    }
+
+    /// Counts nothing applied so far: what a theme that will not be used
+    /// applied.
+    pub(crate) fn forget_applied(&mut self) {
+        self.applied = 0;
+        self.bytes = 0;
+    }
+
+    /// The file at `origin`, read and parsed the first time it is asked for.
+    fn take(&mut self, origin: &Origin, name: &str) -> Result<Rc<Parsed>, Failure> {
+        if let Some(known) = self.read.get(origin) {
+            return known.clone();
+        }
+        let parsed = self.parse(origin, name).map(Rc::new);
+        self.read.insert(origin.clone(), parsed.clone());
+        parsed
+    }
+
+    fn parse(&self, origin: &Origin, name: &str) -> Result<Parsed, Failure> {
+        let (text, file, own_dir) = text(self.files, origin, name)?;
+        let root = yaml::read(&text).map_err(|error| {
+            Failure::Unusable(format!("{name} line {}: {}", error.line, error.reason))
+        })?;
+        let mut root = root;
+        let extends = root.as_mut().map(take_extends).unwrap_or_default();
+        Ok(Parsed {
+            root,
+            extends,
+            file,
+            own_dir,
+            size: u64::try_from(text.len()).unwrap_or(u64::MAX),
+        })
+    }
+
+    /// Counts `parsed`, called `name`, as applied once more.
+    fn apply(&mut self, parsed: &Parsed, name: &str) -> Result<(), Failure> {
+        self.applied += 1;
+        self.bytes = self.bytes.saturating_add(parsed.size);
+        if self.applied > MAX_APPLIED {
+            return Err(Failure::Unusable(format!(
+                "{name} makes the theme files this document applies more than {MAX_APPLIED}"
+            )));
+        }
+        if self.bytes > MAX_APPLIED_BYTES {
+            return Err(Failure::Unusable(format!(
+                "{name} makes the theme text this document applies more than \
+                 {MAX_APPLIED_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// The theme at `origin`, and every theme it extends, taking its files from
+/// `shelf`. `dir` is where the themes it extends by name are.
 ///
 /// # Errors
 ///
 /// Returns [`Failure::Stop`] for a file that may not be read, and
-/// [`Failure::Unusable`] for one that is missing or broken.
+/// [`Failure::Unusable`] for one that is missing or broken, or that takes
+/// the render past what it may apply.
 pub(crate) fn load(
     origin: &Origin,
     dir: Option<&Path>,
-    files: &dyn ThemeFiles,
+    shelf: &mut Shelf<'_>,
     asker: &str,
 ) -> Result<Found, Failure> {
     let mut library = Library {
-        files,
+        shelf,
         settings: Settings::default(),
         loaded: BTreeSet::new(),
         count: 0,
@@ -188,14 +284,14 @@ fn begin_as_an_author_does(settings: &mut Settings) {
 }
 
 /// A theme being loaded.
-struct Library<'a> {
-    files: &'a dyn ThemeFiles,
+struct Library<'a, 'b> {
+    shelf: &'a mut Shelf<'b>,
     settings: Settings,
     loaded: BTreeSet<Origin>,
     count: usize,
 }
 
-impl Library<'_> {
+impl Library<'_, '_> {
     /// Loads the theme at `origin`, which `asker` named, and those it extends.
     fn load(&mut self, origin: &Origin, dir: Option<&Path>, asker: &str) -> Result<(), Failure> {
         let name = origin.file_name();
@@ -206,28 +302,26 @@ impl Library<'_> {
             )));
         }
         self.loaded.insert(origin.clone());
-        let (text, file, own_dir) = self.text(origin, &name).map_err(|failure| match failure {
-            Failure::Stop(error) => Failure::Stop(asked_by(error, asker)),
-            other => other,
-        })?;
-        let root = yaml::read(&text).map_err(|error| {
-            Failure::Unusable(format!("{name} line {}: {}", error.line, error.reason))
-        })?;
-        let Some(mut root) = root else {
-            return Ok(());
-        };
-        for (parent, insists) in take_extends(&mut root) {
-            let (parent, parent_dir) = if parent == BASE || shipped::theme(&parent).is_some() {
-                (Origin::Shipped(parent), None)
+        let parsed = self
+            .shelf
+            .take(origin, &name)
+            .map_err(|failure| match failure {
+                Failure::Stop(error) => Failure::Stop(asked_by(error, asker)),
+                other => other,
+            })?;
+        self.shelf.apply(&parsed, &name)?;
+        for (parent, insists) in &parsed.extends {
+            let (parent, parent_dir) = if parent == BASE || shipped::theme(parent).is_some() {
+                (Origin::Shipped(parent.clone()), None)
             } else if parent.starts_with("./") {
                 Origin::find(
-                    &parent,
-                    Some(own_dir.as_deref().unwrap_or_else(|| Path::new(""))),
+                    parent,
+                    Some(parsed.own_dir.as_deref().unwrap_or_else(|| Path::new(""))),
                 )
             } else {
-                Origin::find(&parent, dir)
+                Origin::find(parent, dir)
             };
-            if insists || !self.loaded.contains(&parent) {
+            if *insists || !self.loaded.contains(&parent) {
                 self.load(
                     &parent,
                     parent_dir.as_deref(),
@@ -241,46 +335,47 @@ impl Library<'_> {
                 })?;
             }
         }
-        self.settings.read(&root, &file);
+        if let Some(root) = &parsed.root {
+            self.settings.read(root, &parsed.file);
+        }
         Ok(())
     }
+}
 
-    /// The text of the file `origin` names, what to call it, and the
-    /// directory the themes it extends with `./` are in.
-    fn text(
-        &self,
-        origin: &Origin,
-        name: &str,
-    ) -> Result<(String, File, Option<PathBuf>), Failure> {
-        Ok(match origin {
-            Origin::Shipped(shipped_name) => {
-                let text = shipped::theme(shipped_name).ok_or_else(|| {
-                    Failure::Missing(format!("no theme called {shipped_name:?} ships"))
-                })?;
-                let file = File {
-                    name: Rc::from(name),
-                    ships: true,
-                    literal: shipped_name == BASE,
-                };
-                (text.to_owned(), file, None)
-            }
-            Origin::Authored(path) => {
-                let bytes = self
-                    .files
-                    .read(path, THEME_LIMIT)
-                    .map_err(|error| failure(name, error))?;
-                let text = String::from_utf8(bytes)
-                    .map_err(|_| Failure::Unusable(format!("{name} is not UTF-8 text")))?;
-                let file = File {
-                    name: Rc::from(name),
-                    ships: false,
-                    literal: false,
-                };
-                let own_dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-                (quote_colours(&text), file, Some(own_dir))
-            }
-        })
-    }
+/// The text of the file `origin` names, what to call it, and the directory
+/// the themes it extends with `./` are in.
+fn text(
+    files: &dyn ThemeFiles,
+    origin: &Origin,
+    name: &str,
+) -> Result<(String, File, Option<PathBuf>), Failure> {
+    Ok(match origin {
+        Origin::Shipped(shipped_name) => {
+            let text = shipped::theme(shipped_name).ok_or_else(|| {
+                Failure::Missing(format!("no theme called {shipped_name:?} ships"))
+            })?;
+            let file = File {
+                name: Rc::from(name),
+                ships: true,
+                literal: shipped_name == BASE,
+            };
+            (text.to_owned(), file, None)
+        }
+        Origin::Authored(path) => {
+            let bytes = files
+                .read(path, THEME_LIMIT)
+                .map_err(|error| failure(name, error))?;
+            let text = String::from_utf8(bytes)
+                .map_err(|_| Failure::Unusable(format!("{name} is not UTF-8 text")))?;
+            let file = File {
+                name: Rc::from(name),
+                ships: false,
+                literal: false,
+            };
+            let own_dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            (quote_colours(&text), file, Some(own_dir))
+        }
+    })
 }
 
 /// What a failure to read the file `name` means for its theme.
@@ -294,9 +389,6 @@ fn failure(name: &str, error: DomainError) -> Failure {
     }
 }
 
-/// `path` without the steps that go nowhere: `.`, and a directory followed by
-/// `..`. Two ways of writing one file are then one file, as they are to the
-/// reference, which makes them absolute.
 /// `error`, saying who asked for the path where it is one outside the root:
 /// the path alone does not tell an author which line to change.
 pub(crate) fn asked_by(error: DomainError, asker: &str) -> DomainError {
@@ -317,6 +409,9 @@ pub(crate) fn names_a_file(name: &str) -> bool {
         .is_some_and(|extension| extension == "yml")
 }
 
+/// `path` without the steps that go nowhere: `.`, and a directory followed by
+/// `..`. Two ways of writing one file are then one file, as they are to the
+/// reference, which makes them absolute.
 pub(crate) fn normal(path: &Path) -> PathBuf {
     let mut parts: Vec<Component<'_>> = Vec::new();
     for part in path.components() {
@@ -466,7 +561,7 @@ mod tests {
     fn found(files: &Files, name: &str, dir: Option<&str>) -> Result<Found, Failure> {
         let dir = dir.map(PathBuf::from);
         let (origin, dir) = Origin::find(name, dir.as_deref());
-        load(&origin, dir.as_deref(), files, "a test")
+        load(&origin, dir.as_deref(), &mut Shelf::new(files), "a test")
     }
 
     fn number(found: &Found, key: &str) -> Option<f64> {
@@ -539,7 +634,77 @@ mod tests {
         let found = found(&files, "a.yml", None).unwrap();
 
         assert_eq!(number(&found, "x"), Some(1.0));
-        assert_eq!(files.reads.borrow().len(), 4);
+        assert_eq!(files.reads.borrow().len(), 3, "applied again, read once");
+    }
+
+    /// `t.yml`, which insists on `a.yml` 31 times: 32 files applied.
+    fn insisting(files: Files) -> Files {
+        let again = vec!["'./a.yml !important'"; 31].join(", ");
+        files
+            .with("t.yml", &format!("extends: [{again}]\n"))
+            .with("a.yml", "x: 1\n")
+    }
+
+    #[test]
+    fn a_file_insisted_on_again_and_again_is_read_once() {
+        let files = insisting(Files::default());
+
+        let found = found(&files, "t.yml", None).unwrap();
+
+        assert_eq!(number(&found, "x"), Some(1.0));
+        assert_eq!(files.reads.borrow().len(), 2, "{:?}", files.reads.borrow());
+    }
+
+    #[test]
+    fn themes_on_one_shelf_read_each_file_once() {
+        let files = Files::default()
+            .with("one.yml", "extends: ./common.yml\n")
+            .with("two.yml", "extends: ./common.yml\n")
+            .with("common.yml", "x: 1\n");
+        let mut shelf = Shelf::new(&files);
+
+        for name in ["one.yml", "two.yml", "one.yml"] {
+            let (origin, dir) = Origin::find(name, None);
+            load(&origin, dir.as_deref(), &mut shelf, "a test").unwrap();
+        }
+
+        assert_eq!(files.reads.borrow().len(), 3, "{:?}", files.reads.borrow());
+    }
+
+    /// Loads `name` on `shelf` `times` times, and says why the last failed.
+    fn last_failure(files: &Files, name: &str, times: usize) -> Option<String> {
+        let mut shelf = Shelf::new(files);
+        let (origin, dir) = Origin::find(name, None);
+        let mut last = None;
+        for _ in 0..times {
+            last = load(&origin, dir.as_deref(), &mut shelf, "a test").err();
+        }
+        last.map(|failure| failure.reason().unwrap())
+    }
+
+    #[test]
+    fn a_render_applies_at_most_256_theme_files() {
+        let files = insisting(Files::default());
+
+        assert_eq!(last_failure(&files, "t.yml", 8), None);
+        let reason = last_failure(&files, "t.yml", 9).unwrap();
+        assert!(reason.contains("more than 256"), "{reason}");
+        assert!(
+            reason.contains("t.yml") || reason.contains("a.yml"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_render_applies_at_most_8_mib_of_theme_text() {
+        let comment = format!("# {}\n", "x".repeat(999_000));
+        let files = Files::default().with("big.yml", &comment);
+
+        assert_eq!(last_failure(&files, "big.yml", 8), None);
+        let reason = last_failure(&files, "big.yml", 9).unwrap();
+        assert!(reason.contains("big.yml"), "{reason}");
+        assert!(reason.contains("more than 8388608 bytes"), "{reason}");
+        assert_eq!(files.reads.borrow().len(), 1 + 1, "one read per shelf");
     }
 
     #[test]

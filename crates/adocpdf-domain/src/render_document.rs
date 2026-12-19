@@ -111,7 +111,7 @@ impl<'a> RenderDocument<'a> {
     /// [`DomainError::OutputUnwritable`] for the write.
     pub fn execute(&self, request: &RenderRequest) -> Result<RenderReport, DomainError> {
         let root = ProjectRoot::new(&request.project_root, self.resolver)?;
-        let input = SandboxedPath::resolve(&request.input, &root, self.resolver)?;
+        let input = SandboxedPath::readable(&request.input, &root, self.resolver)?;
         let output = SandboxedPath::resolve(&request.output, &root, self.resolver)?;
 
         let today = self.clock.today();
@@ -245,6 +245,10 @@ mod tests {
 
         fn is_directory(&self, path: &Path) -> bool {
             path == Path::new("/project")
+        }
+
+        fn is_special(&self, path: &Path) -> bool {
+            path.ends_with("pipe.adoc")
         }
     }
 
@@ -867,6 +871,31 @@ mod tests {
             parser.seen_date.borrow().is_none(),
             "confinement must be checked before the source is parsed"
         );
+    }
+
+    #[test]
+    fn an_input_that_is_not_a_regular_file_is_refused_before_anything_is_read() {
+        let store = FakeStore::holding("= Report\n");
+        let parser = FakeParser::producing(a_document(), Vec::new());
+        let themes = FakeThemes(Ok(ThemeSet::default()), RefCell::default());
+        let renderer = FakeRenderer::producing(b"%PDF");
+        let clock = FixedClock(a_date());
+
+        let error = RenderDocument::new(&FakeResolver, &store, &parser, &themes, &renderer, &clock)
+            .execute(&RenderRequest {
+                input: PathBuf::from("/project/pipe.adoc"),
+                output: PathBuf::from("/project/book.pdf"),
+                project_root: PathBuf::from("/project"),
+                theme: None,
+            })
+            .unwrap_err();
+
+        assert!(
+            matches!(error, DomainError::InputUnreadable { .. }),
+            "{error:?}"
+        );
+        assert!(store.wrote_nothing());
+        assert!(parser.seen_date.borrow().is_none());
     }
 
     #[test]

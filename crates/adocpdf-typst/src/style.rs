@@ -261,8 +261,13 @@ impl<'a> Styles<'a> {
     }
 }
 
-/// What keeps a word whole across a space in it.
-const HELD: &str = " + \"\\u{2060}\"";
+/// What keeps a word whole across a space in it: a word joiner, in a run of
+/// its own. The engine joins text of one style into one run and shapes it
+/// whole, and the joiner would then reach the text a reader copies; a run of
+/// nothing but such characters it does not shape at all, while line breaking,
+/// which reads the paragraph's text, still sees it. The style is one the page
+/// has already, so nothing else about it changes.
+const HELD: &str = " + text(fallback: false, \"\\u{2060}\")";
 
 /// Whether the text beside a box goes on from it without a space.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

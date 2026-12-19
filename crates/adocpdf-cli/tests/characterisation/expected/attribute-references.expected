@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #v(4.8pt, weak: true)
 #{
   show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
@@ -42,12 +42,7 @@ terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term §
   set par(leading: 1.375pt, justify: false)
   raw(block: true, lang: none, "&#167; C++ §")
 }
-#place(right, dx: 11pt, context {
-  let (from, to) = (locate(<box-1>).position(), here().position())
-  if from.page != to.page {
-    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
-  }
-})
+#place(right, dx: 11pt, [#metadata(1)<box-end>])
 ]))<box-1>#v(12pt, weak: true)
 #block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
 #v(11pt)
@@ -57,12 +52,7 @@ terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term §
   set par(leading: 1.375pt, justify: false)
   raw(block: true, lang: none, "§ C++ §")
 }
-#place(right, dx: 11pt, context {
-  let (from, to) = (locate(<box-2>).position(), here().position())
-  if from.page != to.page {
-    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
-  }
-})
+#place(right, dx: 11pt, [#metadata(2)<box-end>])
 ]))<box-2>#v(12pt, weak: true)
 #block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
 #v(11pt)
@@ -72,12 +62,7 @@ terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term §
   set par(leading: 1.375pt, justify: false)
   raw(block: true, lang: none, "{co} {cpp} &#167;")
 }
-#place(right, dx: 11pt, context {
-  let (from, to) = (locate(<box-3>).position(), here().position())
-  if from.page != to.page {
-    divided.update(all => all + ((from: from.page, to: to.page, left: from.x + 4.75pt, right: to.x - 4.75pt, shift: 0pt, stroke: (paint: rgb("#f5f5f5"), thickness: 0.9pt, dash: (3.6pt, 3.6pt))),))
-  }
-})
+#place(right, dx: 11pt, [#metadata(3)<box-end>])
 ]))<box-3>#v(12pt, weak: true)
 #block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
 #v(3pt)

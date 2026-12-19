@@ -106,7 +106,12 @@ impl Emitter<'_> {
     /// The rule is the left border of the box the text is in, so it is as tall
     /// as the block is on each page. The label is set once, against the height
     /// the block has on its first page.
-    pub(crate) fn admonition(&mut self, kind: AdmonitionKind, children: &[PlanItem]) {
+    pub(crate) fn admonition(
+        &mut self,
+        kind: AdmonitionKind,
+        caption: &InlineText,
+        children: &[PlanItem],
+    ) {
         let look = self.theme.look().admonition.clone();
         let around = self.altered(&look.block.text);
         let style = self
@@ -118,12 +123,12 @@ impl Emitter<'_> {
         self.out.push('#');
         let frame = &look.block.frame;
         let begun = if self.has_room_for(BOX + LABELLED) {
-            let label = self.label_cell(&look, kind, style);
+            let label = self.label_cell(&look, caption, style);
             self.begin_labelled_box(frame, &label, look.rule.as_ref())
         } else {
             let begun = self.begin_box(frame);
             self.text_block(&TextBlock {
-                content: &self.label(kind, &style),
+                content: &self.label(caption, &style),
                 style: &style,
                 alignment: self.alignment(),
                 indent: Distance::ZERO,
@@ -138,13 +143,14 @@ impl Emitter<'_> {
         self.owe_below_block();
     }
 
-    /// The label of an admonition, as an expression.
-    fn label(&self, kind: AdmonitionKind, style: &TextStyle) -> String {
-        self.inline(&InlineText::new(kind.label()), style, Formatting::Replaces)
+    /// The label of an admonition, its caption, as an expression: text, set
+    /// in the case the theme asks for.
+    fn label(&self, caption: &InlineText, style: &TextStyle) -> String {
+        self.inline(caption, style, Formatting::Replaces)
     }
 
     /// The label of an admonition in the column it has.
-    fn label_cell(&self, look: &AdmonitionLook, kind: AdmonitionKind, style: TextStyle) -> String {
+    fn label_cell(&self, look: &AdmonitionLook, caption: &InlineText, style: TextStyle) -> String {
         // As tall as its letters, so that the middle of it is theirs.
         let style = TextStyle {
             line_height: Factor::ONE,
@@ -154,7 +160,7 @@ impl Emitter<'_> {
         let text = format!(
             "text({}, {})",
             listed(&self.styles.arguments(&style, false)),
-            self.label(kind, &style)
+            self.label(caption, &style)
         );
         let horizontal = side(look.label_alignment);
         let least = look.label_min_width.points();

@@ -1,4 +1,4 @@
---- 36 lines of preamble.expected ---
+--- 23 lines of preamble.expected ---
 #par("Visit " + "Example" + " or " + "https://example.org" + " bare.")
 #v(12.75pt, weak: true)
 #par("Relative " + "A link" + " and " + "/bare" + ".")

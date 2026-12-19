@@ -500,7 +500,9 @@ and body; there is no such thing in a PDF.
 Two rules sit outside this table and apply to every tier. Everything read or
 written stays inside the project root, judged by where a path resolves rather
 than how it is spelled — so an include pointing outside the root is refused
-however it is scheduled here.
+however it is scheduled here. What is read must also be a regular file: a named
+pipe, a socket or a device, as the document, a theme or a font, is refused
+without being opened, since reading one could wait for ever.
 
 Second, a document is refused if the parser fails abruptly while reading it.
 The two cases found by fuzzing `asciidoc-parser` 0.29, an inline `image:`

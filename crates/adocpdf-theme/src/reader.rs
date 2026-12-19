@@ -25,6 +25,8 @@ pub(crate) struct Meaningless {
     pub(crate) key: String,
     /// What it has.
     pub(crate) value: String,
+    /// Why it means nothing, where saying what it has does not say.
+    pub(crate) why: Option<String>,
     /// Where it has it.
     pub(crate) place: Place,
 }
@@ -96,10 +98,39 @@ impl<'a> Reader<'a> {
             meaningless.push(Meaningless {
                 key: key.to_owned(),
                 value: setting.value.to_text(),
+                why: None,
                 place: setting.place.clone(),
             });
         }
         setting.shipped.as_ref().and_then(read)
+    }
+
+    /// The text `key` has, where it is at most `most` characters long. Longer
+    /// text is reported by its length, and what the files that ship give
+    /// counts in its place.
+    pub(crate) fn text_of_at_most(&self, key: &str, most: usize) -> Option<String> {
+        let text = self.text(key)?;
+        let length = text.chars().count();
+        if length <= most {
+            return Some(text);
+        }
+        let setting = self.settings.get(key)?;
+        let mut meaningless = self.meaningless.borrow_mut();
+        meaningless.retain(|known| known.key != key);
+        meaningless.push(Meaningless {
+            key: key.to_owned(),
+            value: String::new(),
+            why: Some(format!(
+                "{length} characters long, more than the {most} it may be"
+            )),
+            place: setting.place.clone(),
+        });
+        drop(meaningless);
+        setting
+            .shipped
+            .as_ref()
+            .map(Value::to_text)
+            .filter(|text| text.chars().count() <= most)
     }
 
     /// What the first of `keys` to have anything has.
@@ -273,7 +304,7 @@ impl<'a> Reader<'a> {
             .unwrap_or_else(|| self.color("base_border_color"))
     }
 
-    fn line_style(&self, category: &str) -> LineStyle {
+    pub(crate) fn line_style(&self, category: &str) -> LineStyle {
         self.read(&format!("{category}_style"), line_style)
             .unwrap_or_default()
     }

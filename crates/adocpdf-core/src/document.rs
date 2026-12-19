@@ -707,15 +707,16 @@ pub enum AdmonitionKind {
 }
 
 impl AdmonitionKind {
-    /// The label a reader sees.
+    /// The caption of one where the document gives none. Its case is the
+    /// theme's to change.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn caption(self) -> &'static str {
         match self {
-            Self::Note => "NOTE",
-            Self::Tip => "TIP",
-            Self::Important => "IMPORTANT",
-            Self::Caution => "CAUTION",
-            Self::Warning => "WARNING",
+            Self::Note => "Note",
+            Self::Tip => "Tip",
+            Self::Important => "Important",
+            Self::Caution => "Caution",
+            Self::Warning => "Warning",
         }
     }
 }
@@ -724,20 +725,38 @@ impl AdmonitionKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Admonition {
     kind: AdmonitionKind,
+    caption: InlineText,
     body: Vec<Block>,
 }
 
 impl Admonition {
-    /// Creates an admonition.
+    /// Creates an admonition, labelled with the caption of its kind.
     #[must_use]
     pub fn new(kind: AdmonitionKind, body: Vec<Block>) -> Self {
-        Self { kind, body }
+        Self {
+            kind,
+            caption: InlineText::new(kind.caption()),
+            body,
+        }
+    }
+
+    /// Labels it with `caption`.
+    #[must_use]
+    pub fn with_caption(mut self, caption: InlineText) -> Self {
+        self.caption = caption;
+        self
     }
 
     /// Which admonition it is.
     #[must_use]
     pub const fn kind(&self) -> AdmonitionKind {
         self.kind
+    }
+
+    /// What it is labelled with.
+    #[must_use]
+    pub const fn caption(&self) -> &InlineText {
+        &self.caption
     }
 
     /// Its content.

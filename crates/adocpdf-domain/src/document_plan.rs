@@ -170,8 +170,8 @@ pub enum Listing {
 /// What a [`PlanItem::Group`] is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupKind {
-    /// A labelled passage set apart from the text.
-    Admonition(AdmonitionKind),
+    /// A labelled passage set apart from the text, and its label.
+    Admonition(AdmonitionKind, InlineText),
     /// A quotation, with whatever attribution the source supplied.
     Quotation {
         /// Whether it is prose or verse.
@@ -598,7 +598,7 @@ impl Planner {
             }
             Block::Admonition(admonition) => {
                 self.walk_group(
-                    GroupKind::Admonition(admonition.kind()),
+                    GroupKind::Admonition(admonition.kind(), admonition.caption().clone()),
                     admonition.body(),
                     themes,
                 )?;
@@ -660,7 +660,7 @@ impl Planner {
                 // say, which is enough to keep them where they are.
                 let holds_its_title = matches!(
                     kind,
-                    GroupKind::Admonition(_) | GroupKind::Container(ContainerKind::Abstract)
+                    GroupKind::Admonition(..) | GroupKind::Container(ContainerKind::Abstract)
                 );
                 self.owed.page |= moved && !(titled && holds_its_title);
             }

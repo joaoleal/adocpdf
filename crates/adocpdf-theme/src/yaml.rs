@@ -14,6 +14,9 @@ use crate::value::Value;
 /// How many events a file may be, counting what an alias repeats.
 const MAX_EVENTS: usize = 100_000;
 
+/// The key that merges a map into the one it is in.
+const MERGE: &str = "<<";
+
 /// How deep a file may be nested.
 const MAX_DEPTH: usize = 64;
 
@@ -90,8 +93,70 @@ struct Open {
 /// What an open list or map holds.
 enum Content {
     List(Vec<Node>),
-    /// The entries, and the key whose value comes next.
-    Map(Vec<(String, Node)>, Option<String>),
+    Map(Entries),
+}
+
+/// The entries of a map being read, in the order of the file, with where
+/// each key is, and the key whose value comes next.
+#[derive(Default)]
+struct Entries {
+    list: Vec<(String, Node)>,
+    /// Where each key is in `list`: a key given again is found without
+    /// looking through every key before it.
+    places: HashMap<String, usize>,
+    key: Option<String>,
+    /// Whether the key whose value comes next merges a map into this one.
+    merging: bool,
+}
+
+impl Entries {
+    /// Takes the value of the key read last: merges it in where the key is
+    /// `<<` and the value is a map or a list of maps, as Psych does, and
+    /// gives the key it otherwise.
+    fn take(&mut self, node: Node) {
+        let key = self.key.take().unwrap_or_default();
+        if !std::mem::take(&mut self.merging) {
+            self.set(key, node);
+            return;
+        }
+        match node.kind {
+            Kind::Map(entries) => self.merge(entries),
+            Kind::List(items) if items.iter().all(|item| matches!(item.kind, Kind::Map(_))) => {
+                // Each map wins over those after it.
+                let mut merged = Self::default();
+                for item in items.into_iter().rev() {
+                    if let Kind::Map(entries) = item.kind {
+                        merged.merge(entries);
+                    }
+                }
+                self.merge(merged.list);
+            }
+            kind => self.set(key, Node { kind, ..node }),
+        }
+    }
+
+    /// Gives each key of `entries` its value, in their order: a key there is
+    /// already keeps its place, as in Ruby's `Hash#merge!`.
+    fn merge(&mut self, entries: Vec<(String, Node)>) {
+        for (key, node) in entries {
+            self.set(key, node);
+        }
+    }
+
+    /// Gives `key` its value. The last of two values for a key counts, in the
+    /// place of the first, as in the reference's `Hash`.
+    fn set(&mut self, key: String, node: Node) {
+        if let Some(entry) = self
+            .places
+            .get(&key)
+            .and_then(|&place| self.list.get_mut(place))
+        {
+            entry.1 = node;
+        } else {
+            self.places.insert(key.clone(), self.list.len());
+            self.list.push((key, node));
+        }
+    }
 }
 
 /// Builds the tree without recursion, so depth is a number to check and not a
@@ -109,10 +174,12 @@ impl Reader {
     /// Takes one event, and says whether the document is over.
     fn take(&mut self, event: Event<'_>, line: usize) -> Result<bool, Unreadable> {
         match event {
-            Event::Scalar(text, style, anchor, _) => {
+            Event::Scalar(text, style, anchor, tag) => {
                 self.count(1, line)?;
                 if self.expects_key() {
-                    self.key(text.into_owned());
+                    let string =
+                        tag.is_some_and(|tag| tag.is_yaml_core_schema() && tag.suffix == "str");
+                    self.key(text.into_owned(), !string);
                 } else {
                     let value = match style {
                         ScalarStyle::Plain => plain(&text),
@@ -126,7 +193,7 @@ impl Reader {
                 self.begin(Content::List(Vec::new()), anchor, line)?;
             }
             Event::MappingStart(anchor, _) => {
-                self.begin(Content::Map(Vec::new(), None), anchor, line)?;
+                self.begin(Content::Map(Entries::default()), anchor, line)?;
             }
             Event::SequenceEnd | Event::MappingEnd => self.end(),
             Event::Alias(anchor) => self.repeat(anchor, line)?,
@@ -176,7 +243,7 @@ impl Reader {
         if let Some(open) = self.open.pop() {
             let kind = match open.content {
                 Content::List(items) => Kind::List(items),
-                Content::Map(entries, _) => Kind::Map(entries),
+                Content::Map(map) => Kind::Map(map.list),
             };
             let line = open.line;
             self.place(Node { line, kind }, open.anchor, open.events);
@@ -193,7 +260,7 @@ impl Reader {
         };
         self.count(events, line)?;
         match node.kind {
-            Kind::Scalar(value) if self.expects_key() => self.key(value.to_text()),
+            Kind::Scalar(value) if self.expects_key() => self.key(value.to_text(), false),
             kind => self.place(Node { line, kind }, 0, events),
         }
         Ok(())
@@ -204,20 +271,23 @@ impl Reader {
         matches!(
             self.open.last(),
             Some(Open {
-                content: Content::Map(_, None),
+                content: Content::Map(Entries { key: None, .. }),
                 ..
             })
         )
     }
 
-    fn key(&mut self, text: String) {
+    /// Takes `text` as the key whose value comes next. `merges` says it is a
+    /// merge key: `<<` without a tag saying it is a string.
+    fn key(&mut self, text: String, merges: bool) {
         if let Some(Open {
-            content: Content::Map(_, key),
+            content: Content::Map(map),
             events,
             ..
         }) = self.open.last_mut()
         {
-            *key = Some(text);
+            map.merging = merges && text == MERGE;
+            map.key = Some(text);
             *events += 1;
         }
     }
@@ -234,15 +304,7 @@ impl Reader {
         parent.events += size;
         match &mut parent.content {
             Content::List(items) => items.push(node),
-            Content::Map(entries, key) => {
-                let key = key.take().unwrap_or_default();
-                // The last of two values for a key counts, in the place of the
-                // first.
-                match entries.iter_mut().find(|(name, _)| *name == key) {
-                    Some((_, value)) => *value = node,
-                    None => entries.push((key, node)),
-                }
-            }
+            Content::Map(map) => map.take(node),
         }
     }
 }
@@ -393,6 +455,35 @@ mod tests {
         );
     }
 
+    /// How long reading `text` takes.
+    fn time_to_read(text: &str) -> std::time::Duration {
+        let started = std::time::Instant::now();
+        assert!(read(text).unwrap().is_some());
+        started.elapsed()
+    }
+
+    /// Compared with the same keys in small maps, so that the test measures
+    /// how the time grows and not how fast the machine is.
+    #[test]
+    fn a_map_of_many_keys_is_read_as_fast_as_many_small_maps() {
+        let keys = 49_000;
+        let (mut flat, mut spread) = (String::new(), String::new());
+        for key in 0..keys {
+            let _ = writeln!(flat, "k{key}: 1");
+            if key % 100 == 0 {
+                let _ = writeln!(spread, "m{key}:");
+            }
+            let _ = writeln!(spread, "  k{key}: 1");
+        }
+
+        let (flat, spread) = (time_to_read(&flat), time_to_read(&spread));
+
+        assert!(
+            flat < spread * 4 + std::time::Duration::from_millis(100),
+            "49,000 keys in one map took {flat:?}, in maps of 100 {spread:?}"
+        );
+    }
+
     #[test]
     fn a_node_knows_its_line() {
         let Kind::Map(entries) = read("a: 1\n\nb:\n  c: 2").unwrap().unwrap().kind else {
@@ -410,6 +501,85 @@ mod tests {
             entries("a: &x [1, 2]\nb: *x")[1].1,
             Value::List(vec![Value::Number(1.0), Value::Number(2.0)])
         );
+    }
+
+    /// The map under `y` in `text`, as values.
+    fn under_y(text: &str) -> Vec<(String, Value)> {
+        let Kind::Map(entries) = read(text).unwrap().unwrap().kind else {
+            panic!("expected a map in {text:?}");
+        };
+        let (_, y) = entries.into_iter().find(|(key, _)| key == "y").unwrap();
+        let Kind::Map(entries) = y.kind else {
+            panic!("expected a map under y in {text:?}");
+        };
+        entries
+            .into_iter()
+            .map(|(key, node)| (key, node.to_value()))
+            .collect()
+    }
+
+    fn number(key: &str, value: f64) -> (String, Value) {
+        (key.to_owned(), Value::Number(value))
+    }
+
+    /// Each expectation is what Psych, in the pinned container, reads.
+    #[test]
+    fn a_merge_key_merges_as_psych_merges() {
+        for (text, expected) in [
+            (
+                "x: &x {a: 1, b: 1}\ny: {a: 2, <<: *x, c: 3}",
+                vec![number("a", 1.0), number("b", 1.0), number("c", 3.0)],
+            ),
+            (
+                "x: &x {a: 1, b: 1}\ny: {<<: *x, a: 2}",
+                vec![number("a", 2.0), number("b", 1.0)],
+            ),
+            (
+                "x: &x {a: 1}\nz: &z {a: 9, q: 1}\ny: {<<: [*x, *z], b: 2}",
+                vec![number("a", 1.0), number("q", 1.0), number("b", 2.0)],
+            ),
+            (
+                "x: &x {a: 1}\ny: {\"<<\": *x, b: 2}",
+                vec![number("a", 1.0), number("b", 2.0)],
+            ),
+            (
+                "y: {<<: {a: 1}, b: 2}",
+                vec![number("a", 1.0), number("b", 2.0)],
+            ),
+        ] {
+            assert_eq!(under_y(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_merge_key_without_a_map_is_a_key() {
+        let merge = |value: Value| ("<<".to_owned(), value);
+        for (text, expected) in [
+            (
+                "y: {<<: word, b: 2}",
+                vec![merge(text("word")), number("b", 2.0)],
+            ),
+            (
+                "s: &s [1]\ny: {<<: *s, b: 2}",
+                vec![
+                    merge(Value::List(vec![Value::Number(1.0)])),
+                    number("b", 2.0),
+                ],
+            ),
+            (
+                "x: &x {a: 1}\ny: {!!str <<: *x, b: 2}",
+                vec![merge(Value::Null), number("b", 2.0)],
+            ),
+            (
+                "x: &x {a: 1}\ny: {<<: [*x, 3], b: 2}",
+                vec![
+                    merge(Value::List(vec![Value::Null, Value::Number(3.0)])),
+                    number("b", 2.0),
+                ],
+            ),
+        ] {
+            assert_eq!(under_y(text), expected, "{text}");
+        }
     }
 
     #[test]

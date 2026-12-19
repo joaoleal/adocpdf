@@ -43,7 +43,7 @@ impl<'a> ConfinedThemeFiles<'a> {
 
 impl ThemeFiles for ConfinedThemeFiles<'_> {
     fn read(&self, path: &Path, limit: u64) -> Result<Vec<u8>, DomainError> {
-        let path = SandboxedPath::resolve(path, self.root, self.resolver)?;
+        let path = SandboxedPath::readable(path, self.root, self.resolver)?;
         self.sources.read_bytes(&path, limit)
     }
 }
@@ -70,6 +70,10 @@ mod tests {
 
         fn is_directory(&self, path: &Path) -> bool {
             path == Path::new("/project")
+        }
+
+        fn is_special(&self, path: &Path) -> bool {
+            path.ends_with("pipe.yml")
         }
     }
 
@@ -141,6 +145,17 @@ mod tests {
             );
             assert_eq!(reads, 0, "{path}");
         }
+    }
+
+    #[test]
+    fn something_that_is_not_a_regular_file_is_refused_before_it_is_read() {
+        let (result, reads) = read("pipe.yml", 100);
+
+        assert!(
+            matches!(result, Err(DomainError::InputUnreadable { .. })),
+            "{result:?}"
+        );
+        assert_eq!(reads, 0);
     }
 
     #[test]

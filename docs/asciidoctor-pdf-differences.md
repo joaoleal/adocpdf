@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. One at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Five at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -935,3 +935,74 @@ A plain line after.
 - **Asked:** whether that approval covers a line in a face of the same size that
   reaches less far. Under the base theme the line of Courier is 1.1 points
   closer in the reference.
+
+### A render applies at most 256 theme files, and 8 MiB of theme text
+
+```yaml
+# my-theme.yml: 300 entries, or one file of 1 MiB named nine times
+extends: [default, ./a.yml !important, ./a.yml !important, ...]
+```
+
+- **Asciidoctor PDF:** applies every file named, however many times and
+  however large together
+- **Ours:** each file is read once per render, but applying it counts every
+  time. Past 256 applications, or past 8 MiB (8388608 bytes) of theme text
+  applied, the theme is reported, naming the file that went over and the
+  limit, and the default theme is used. A section theme that goes over stops
+  the render.
+- **Why:** without a limit, a theme of a few lines could make a render take
+  minutes: 31 `!important` copies of a large file took 56 seconds. Every theme
+  that ships comes to 14 KiB together, so the limits are far beyond real use.
+- **Asked:** whether these limits, and their values, are acceptable. **Test:**
+  `a_render_applies_at_most_256_theme_files`,
+  `a_render_applies_at_most_8_mib_of_theme_text`
+
+### The dots of a contents entry are at most 100 characters
+
+```yaml
+toc:
+  dot-leader-content: '. . . (450 KB of them)'
+```
+
+- **Asciidoctor PDF:** uses the value, whatever its length
+- **Ours:** a value of more than 100 characters is reported, naming the key,
+  its length and the limit, and the shipped `'. '` is used
+- **Why:** a leader of 450 KB took the render past 5 GB of memory. The shipped
+  value is two characters.
+- **Asked:** whether the limit, and its value, are acceptable. **Test:**
+  `a_leader_of_more_than_100_characters_is_reported_and_the_shipped_one_kept`
+
+### A caption attribute that is unset
+
+```asciidoc
+= T
+:warning-caption!:
+
+WARNING: one
+```
+
+- **Asciidoctor PDF:** stops with `undefined method 'include?' for nil`, and
+  writes no PDF
+- **Ours:** the label is `WARNING`, as if the attribute had never been set
+- **Asked:** whether to print the default caption, as now, or no label.
+  **Test:** `an_unset_caption_attribute_leaves_the_default_caption`
+
+### Angle brackets in a caption
+
+```asciidoc
+[NOTE,caption=a <x> b]
+note
+
+:caution-caption: *Bold* & <x>
+
+CAUTION: two
+```
+
+- **Asciidoctor PDF:** the first label is `AB`: `<x>` is read as a tag and
+  dropped. The second is `*BOLD* & <x>`: the capitals skip `<x>`, as if it
+  were a tag, but it is printed
+- **Ours:** `A <X> B` and `*BOLD* & <X>`: a caption is text, and no character
+  in it means anything but itself
+- **Asked:** whether to keep printing the brackets. Reading them as markup
+  would let a caption inject structure, which nothing else from the source may
+  do. **Test:** `a_caption_is_text_and_never_markup`

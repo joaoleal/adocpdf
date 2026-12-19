@@ -12,6 +12,7 @@ use adocpdf_core::block_look::{Border, BoxLook};
 use adocpdf_core::style::{Color, Distance, Edges, LineStyle, RuleStyle};
 use adocpdf_domain::document_plan::PlanItem;
 
+use crate::divisions::{BOX_LABEL, END};
 use crate::emitter::{Emitter, Owed};
 use crate::style::{color, points, stroke};
 
@@ -54,26 +55,26 @@ pub(crate) struct Begun {
     nested: usize,
 }
 
-/// What is drawn over the edges of a box where a page divides it.
+/// What marks where a box ends, so that the dashes over its edges can be
+/// drawn where a page divides it.
 #[derive(Debug, Clone, Copy)]
 struct Division {
     /// Which box it is, as the number in its label.
     number: usize,
     /// How far the box goes on to the right of its content.
     right: f64,
-    cut: Cut,
 }
 
 /// The dashes along an edge where a page divides a box, which let show through
 /// what is behind it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Cut {
-    color: Color,
-    width: f64,
+pub(crate) struct Cut {
+    pub(crate) color: Color,
+    pub(crate) width: f64,
     /// How far into the box they are.
-    shift: f64,
+    pub(crate) shift: f64,
     /// How far from the sides of the box they begin and end.
-    inset: f64,
+    pub(crate) inset: f64,
 }
 
 /// What encloses the content of a box: how it opens, how it closes, and how
@@ -364,11 +365,10 @@ impl Emitter<'_> {
     fn division(&mut self, look: &BoxLook, right: Distance) -> Option<Division> {
         let page = self.theme.background().unwrap_or(PAPER);
         let cut = cut(look, page).filter(|_| self.has_room_for(BOX))?;
-        self.boxes += 1;
+        self.cuts.push(cut);
         Some(Division {
-            number: self.boxes,
+            number: self.cuts.len(),
             right: right.points(),
-            cut,
         })
     }
 
@@ -381,22 +381,13 @@ impl Emitter<'_> {
             ..
         } = begun;
         self.nested = nested;
-        if let Some(Division { number, right, cut }) = division {
+        if let Some(Division { number, right }) = division {
+            // Where the box ends, at its right edge, and the box itself are
+            // found after layout; see `crate::divisions`.
             let _ = write!(
                 self.out,
-                "#place(right, dx: {}, context {{\n  \
-                 let (from, to) = (locate(<box-{number}>).position(), here().position())\n  \
-                 if from.page != to.page {{\n    \
-                 divided.update(all => all + ((from: from.page, to: to.page, left: from.x + {inset}, \
-                 right: to.x - {inset}, shift: {}, stroke: (paint: {}, thickness: {}, dash: ({dash}, {dash}))),))\n  \
-                 }}\n}})\n{}<box-{number}>",
+                "#place(right, dx: {}, [#metadata({number})<{END}>])\n{closing}<{BOX_LABEL}{number}>",
                 points(right),
-                points(cut.shift),
-                color(cut.color),
-                points(cut.width),
-                closing,
-                inset = points(cut.inset),
-                dash = points(cut.width * 4.0),
             );
         } else {
             self.out.push_str(&closing);
