@@ -1,0 +1,57 @@
+## 1. Bounds
+
+- [x] 1.1 Find a map's keys by an index while the YAML tree is built (design
+      D1). Verified by a test that a key given twice keeps its first place
+      and its last value, and by timing 49,000 flat keys against nested.
+- [x] 1.2 Read and parse each theme file once per render, cap what a render
+      applies, and report a shared problem once (design D1). Verified by
+      tests that a file insisted on 31 times is read once, that section
+      themes share the files they name, that each cap is reported with the
+      file and the limit, and by the reviewer's repro, timed before and
+      after. Done: 56.42 s and 50 MB before, 0.20 s and 35 MB after; ten
+      section themes extending one large file, 21.15 s and 490,000 reports
+      before, 3.50 s and 49,000 after.
+- [x] 1.3 Cap the leader of a table of contents (design D3). Verified by a
+      test that 101 characters are reported and 100 are not, and by the
+      reviewer's repro, timed before and after. Done: killed at 3 GB
+      after 10.5 s before, 0.03 s and 40 MB after.
+
+## 2. Matching the reference
+
+- [x] 2.1 Draw a thematic break without a border colour in black (design D4).
+      Verified by the base theme's break in a reference document.
+- [x] 2.2 Label an admonition with its caption (design D5). Verified by a test
+      for each scenario of "An admonition is labelled with its caption", and
+      by a reference document with captions under a theme that changes no
+      case.
+- [x] 2.3 Read merge keys as Psych does (design D2). Verified by a test for
+      each scenario of "A theme may merge maps with merge keys".
+
+## 3. Cost
+
+- [x] 3.1 Find boxes divided by a page after layout (design D6). Verified by
+      the reference corpus, by a document with boxes over pages rendered to
+      images before and after, and by timing 3,000 example blocks. Done:
+      0.93 s and 398 MB before, 0.49 s and 230 MB after; the 1,388 pages
+      are unchanged at 4.35 s, the rest of their cost being the optimal
+      line breaker, which is put to the user.
+
+## 4. Smaller things
+
+- [x] 4.1 Keep the word joiner out of the text layer (design D7). Verified by
+      a test that the text of a highlighted word before a full stop has no
+      U+2060.
+- [x] 4.2 Report `media` only for prepress, saying what is not done (design
+      D8). Verified by tests for print and prepress.
+- [x] 4.3 Refuse to read what is not a regular file (design D9). Verified by
+      tests with a FIFO as the document and as a theme, and by the sandbox's
+      tests with a fake resolver.
+- [x] 4.4 Put the doc comments of `normal`, `asked_by`, `with_stand_ins` and
+      `with_places_named` on their functions, and compare the middle dots'
+      line with its constant. Verified by reading them, and by the test.
+
+## 5. Records
+
+- [x] 5.1 Record the three caps under "Not decided yet" in
+      `docs/asciidoctor-pdf-differences.md` with their values, and the
+      captions D5 does not match. Verified by reading it.
