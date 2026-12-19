@@ -1,6 +1,6 @@
 ## 1. The widths
 
-- [ ] 1.1 Add `scripts/fonts/gem-fonts.sh`, `scripts/fonts/prawn-metrics.sh`
+- [x] 1.1 Add `scripts/fonts/gem-fonts.sh`, `scripts/fonts/prawn-metrics.sh`
       and `scripts/fonts/rescale-like-prawn.py` (design D2, D4, D5). Write
       Prawn's metrics for every shipped Noto, emoji and M+ face to
       `crates/adocpdf-theme/reference/prawn-metrics/`. Regenerate the Noto
@@ -15,11 +15,37 @@
       - `each_shipped_face_reaches_as_far_as_prawn_says`;
       - two runs of the scripts writing identical files;
       - a changed input being refused.
-- [ ] 1.2 Build the stand-ins at 16,000 units per em in `cut-stand-ins.py`,
+
+      Outcome:
+      - The three scripts and the helper `prawn_grid.py` are in
+        `scripts/fonts/`.
+      - Prawn's metrics take 1 MB of text, and the pairs Prawn does not
+        read take 0.4 MB.
+      - The tests are in `crates/adocpdf-cli/tests/shipped_fonts.rs`. The
+        advance and reach tests failed against the original files, the
+        emoji's advances and M+'s ascender among them.
+      - The kerning tests pass on both, as they should: the originals hold
+        those numbers too.
+      - M+ needed its `hhea` made to say what its OS/2 says (design D2, D4).
+      - No line of the corpus moved vertically.
+      - Two runs write identical files, and an input one byte longer stops
+        the script, naming the SHA-256 it found.
+      - The release binary grew by 702,208 bytes, from 53,466,768 to
+        54,168,976. Noto and emoji files grow about 17% at the finer grid,
+        and the stand-ins likewise.
+- [x] 1.2 Build the stand-ins at 16,000 units per em in `cut-stand-ins.py`,
       with Liberation's inputs pinned by SHA-256 (design D5). Verified by the
       stand-in width tests held to exact widths rather than half a
       thousandth, and by `only_adobes_pairs_are_kerned` held exactly.
-- [ ] 1.3 Keep both of Noto's kerning subtables, and test them (design D3).
+
+      Outcome:
+      - The exact tests failed against the old stand-ins. For example, `!`
+        in Helvetica was 277.83 thousandths for Adobe's 278.
+      - They pass now.
+      - Liberation Sans Bold and Bold Italic are drawn at 1,000 units per
+        em, because one of their anchors does not fit 16,000 (design D2).
+        The script names them when it runs.
+- [x] 1.3 Keep both of Noto's kerning subtables, and test them (design D3).
       Measure the worst case per line of what rounding leaves, over the
       reference corpus, and record it in the design. Verified by:
       - `a_curly_apostrophe_before_s_is_kerned_by_the_fonts_amount`;
@@ -30,6 +56,18 @@
 
       Line-end tests change only where a pair of a second subtable occurs,
       each with a comment pointing to the differences entry.
+
+      Outcome:
+      - The pair tests measure a pair whole, since the shaper splits a
+        legacy pair's kerning between its glyphs.
+      - The half-point paragraph failed against the original fonts and is
+        one line now.
+      - No line-end test changed.
+      - One run of the reference corpus holds a second-subtable pair: the
+        title `A Page of the Document’s Own`. The reference comparison holds
+        it to exactly 1.345 points narrower about its middle (`KERNED` in
+        `reference.rs`), and fails if the run is missing.
+      - The worst residual per line is in design D3.
 
 ## 2. The text
 

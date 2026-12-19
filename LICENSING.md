@@ -39,8 +39,9 @@ Permissively licensed and compatible:
 
 ## The bundled themes and their fonts
 
-`crates/adocpdf-theme/assets/` holds Asciidoctor PDF's own theme files and the
-fonts its default theme uses, all taken unchanged from version 2.3.24. They are
+`crates/adocpdf-theme/assets/` holds Asciidoctor PDF's own theme files,
+taken unchanged from version 2.3.24, and the fonts its default theme uses,
+taken from the same version and modified as described below. They are
 compiled into the binary, so they are redistributed with every copy.
 
 | Files | Licence | Full text, in `crates/adocpdf-theme/assets/` |
@@ -54,6 +55,32 @@ compiled into the binary, so they are redistributed with every copy.
 
 The Noto and M+ fonts are subsets that the Asciidoctor PDF project cut; each
 `ABOUT-` file beside them says how.
+
+**We modify them.** `scripts/fonts/rescale-like-prawn.py` draws each Noto face
+and the emoji face again at 16,000 units per em, and gives every glyph the
+width Prawn measures it by, cut down to a whole thousandth of an em, so that
+text breaks where it breaks in Asciidoctor PDF. It sets their ascender,
+descender and line gap the same way, and keeps their kerning, scaled. The M+
+faces keep their outlines and widths; only the ascender, descender and line
+gap their `hhea` table gives are made the ones their OS/2 table gives. The
+script checks each original against a pinned SHA-256, and the `ABOUT-` files
+say so beside the fonts.
+
+- **Noto, Noto Emoji:** Asciidoctor PDF's `NOTICE.adoc` gives them as
+  Apache-2.0, and `LICENSE-noto` holds that text; the files themselves say,
+  in their name table, that they are under the SIL Open Font License 1.1.
+  Both permit modified versions. Apache-2.0 asks that a modified file carry
+  a prominent notice that it was changed: this section, and the line in each
+  `ABOUT-` file, are that notice. The OFL asks that a modified version stay
+  under the OFL, not be sold by itself, and not use a Reserved Font Name.
+  No Reserved Font Name is declared: the copyright notice in each file,
+  "Copyright 2012 Google Inc. All Rights Reserved." (2013 for the emoji),
+  names none. Each file also says "Noto is a trademark of Google Inc."; the
+  files keep their names, as Asciidoctor PDF's own modified subsets do.
+- **M+:** the M+ licence permits use, copying and distribution, modified or
+  not, and reserves no name.
+
+Their licence texts and notices are kept unchanged beside them.
 
 `mplus1p-regular-fallback.ttf` and `notoemoji-subset.ttf` are the fonts that
 `default-with-font-fallbacks` names. They are compiled in only with the
@@ -76,7 +103,9 @@ purpose and without charge, with or without modification". No AFM file is in
 this repository or in a build: the fonts carry the numbers, and
 `crates/adocpdf-theme/reference/stand-in-widths.txt` lists the widths a test
 holds them to. Liberation's own kerning is removed; its other layout features,
-which compose and place accents, are kept.
+which compose and place accents, are kept. They are drawn at 16,000 units per
+em, where Adobe's thousandths are exact, or at 1,000 for the two bold Sans
+faces, where one of Liberation's anchors would not fit 16,000.
 
 They are compiled in only with the `stand-in-fonts` feature of
 `adocpdf-theme`, which the command-line program turns on. A build without it,

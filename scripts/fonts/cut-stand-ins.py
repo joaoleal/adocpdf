@@ -28,6 +28,10 @@ Liberation, Arimo, Tinos and Cousine: so each file is renamed, and its
 copyright points at the licence that ships beside it, LICENSE-stand-ins, which
 keeps the original notice.
 
+Each face is drawn on a grid of 16,000 units per em (see prawn_grid.py),
+which holds Adobe's thousandths exactly: every width and every kerning pair
+is a whole 16 units of it, as the reference measures them.
+
 Usage, with fontTools 4.60.1 on the path:
 
     python3 scripts/fonts/cut-stand-ins.py \
@@ -35,11 +39,18 @@ Usage, with fontTools 4.60.1 on the path:
 
 The faces read are those of Debian's fonts-liberation 1:2.1.5. AFM-DIR holds
 Adobe's metrics of the twelve fonts, as the Prawn gem in the reference's
-container ships them: `scripts/fonts/adobe-metrics.sh` copies them out.
+container ships them: `scripts/fonts/adobe-metrics.sh` copies them out. Each
+input is checked against the SHA-256 pinned below.
 """
 
+import hashlib
+import io
 import sys
 from pathlib import Path
+
+# The helper beside this script; no bytecode is left beside it.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fontTools import agl, subset
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -47,6 +58,46 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
+
+from prawn_grid import regrid
+
+# Debian's fonts-liberation 1:2.1.5, and the AFM files of prawn 2.4.0, by
+# SHA-256.
+PINNED = {
+    "LiberationSans-Regular.ttf": "075e71be4c58beda172ecb574a799308f04c3d054c6a5b7434954d3b0f1b28d8",
+    "LiberationSans-Bold.ttf": "b72c65e551d653b54217ffad0d1454ce0657e4e8d4a28bcc79e0acd2598f4bf3",
+    "LiberationSans-Italic.ttf": "4ccb79043bd3a6d131b5a53901abb21261b1417f6052b38a9fa9716a4e5a3d81",
+    "LiberationSans-BoldItalic.ttf": "64263238517af60213cdb469165fc7e9acd0c09c35f4155f924a379f97125a57",
+    "LiberationSerif-Regular.ttf": "350f4ffd773cae53560c63dca3d89a5070595614fde12f772bf43feb63d81064",
+    "LiberationSerif-Bold.ttf": "bb033fae52dcbf67a55494a08829aaa788324624d72a195af7f93da3061c928f",
+    "LiberationSerif-Italic.ttf": "c1882fbb05e78537b9c39dad3c07c4f231c987a3747b20c8745737aed50cd488",
+    "LiberationSerif-BoldItalic.ttf": "10ec0fa22bc6f12a239d600c051752884d155997aafd19ebc24c4f4a8d2b98d0",
+    "LiberationMono-Regular.ttf": "d18235f1e874771f4eaec3ddd6ddb4db849d334bdc6930c5c2185d9344834e62",
+    "LiberationMono-Bold.ttf": "50464e64aaadea741fb9516748aee296d570439406be11d63df22294e77ba867",
+    "LiberationMono-Italic.ttf": "35c3116d4366eb0e58494d8e432d4ee0c60c5735c7f775ffc096008bd2907c74",
+    "LiberationMono-BoldItalic.ttf": "291872531f0e8013df602c412fc570241860e41b1fa1b7972537c27a19024d4d",
+    "Helvetica.afm": "db772f2830fb6d000907791d8d26a12524d96943a9a739e520ee855c6b25c96f",
+    "Helvetica-Bold.afm": "8b697881c8ee617a177f6f2e2bbc88570b9fd2b9f0e89ecfc0f5507878f988fc",
+    "Helvetica-Oblique.afm": "8556038366f9da4aad6d5782ce68afdb96d6d7261da64652f8b5e519110dd91b",
+    "Helvetica-BoldOblique.afm": "526e4eeaa2b5d435cbb7cba3ff42285a473ce132aa1caddb39b48a52cc10aaf6",
+    "Times-Roman.afm": "86136b527a5acee0c3283d56a6b68fc6a3d60982eb3bb0fb6cc54e83ecc8d77a",
+    "Times-Bold.afm": "7104e6af62c53f029013fb0641a81e31c98589c8f27b5ea6289b25b092c74321",
+    "Times-Italic.afm": "6cae69b92329193fd85082f0c89ad7a318df8fb5c939d7efe5343f88ab09473c",
+    "Times-BoldItalic.afm": "a7358e772726e91aa87015a001563926ad33dc5a7b2eea9680b34cc78aba385c",
+    "Courier.afm": "31d72adad79910126b22a5579ec9e179eee86674ecebe3fcff6f76916193af0e",
+    "Courier-Bold.afm": "b080c323e07cd956770b4988fe61c5213099ecf567dfb00860cbf50ab1d7e2c1",
+    "Courier-Oblique.afm": "bd1426e63d6c4d4378862713d4f71567d3fd0d34d41e11337cf5ea514cd56611",
+    "Courier-BoldOblique.afm": "ce0eb54286c3dd853d5017c25e6be684135a14a9e8fb18fcb18d1bd91a607cbc",
+}
+
+
+def pinned(path):
+    """The bytes of `path`, if they are the ones pinned for its name."""
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != PINNED[path.name]:
+        raise SystemExit(f"{path}: SHA-256 {digest}, not the pinned {PINNED[path.name]}")
+    return data
 
 FAMILIES = {
     "Sans": "Adocpdf Sans",
@@ -96,7 +147,7 @@ def adobe_metrics(path):
     widths = {}
     pairs = {}
     reach = {}
-    for line in path.read_text(encoding="latin-1").splitlines():
+    for line in pinned(path).decode("latin-1").splitlines():
         if line.startswith(("Ascender ", "Descender ", "FontBBox ")):
             key, *values = line.split()
             reach[key] = [int(value) for value in values]
@@ -123,8 +174,8 @@ def adobe_metrics(path):
 def reach(font, ascender, descender, gap):
     """Makes the font reach as far as `ascender`, `descender` and `gap` say,
     wherever a program may read it from."""
-    em = font["head"].unitsPerEm
-    ascender, descender, gap = (round(value * em / 1000) for value in (ascender, descender, gap))
+    step = font["head"].unitsPerEm // 1000
+    ascender, descender, gap = (value * step for value in (ascender, descender, gap))
     hhea = font["hhea"]
     hhea.ascent, hhea.descent, hhea.lineGap = ascender, descender, gap
     os2 = font["OS/2"]
@@ -138,9 +189,9 @@ def kern(font, pairs):
     lookups are moved into the font's own GPOS, beside the features that
     compose and place accents, which are kept."""
     cmap = font.getBestCmap()
-    em = font["head"].unitsPerEm
+    step = font["head"].unitsPerEm // 1000
     rules = [
-        f"pos {cmap[left]} {cmap[right]} {round(amount * em / 1000)};"
+        f"pos {cmap[left]} {cmap[right]} {amount * step};"
         for (left, right), amount in sorted(pairs.items())
         if left in cmap and right in cmap
     ]
@@ -185,9 +236,10 @@ def kern(font, pairs):
 
 
 def fit(font, widths):
-    """Gives each character the width `widths` has for it, where that is not
-    the one it has: the outline is narrowed to the new width, or centred in
-    it, and drawn afresh, so that a glyph made of others is fitted too."""
+    """Gives each character exactly the width `widths` has for it. Where
+    that is more than half a thousandth from the one it has, the outline is
+    narrowed to the new width, or centred in it, and drawn afresh, so that a
+    glyph made of others is fitted too; elsewhere only the advance moves."""
     cmap = font.getBestCmap()
     glyphs = font["glyf"]
     metrics = font["hmtx"]
@@ -197,10 +249,11 @@ def fit(font, widths):
         if letter not in cmap:
             continue
         name = cmap[letter]
-        advance, _ = metrics[name]
+        advance, lsb = metrics[name]
+        wanted = width * em // 1000
         if abs(advance * 1000 / em - width) <= 0.5:
+            metrics[name] = (wanted, lsb)
             continue
-        wanted = round(width * em / 1000)
         if wanted < advance:
             transform = (wanted / advance, 0, 0, 1, 0, 0)
         else:
@@ -216,7 +269,7 @@ def fit(font, widths):
 def cut(source, target, family, style, metrics):
     widths, pairs, vertical = metrics
     # The source's timestamps are kept, so that a second cut is the same file.
-    font = TTFont(source, recalcTimestamp=False)
+    font = TTFont(io.BytesIO(pinned(source)), recalcTimestamp=False)
     if "FFTM" in font:
         del font["FFTM"]
     # Every glyph and every feature is kept but Liberation's kerning; the
@@ -243,6 +296,7 @@ def cut(source, target, family, style, metrics):
     subsetter.subset(font)
     if "kern" in font:
         del font["kern"]
+    font, _ = regrid(font, target.name)
     fit(font, {letter: widths[letter] for letter in windows_1252() if letter in widths})
     kern(font, pairs)
     reach(font, *vertical)

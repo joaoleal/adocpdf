@@ -586,6 +586,56 @@ base:
   `greek_and_cyrillic_in_helvetica_are_set_in_its_stand_in`, and the document
   `stand-ins` of `everything_on_the_page_is_where_the_reference_has_it`
 
+### A pair the reference does not kern
+
+```asciidoc
+it’s “A” Ạ
+```
+
+- **Asciidoctor PDF:** Noto Serif and Noto Sans split their kerning in two
+  subtables, and Prawn reads only the first. The pairs of the second are
+  not kerned: the curly quotes before a letter, Vietnamese and extended
+  Cyrillic. `’s` is set as wide as `’` and `s` apart.
+- **Ours:** both subtables are kerned, as the font says: `’s` by −102 of
+  2,048 units, about 0.52 points narrower at 10.5 points; `“A` and `‘A` by
+  −143. A line with such pairs is shorter than the reference's, and a line
+  the reference fills to within about half a point can keep a word that
+  the reference moves down. Every other pair is kerned as the reference
+  kerns it.
+- **Why:** the font's kerning is better than the reference losing it. The
+  user: "do the approach that is better (does not need to match asciidoctor
+  PDF)".
+- **Approved:** 2026-12-19. **Test:**
+  `a_curly_apostrophe_before_s_is_kerned_by_the_fonts_amount`,
+  `a_vietnamese_pair_of_the_second_subtable_is_kerned`,
+  `every_pair_the_reference_does_not_read_is_kerned_by_the_fonts_amount`,
+  and the document `page-attributes` of
+  `everything_on_the_page_is_where_the_reference_has_it`, which holds its
+  title to exactly that much narrower
+
+### A font a theme brings keeps its own widths
+
+```yaml
+font:
+  catalog:
+    Brand:
+      normal: brand-regular.ttf
+base:
+  font-family: Brand
+```
+
+- **Asciidoctor PDF:** measures each glyph of the font cut down to a whole
+  thousandth of an em
+- **Ours:** measures each glyph as the font draws it. A line full to within
+  about half a point can end one word earlier than in the reference. The
+  fonts that ship with adocpdf are drawn so that they measure as the
+  reference measures them, and this does not happen with them.
+- **Why:** to measure as the reference does, the font itself has to be drawn
+  again, which adocpdf does for the fonts it ships and not for a font a
+  theme names.
+- **Approved:** 2026-12-19. **Test:** none; the shipped fonts' side is
+  `every_advance_of_a_shipped_face_is_prawns`
+
 ### Characters a typeface lacks are printed
 
 ```asciidoc
@@ -1099,21 +1149,20 @@ project waits for the engine to fix it; no issue has been filed there yet.
 
 ## Not decided yet
 
-### A line the reference fills to within half a point
+### Kerning rounded to the grid of the shipped fonts
 
-```asciidoc
-x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x pages 1990–2000 and before–after end
-```
-
-- **Asciidoctor PDF:** one line, 498.79 points of the 498.80 there are
-- **Ours:** `end` on a second line: the same words need 499.24 points
-- **Why it differs:** Prawn takes each glyph's width cut down to a
-  thousandth of the size, and kerns Noto Serif by its `kern` table. The
-  layout engine takes the exact widths and does not kern by that table.
-  A line that the reference fills to within half a point can lose its last
-  word. Of 1,680 paragraphs set in both programs to find where lines may
-  end, five differed this way, and one for a tab; no other differed.
-- **Asked:** whether to match the reference's widths, or to accept this.
+- **Asciidoctor PDF:** kerns a pair of Noto by the font's amount times
+  1,000 over 2,048 thousandths of an em, unrounded
+- **Ours:** the shipped fonts are drawn at 16,000 units per em, which holds
+  every width Prawn measures exactly but rounds each kerning pair to the
+  nearest unit: at most 1/32,000 em a pair. Measured over every line of the
+  reference corpus, the 1,680 paragraphs set to find where lines end, and
+  the 9,280 lines of Pro Git, a line differs by at most 0.0014 points. No
+  units per em holds both exactly: it would have to be a multiple of 1,000
+  and of 2,048, and the format allows 16,384. The two stand-ins for bold
+  Helvetica are drawn at 1,000, where an anchor of Liberation's does not
+  fit 16,000; Adobe's numbers are whole thousandths, and exact at either.
+- **Asked:** whether to accept this.
 
 ### A word wider than a list item, a box or a cell
 

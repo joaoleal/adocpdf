@@ -26,3 +26,5 @@ The following changes were made using fontforge to produce the notosans-*-subset
 * Removed Truetype instructions (information not used by Prawn)
 * Generated with PS Glyph Names option enabled (didn't use 0x04 flag)
 * Generate flags used, in total: 0x90 + 0x08
+
+adocpdf changed the file further: scripts/fonts/rescale-like-prawn.py draws it again at 16,000 units per em, gives every glyph the width Prawn measures it by (its advance cut down to a whole thousandth of an em), sets its ascender, descender and line gap the same way, and scales its kerning.

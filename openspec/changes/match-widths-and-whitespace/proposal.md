@@ -53,7 +53,8 @@ to match asciidoctor PDF)".
   - A face whose outlines would overflow at 16,000 falls back to 1,000 units
     per em, and the script says so. None does today.
   - The M+ faces are already at 1,000 units per em, where Prawn's widths are
-    the font's own. They are not changed.
+    the font's own. Only their `hhea` line metrics change, to the OS/2 ones
+    Prawn reads.
 - **`scripts/fonts/rescale-like-prawn.py`** makes the shipped Noto and emoji
   faces from Asciidoctor PDF 2.3.24's files, pinned by SHA-256.
   `cut-stand-ins.py` writes the stand-ins at the same units per em.

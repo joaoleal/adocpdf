@@ -83,6 +83,31 @@ const SHIFTED: [(&str, &str, &str, f64); 4] = [
     ),
 ];
 
+/// The runs whose text holds a pair that Noto kerns in the second subtable
+/// of its `kern` table, which the reference does not read (see "A pair the
+/// reference does not kern" in `docs/asciidoctor-pdf-differences.md`): the
+/// document, the run's text, and how much narrower the font's kerning makes
+/// it, in points. Each such run is compared as exactly that much narrower,
+/// about its middle, since every one of them is centred.
+const KERNED: [(&str, &str, f64); 1] = [(
+    "page-attributes",
+    "A Page of the Document\u{2019}s Own",
+    // `’s`, kerned by -102 of Noto Serif Bold's 2,048 units, at 27 points.
+    -102.0 / 2048.0 * 27.0,
+)];
+
+/// `piece` as ours sets it, if it is one of [`KERNED`].
+fn kerned(name: &str, mut piece: Piece) -> Piece {
+    for (document, text, by) in KERNED {
+        if document == name && piece.text == text {
+            piece.x -= by / 2.0;
+            piece.right += by / 2.0;
+            piece.inked += by / 2.0;
+        }
+    }
+    piece
+}
+
 /// The fonts every PDF reader has, which the reference names and does not
 /// embed, and the stand-ins we embed in their place.
 const STAND_INS: [(&str, &str); 12] = [
@@ -374,8 +399,17 @@ fn differences(name: &str) -> Vec<String> {
     let (mut found, mut found_shapes) = found(&pages(name));
     let shifts = shifts(name, &expected);
     let mut differences = shifted_exactly(&shifts, &expected, &found);
+    differences.extend(
+        KERNED
+            .iter()
+            .filter(|(document, text, _)| {
+                *document == name && !expected.iter().any(|piece| piece.text == *text)
+            })
+            .map(|(_, text, _)| format!("kerned run not found: {text:?}")),
+    );
 
-    for mut piece in expected {
+    for piece in expected {
+        let mut piece = kerned(name, piece);
         piece.y += lowered(&shifts, piece.page, piece.y);
         match found.iter().position(|other| piece.is_like(other)) {
             Some(index) => drop(found.remove(index)),

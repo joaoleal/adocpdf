@@ -26,3 +26,5 @@ The following changes were made using fontforge to produce mplus1p-regular-fallb
 * Removed Truetype instructions (information not used by Prawn) (flags: 0x08)
 * Generated with PS Glyph Names option enabled (didn't use 0x04 flag)
 * Generate flags used, in total: 0x90 + 0x08
+
+adocpdf changed the file further: scripts/fonts/rescale-like-prawn.py sets the ascender, descender and line gap of its hhea table, and its Windows ascender and descender, to those of its OS/2 table, which Prawn reads. Its outlines and widths are unchanged.

@@ -29,6 +29,10 @@ use typst::foundations::Bytes;
 use typst::layout::Abs;
 use typst::text::{Font, FontInstance, FontVariant, FontVariations};
 
+/// What arithmetic in floating point leaves of an exact width, in
+/// thousandths of an em.
+const EXACT: f64 = 1e-6;
+
 /// The theme crate, where the fonts and the table live.
 fn theme_crate() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../adocpdf-theme")
@@ -109,7 +113,7 @@ fn each_character_is_exactly_as_wide_as_adobe_says() {
                 .0;
             let ours = font.x_advance(glyph).expect("the glyph has a width").get() * 1000.0;
             assert!(
-                (ours - adobe).abs() <= 0.5,
+                (ours - adobe).abs() <= EXACT,
                 "{file}: {letter:?} is {ours} wide, and Adobe says {adobe}"
             );
         }
@@ -228,7 +232,7 @@ fn each_character_is_as_wide_as_adobe_says_once_shaped() {
                     // The body is set at 10.5 points.
                     let ours = advance / 10.5 * 1000.0;
                     assert!(
-                        (ours - adobe).abs() <= 0.5,
+                        (ours - adobe).abs() <= EXACT,
                         "{face}: {letter:?} is shaped {ours} wide, and Adobe says {adobe}"
                     );
                 }
@@ -261,13 +265,13 @@ fn only_adobes_pairs_are_kerned() {
     // Liberation kerns `T` before `c`; Adobe does not.
     let unkerned = shaped("Tc", "Helvetica");
     assert_eq!(unkerned[0].0, "T", "{unkerned:?}");
-    assert!((unkerned[0].1 - width('T')).abs() <= 0.5, "{unkerned:?}");
+    assert!((unkerned[0].1 - width('T')).abs() <= EXACT, "{unkerned:?}");
     // Adobe kerns `L` before `T` by 110 thousandths, and Liberation by
     // another amount.
     let kerned = shaped("LT", "Helvetica");
     assert_eq!(kerned[0].0, "L", "{kerned:?}");
     assert!(
-        (kerned[0].1 - (width('L') - 110.0)).abs() <= 0.5,
+        (kerned[0].1 - (width('L') - 110.0)).abs() <= EXACT,
         "{kerned:?}"
     );
 }

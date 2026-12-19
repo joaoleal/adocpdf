@@ -56,6 +56,11 @@ where it is not set, in the theme's directory and then among the fonts that
 ship. A family is known by the catalog's name for it, whatever the file calls
 itself. The machine's own fonts are never used.
 
+The fonts that ship measure text as Asciidoctor PDF does, each glyph cut down
+to a whole thousandth of an em. A font a theme brings is measured as it is
+drawn, so a line full to within about half a point can end one word earlier
+than in Asciidoctor PDF.
+
 `Helvetica`, `Times-Roman` and `Courier` need no catalog. Each is set in a face
 that ships with the program, made from the whole Liberation fonts and as wide
 as the named one, character for character, with Adobe's kerning and line

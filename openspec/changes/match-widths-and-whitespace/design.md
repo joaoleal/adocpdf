@@ -92,23 +92,47 @@ Advances are checked against 65,535. A face that does not fit is scaled to
 1,000 instead. The script prints which faces fell back, and why, and never
 writes a value that overflows.
 
-Measured, the largest scaled value of any shipped face is 22,848 (M+ 1p).
-All fit.
+Measured before building, the largest outline or metric value of any
+shipped face at 16,000 is 22,848 (M+ 1p). That check did not look at GPOS,
+and Liberation Sans Bold and Bold Italic have a mark anchor of 20,483 units
+that scales to 160,023. So the script was changed to decide by compiling
+every table at 16,000, and to fall back when compiling fails. Those two
+stand-ins are drawn at 1,000 units per em. Adobe's numbers are whole
+thousandths, so they are exact there too. Every other face is at 16,000.
 
 A face already at 1,000 units per em, such as M+ 1mn and M+ 1p, already
-holds Prawn's numbers:
+holds Prawn's advances and kerning:
 
 - its advances are integers, and `floor` of an integer is itself;
 - M+ 1p's kerning is in whole units.
 
-Those files are left byte-identical, and the script checks that rather than
-assuming it.
+Its grid stays. Building showed that M+ does not hold Prawn's vertical
+metrics, though:
+
+- its OS/2 table, which ttfunk reads, says 860, −140 and 90;
+- its `hhea` table, which the engine reads, says 1,075, −320 and 90.
+
+So the script sets `hhea` and the Windows values to the OS/2 ones (D4), and
+the M+ files change in those tables only.
 
 **D3. Kerning: both subtables, rounded to the nearest unit.** The user chose
 on 2026-12-19 to keep the second subtable, which the reference loses. A
 pair in the first subtable is kerned as Prawn kerns it, to within half a
-unit at 16,000 units per em. Task 1.3 measures the worst case per line over
-the reference corpus and records it here.
+unit at 16,000 units per em. The two subtables share no pair, in any face,
+so no pair is kerned twice.
+
+Task 1.3 measured the worst case per line. It summed each kerned pair's
+rounding over the runs the reference set, in:
+
+- every document of the reference corpus;
+- the 35 documents of the line-end corpus;
+- the 9,280 lines of Pro Git.
+
+The worst line differs by 0.0014 points (Pro Git, page 30), and the worst in
+the reference corpus by 0.0008. No line differs by 0.005.
+
+The shaper splits a legacy pair's kerning between its two glyphs. The tests
+therefore measure a pair as a whole.
 
 - **Approved difference:** a line with a pair of the second subtable, such as
   `it’s`, is shorter than the reference's.
@@ -124,8 +148,10 @@ another number.
 - `fonts::reach_of` reads the line gap from `OS/2` when it is non-zero, else
   from `hhea`.
 
-`thousandths` already truncated those. Expected: no line moves. Task 1.1
-measures it.
+`thousandths` already truncated those. Expected: no line moves. Measured:
+none moves. The reference comparison and every layout test pass unchanged,
+M+'s change included, so the engine's own reading of M+'s `hhea` reached no
+line that the corpus measures.
 
 **D5. Scripts and pinned inputs.**
 
