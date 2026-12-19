@@ -896,9 +896,9 @@ impl<'r> Mapper<'r> {
 
     /// Tells the numbering when an attribute entry changes what it counts.
     ///
-    /// The entry is read rather than the attribute's value, because the parser
-    /// fills a bare `:sectnums:` in as `all`, the one value that has to be
-    /// told apart from it.
+    /// The entry is read, because the walk meets each change where it is
+    /// written; a bare `:sectnums:` and `:sectnums: all` are told apart by
+    /// its value.
     fn watch_numbering(&mut self, entry: &Attribute<'_>) {
         match (name_of(entry).as_str(), entry.value()) {
             // `numbered` is the attribute's old name.

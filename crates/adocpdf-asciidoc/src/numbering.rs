@@ -1,10 +1,12 @@
 //! Which sections are numbered, and with what.
 //!
-//! The parser numbers sections too, but it numbers a glossary or a preface
-//! like any other section and counts on from it, where Asciidoctor PDF leaves
-//! it unnumbered and counts past it. The page is meant to match Asciidoctor
-//! PDF, so the count is kept here, by the rule `initialize_section` and
-//! `assign_numeral` apply there. How deep the numbers are shown,
+//! The parser numbers sections too, and since 0.32 it leaves a glossary or a
+//! preface unnumbered as Asciidoctor PDF does. Its count still differs from
+//! the one the page needs: it numbers a section under an unnumbered one as if
+//! that one had a number (`1.1`), numbers a manual page's name and
+//! synopsis, and has no numbers for a book's parts. So the count is kept here,
+//! by the rule `initialize_section` and `assign_numeral` apply in Asciidoctor
+//! PDF, and the parser is asked only for an appendix's letter. How deep the numbers are shown,
 //! `sectnumlevels`, is no part of it: a section too deep to show its number
 //! is counted all the same.
 //!
