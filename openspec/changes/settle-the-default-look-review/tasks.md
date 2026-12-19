@@ -113,3 +113,17 @@
 - [x] 7.6 Refuse a document with more than 2,000 attribute entries (design
       D18). Verified by a test at 2,001 and at 2,000.
       Done.
+
+## 8. The fourth review
+
+- [x] 8.1 Count a reference before parsing only by what its name could be
+      set to and only where the parser could replace it (design D17).
+      Verified by the reviewer's two repros and code-heavy listings
+      rendering, every earlier hostile case still refused, and a property
+      test that the count is never below the parser's.
+- [x] 8.2 Count only entry lines the parser could read as entries (design
+      D18). Verified by the reviewer's repro rendering, 2,001 real entries
+      refused, and the same property test.
+- [x] 8.3 Report a document theme over a font limit and use the default
+      theme; stop the render for a section theme (design D20). Verified by
+      the reviewer's 24,000-family repro and a test for each.

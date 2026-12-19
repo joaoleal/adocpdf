@@ -261,25 +261,96 @@ references add is bounded.
 
 The parser holds every replaced reference as text, about three bytes for
 each, before the mapper sees a block: 330,000 references in 1 MB were
-killed past 3 GB inside the parser. So before parsing, the lines are judged
-too: each reference counts for the longest value an entry gave its name
-(continued lines included, at most 4,096 bytes), 16 bytes for the parser's
-character attributes, and for any other name 4,096 bytes or the longest
-header line, whichever is more, since `doctitle` and the author's
-attributes are as long as their header line and are not shortened. A
-document whose references could stand for more than 16 MiB is refused
-unparsed. That judgement only ever overcounts, so the 1 MiB count after
-mapping is the one a real document meets. The reference has no such limit, so this is a
-difference put to the user.
+killed past 3 GB inside the parser. The parser has no hook that would let
+its own substitution be counted or stopped, and every parse, including the
+one that settles conditionals, substitutes in full, so what it would
+substitute has to be judged before it runs. That judgement is a reading of
+the lines, and the fourth review showed that the first one refused real
+documents: a listing of 4,200 lines of `print(f"user {name}")` was refused,
+because every `{word}` counted 4,096 bytes whether or not it named anything
+and whether or not it was substituted there.
+
+So the reading now counts what a reference could really add, and only where
+it could be added:
+
+- a name an entry gives a value counts the longest value any entry gives it
+  (continued lines included, at most 4,096 bytes); a name set by
+  `{set:…}` or `{counter:…}` counts what that sets;
+- a name the parser has before the document begins (its built-in and the
+  ones this renderer sets) counts its value, asked of a parser set up as
+  for the parse;
+- the attributes the header gives (`doctitle`, `author`, `email`, the
+  revision and the rest) count the longest of the title, author and
+  revision lines, not of every line before a blank one;
+- any other name is never set, stays as written, and counts nothing;
+- lines a conditional certainly leaves out count nothing, nor do listing,
+  literal, comment and passthrough blocks whose attribute lines say nothing
+  of `subs`.
+
+The reading must never count less than the parser substitutes, or the bound
+is gone, so each rule leans towards counting:
+
+- A name is taken as maybe set if any line of the document, anywhere, could
+  set it.
+- Conditionals are followed as the parser's preprocessor follows them: line
+  by line, with its stack, its directive pattern, and its rule that nothing
+  inside a `////` comment block is a directive. A conditional is left out
+  only when that is certain: `ifdef` of names nothing could set, `ifndef` of
+  names the parser has and nothing could unset.
+- At an `ifeval`, a conditional in doubt, or an attribute line naming
+  `comment` (whose paragraph or open block the preprocessor reads raw), the
+  reading stops judging: every line from there on is kept, and counted at
+  the most any of them could cost.
+- A delimiter opens a block only at the start of a block (after a blank
+  line, the start of the document, a closed block, or attribute and title
+  lines that are themselves at the start of one), never inside a table, and
+  only if it closes before the block around it does; it closes at the first
+  line that matches it once trailing spaces are dropped. A block never
+  closed is not left out, and a delimiter the reading cannot place stops
+  the judging as above.
+- The parser keeps some text more than once: a section title, a block title
+  and the lines under them up to eight times, a table's cells twice (an `a|`
+  cell is parsed again, entries included). A reference there counts that
+  many times.
+
+The parser has no hook to count or stop its own substitution, so bounding
+it in the parser itself would mean changing the parser; the reading is the
+only place the count can be made today. Counting the parser's output after
+the fact, as the 1 MiB check does, comes too late, since the memory is
+already taken. A property test holds the reading to never counting fewer
+entries or references than the parser takes, on documents built from
+blocks, delimiters, tables, titles, conditionals and comments in any order.
+It ran 50,000 cases twice; the counterexamples it found along the way are
+kept in `proptest-regressions/`.
+
+A document the reading puts past 16 MiB is refused unparsed. A real
+document comes nowhere near it: the 1 MiB counted after mapping is the
+limit one meets. The reference has no such limit, so this is a difference
+put to the user.
 
 **D18. A document has at most 2,000 attribute entries.** The parser's memory
 grows with the attributes defined times the entries in the body that follow
 a block (asciidoc-parser#1463): 2,000 entries took 410 MB, 4,000 took
-1.58 GB, and it is quadratic. Lines of the source that have the form of an
-attribute entry are counted before anything is parsed, conditionals and
-verbatim blocks included, so the count never undercounts, and a document
-with more than 2,000 is refused naming the limit. The reference has no such
-limit; a difference put to the user.
+1.58 GB, and it is quadratic, so the count has to be made before parsing
+too. It is made by the reading of D17: an entry inside a listing, literal,
+comment or passthrough block, or under a conditional that certainly leaves
+it out, is not an entry and is not counted, whatever its attribute lines
+say; everywhere else a line of the form counts. The fourth review found a
+document of 1,100 listings of `:attr-N: value N`, 500 such lines in a
+comment and 500 under `ifdef::never[]` refused for "2100" with no entry at
+all. The highest count among 1,244 real documents the reviewer rendered was
+244. A document with more than 2,000 is refused naming the limit. The
+reference has no such limit; a difference put to the user.
+
+**D20. A font limit is a theme limit.** A document theme whose catalog
+passes 1,024 families or 256 font files is reported, naming the theme and
+the limit, and the default theme is used, as for the limits of D1 and D11; a
+section theme that passes one stops the render, as there. What the refused
+theme read does not count against the default. The limit of 256 faces is
+met only once the document is set, when no other theme can be chosen, and
+still stops the render; no theme can reach it today, because a document
+sets text in the families of roles, which are not honoured, and the base,
+heading and code families.
 
 **D19. Combining marks doubled in the text layer are the engine's.** `J̌`
 (J and U+030C) extracts as `J̌ J̌`. The minimal source
@@ -360,6 +431,29 @@ What the table leaves: a document's own text costs memory in proportion to
 its length, about 530 bytes of memory to a byte of source, so a document of
 5 MB needs about 3 GB. That is not amplification: the cost is in what the
 author wrote, as it is in the reference.
+
+Many small blocks cost more than prose: 50,000 two-line listings, 1.25 MB,
+pass 3 GB with or without this change, braces or none, so that is not a
+cost the reading adds or could bound. It is left for a change of its own.
+
+### The fourth review
+
+The reviewer's cases, with the release build under a 3 GB limit, before
+(tree d0935a6) and after:
+
+| Case | Before | After |
+|---|---|---|
+| 4,200-line `[source,python]` listing of f-strings and URL templates, 162 KB | refused, 16 MiB | 1.34 s, 119 MB, rendered |
+| A listing of 4,200 lines `{x}` | refused, 16 MiB | 0.19 s, 58 MB, rendered |
+| The same, 4,097 lines | rendered, 0.18 s | the same |
+| A 20,000-character `:description:` and 900 lines `url /users/{id}` | refused, 16 MiB | 0.07 s, 40 MB, rendered |
+| No header, a long first line, the same listing | refused, 16 MiB | 0.18 s, 45 MB, rendered |
+| 1,100 listings of `:attr-N:`, 500 in a comment, 500 left out | refused, 2100 | 0.25 s, 125 MB, rendered |
+| A document theme of 24,000 families | refused | reported, default theme used |
+
+Every hostile case of the third review is still refused, in 0.10 s or less,
+and so are references in a listing whose subs include attributes, in an
+`a|` cell, and under an `ifeval`, about 1 MB each.
 
 ## Dependencies, boundaries
 

@@ -148,10 +148,9 @@ out an expression at most once per theme while its result cannot differ.
 The system SHALL read and parse each font file at most once per render,
 however many families name it, and SHALL give the layout engine only the
 faces of families the document sets text in, the fallback families and the
-last resort. It SHALL refuse a render whose catalogs name more than 1,024
-families or 256 font files, or whose text needs more than 256 faces, naming
-the limit, and SHALL
-use at most 16 fallback families, reporting the rest.
+last resort. A render whose text needs more than 256 faces SHALL be
+refused, naming the limit. The system SHALL use at most 16 fallback
+families, reporting the rest.
 
 #### Scenario: Many families of one file
 
@@ -164,12 +163,24 @@ use at most 16 fallback families, reporting the rest.
 - **WHEN** eight section themes each have that catalog
 - **THEN** the render ends in under 2 seconds and 200 MB
 
-#### Scenario: Too many families
-
-- **WHEN** the catalogs of a render name 1,025 families
-- **THEN** the render is refused, naming the limit of 1,024
-
 #### Scenario: A catalog of the themes that ship
 
 - **WHEN** a document is set in a theme that ships
 - **THEN** its PDF is the one it was before
+
+### Requirement: A font limit is a theme limit
+
+A document theme whose catalog takes the render past 1,024 families or 256
+font files SHALL be reported, naming the limit, and the default theme used;
+a section theme that does SHALL stop the render.
+
+#### Scenario: Too many families in the document's theme
+
+- **WHEN** the document's theme names 24,000 families
+- **THEN** it is reported, naming the limit of 1,024, and the document is
+  set in the default theme
+
+#### Scenario: Too many families in a section theme
+
+- **WHEN** a section theme takes the render past 1,024 families
+- **THEN** the render is refused, naming the limit
