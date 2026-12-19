@@ -10,20 +10,23 @@
 //! character a document can type means structure here, and none needs
 //! refusing.
 //!
+//! A quote's attribution and citation title have a tree too, read by
+//! [`map_attribution`].
+//!
 //! # Where a renderer is still involved
 //!
-//! A quote's attribution and citation title are the two inline reads with no
-//! tree upstream: the parser returns them only as rendered strings.
-//! [`PlainTextRenderer`] is registered so that those strings are plain text
-//! rather than HTML. It writes no markup and no markers, so there is nothing
-//! in its output for anything to read back as structure.
+//! An author's name and address, and a title set with `:doctitle:`, are the
+//! reads with no tree upstream: the parser returns them only as rendered
+//! strings. [`PlainTextRenderer`] is registered so that those strings are
+//! plain text rather than HTML. It writes no markup and no markers, so there
+//! is nothing in its output for anything to read back as structure.
 //!
 //! One thing in those strings is not yet text: a character reference, which
 //! the parser writes as the author typed it without asking the renderer.
 //! [`map_plain_text`] resolves them. It cannot tell one the author escaped
 //! from one they meant, since both arrive as the same characters, so an
-//! escaped reference in an attribution is resolved too. When upstream exposes
-//! a tree for both reads, that limit and the renderer go together.
+//! escaped reference there is resolved too. When upstream exposes a tree for
+//! those reads, that limit and the renderer go together.
 
 use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
 use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
@@ -108,8 +111,25 @@ pub fn map_inlines_under(
     builder.finish()
 }
 
-/// Maps text the parser hands over as a string, such as a quote's
-/// attribution.
+/// Maps a quote's attribution or citation title.
+///
+/// Read as a paragraph is, with one addition. An unquoted or double-quoted
+/// attribute value has no substitutions applied, and the parser hands it over
+/// as one text node holding what the author typed, references and all.
+/// Asciidoctor PDF resolves those references when it sets the value, so they
+/// are resolved here. Anywhere substitutions did apply, the special-characters
+/// substitution has made every ampersand a node of its own, so no text node
+/// holds a reference and the addition changes nothing: an escaped reference
+/// stays escaped.
+#[must_use]
+pub fn map_attribution(nodes: &[ParsedNode<'_>]) -> DecodedInline {
+    let mut builder = Builder::new(SoftBreaks::Fill, Replacements::Applied);
+    builder.literal_text = true;
+    builder.nodes(nodes);
+    builder.finish()
+}
+
+/// Maps text the parser hands over as a string, such as an author's name.
 ///
 /// The text is content and nothing else: its character references are
 /// resolved, as body text's are, it is filled like a paragraph, and no
@@ -201,6 +221,9 @@ struct Builder {
     stack: Vec<(Option<Frame>, Vec<InlineNode>)>,
     pending: String,
     unsupported: Vec<String>,
+    /// Whether a text node may hold a character reference as typed, which
+    /// only an attribute value that had no substitutions applied can.
+    literal_text: bool,
 }
 
 impl Builder {
@@ -211,6 +234,7 @@ impl Builder {
             stack: vec![(None, Vec::new())],
             pending: String::new(),
             unsupported: Vec::new(),
+            literal_text: false,
         }
     }
 
@@ -277,6 +301,9 @@ impl Builder {
 
     fn node(&mut self, node: &ParsedNode<'_>) {
         match node {
+            ParsedNode::Text { value, .. } if self.literal_text => {
+                self.text(&resolve_references(value));
+            }
             ParsedNode::Text { value, .. } => self.text(value),
             ParsedNode::CharRef { value, location } => self.char_ref(value, location.data()),
             ParsedNode::Raw { value, origin, .. } => match origin {
@@ -1740,9 +1767,11 @@ mod tests {
 
     #[test]
     fn the_plain_text_renderer_writes_no_markup() {
-        // Its output is what an attribution or citation title is read from.
-        // An un-overridden method would inherit the HTML default; it shows up
-        // here as a tag.
+        // Its output is what an author's name and address, and a title set
+        // with `:doctitle:`, are read from. An attribution line is the easiest
+        // way to pass every construct through it, because the parser still
+        // renders one. An un-overridden method would inherit the HTML
+        // default; it shows up here as a tag.
         // Angle brackets the author typed are content and may stay; any more
         // than that is a tag the renderer wrote.
         for (_, source, _) in unsupported_constructs() {
@@ -1776,39 +1805,96 @@ mod tests {
         panic!("the source has no quote: {source:?}");
     }
 
+    /// The attribution and citation title of a document's first quote, read
+    /// from their trees.
+    fn credit_trees(source: &str) -> (Option<DecodedInline>, Option<DecodedInline>) {
+        let document = parser().parse(source);
+        for block in document.child_blocks() {
+            if let Block::Quote(quote) = block {
+                return (
+                    quote.attribution_inlines().map(map_attribution),
+                    quote.citetitle_inlines().map(map_attribution),
+                );
+            }
+        }
+        panic!("the source has no quote: {source:?}");
+    }
+
     #[test]
-    fn every_spelling_of_an_attribution_is_plain_text() {
-        // The three spellings reach the renderer differently: the attribution
-        // line and a single-quoted attribute value are substituted, and an
-        // unquoted value is not. None may come back as markup.
+    fn every_spelling_of_an_attribution_keeps_what_it_means() {
+        // The attribution line and a single-quoted attribute value are
+        // substituted, so their formatting is structure; an unquoted value is
+        // not, so its asterisks are text. None of them may hold markup.
+        let formatted = vec![
+            InlineNode::styled(
+                InlineStyle::Strong,
+                vec![InlineNode::Text("Abraham".to_owned())],
+            ),
+            InlineNode::Text(" Lincoln".to_owned()),
+        ];
+        let literal = vec![InlineNode::Text("*Abraham* Lincoln".to_owned())];
         for (source, attribution) in [
             (
                 "\"Body.\"\n-- *Abraham* Lincoln, Tom & Jerry <c>",
-                "Abraham Lincoln",
+                &formatted,
             ),
             (
                 "[quote, '*Abraham* Lincoln', 'Tom & Jerry <c>']\n____\nBody.\n____",
-                "Abraham Lincoln",
+                &formatted,
             ),
             (
                 "[quote, *Abraham* Lincoln, Tom & Jerry <c>]\n____\nBody.\n____",
-                "*Abraham* Lincoln",
+                &literal,
             ),
         ] {
+            let (read, citation) = credit_trees(source);
+            let read = read.expect("an attribution");
+            let citation = citation.expect("a citation title");
+
+            assert_eq!(read.text.nodes(), attribution.as_slice(), "for {source:?}");
+            assert!(read.unsupported.is_empty(), "for {source:?}");
             assert_eq!(
-                credits(source),
-                (
-                    Some(attribution.to_owned()),
-                    Some("Tom & Jerry <c>".to_owned())
-                ),
+                citation.text.nodes(),
+                [InlineNode::Text("Tom & Jerry <c>".to_owned())],
                 "for {source:?}"
             );
         }
     }
 
     #[test]
-    fn an_attribution_shows_what_a_reader_would_see_of_each_construct() {
-        for (construct, line, seen) in [
+    fn a_citation_title_keeps_its_emphasis() {
+        let (_, citation) = credit_trees("\"Body.\"\n-- Abraham Lincoln, _Gettysburg Address_");
+
+        assert_eq!(
+            citation.expect("a citation title").text.nodes(),
+            [InlineNode::styled(
+                InlineStyle::Emphasis,
+                vec![InlineNode::Text("Gettysburg Address".to_owned())],
+            )]
+        );
+    }
+
+    #[test]
+    fn an_attribution_reads_each_construct_as_body_text_does() {
+        // Every construct the plain-text renderer is tested on below, read
+        // from the attribution's tree: the text and the report are a
+        // paragraph's.
+        for (construct, line, _) in plain_text_constructs() {
+            let (attribution, citation) = credit_trees(&format!(
+                ":experimental:\n:icons: font\n\n\"Body.\"\n-- {line}"
+            ));
+            let body = mapped(&format!(":experimental:\n:icons: font\n\n{line}"));
+
+            assert_eq!(attribution, Some(body), "for a {construct}");
+            assert!(citation.is_none(), "for a {construct}");
+        }
+    }
+
+    /// Constructs a reader sees something of, each in a line with no comma
+    /// (an attribution line splits at its first), and what the plain-text
+    /// renderer writes for it.
+    fn plain_text_constructs() -> [(&'static str, &'static str, &'static str); 16] {
+        [
             ("replacement", "Ann (C) Bob", "Ann \u{a9} Bob"),
             ("line break", "Ann +", "Ann\n"),
             ("image", "image:x.png[Portrait]", "Portrait"),
@@ -1829,7 +1915,12 @@ mod tests {
             ("keyboard shortcut", "kbd:[Ctrl+C]", "Ctrl+C"),
             ("menu selection", "menu:File[Save]", "File \u{25b8} Save"),
             ("footnote", "Ann.footnote:[a note]", "Ann.[1]"),
-        ] {
+        ]
+    }
+
+    #[test]
+    fn the_plain_text_renderer_shows_what_a_reader_would_see_of_each_construct() {
+        for (construct, line, seen) in plain_text_constructs() {
             // The line splits at its first comma, so no source here has one.
             let (attribution, citation) = credits(&format!(
                 ":experimental:\n:icons: font\n\n\"Body.\"\n-- {line}"
@@ -2462,7 +2553,7 @@ mod tests {
     mod properties {
         use proptest::prelude::*;
 
-        use super::{credits, map_plain_text, mapped_all};
+        use super::{credit_trees, map_plain_text, mapped_all};
         use adocpdf_core::document::{InlineNode, InlineStyle};
 
         /// The range this crate once used to mark inline structure.
@@ -2658,18 +2749,21 @@ mod tests {
                 );
             }
 
-            /// A reference reads the same in a quote's attribution, which
-            /// reaches this module as a string, as in a paragraph, which
-            /// reaches it as a tree; and it makes no structure there.
+            /// A reference reads the same in a quote's attribution as in a
+            /// paragraph: both are trees, and the attribution's is read with
+            /// the one addition `map_attribution` makes, which must change
+            /// nothing where substitutions applied. Structure is compared, not
+            /// only text, so a reference that made structure in one and not the
+            /// other would show.
             #[test]
             fn a_reference_reads_the_same_in_an_attribution(text in reference_text()) {
-                let (body, _) = mapped_all(&sentence(&text));
+                let (body, body_skips) = mapped_all(&sentence(&text));
                 let (attribution, _) =
-                    credits(&format!("\"Body.\"\n-- {}", sentence(&text)));
-                let read = map_plain_text(&attribution.unwrap_or_default());
+                    credit_trees(&format!("\"Body.\"\n-- {}", sentence(&text)));
+                let attribution = attribution.unwrap_or_default();
 
-                prop_assert_eq!(read.text.nodes().len(), 1, "for {:?}", text);
-                prop_assert_eq!(read.text.plain_text(), plain(&body), "for {:?}", text);
+                prop_assert_eq!(attribution.text.nodes(), body.as_slice(), "for {:?}", text);
+                prop_assert_eq!(attribution.unsupported, body_skips, "for {:?}", text);
             }
 
             /// A reference in an attribute's value reads, where the attribute

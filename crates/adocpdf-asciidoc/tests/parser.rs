@@ -568,11 +568,10 @@ fn a_reference_in_a_title_set_by_an_attribute_is_the_character_it_names() {
 }
 
 #[test]
-fn an_escaped_reference_is_literal_in_a_paragraph_but_not_in_an_attribution() {
-    // An accepted limit, not a goal: the parser hands an attribution over as a
-    // string in which an escaped reference and a real one are the same
-    // characters. If this starts failing because the parser says which is
-    // which, the attribution should read as the paragraph does.
+fn an_escaped_reference_is_literal_in_a_paragraph_and_in_an_attribution() {
+    // The attribution is read from its tree, as the paragraph is, so an escape
+    // works in both. On asciidoc-parser 0.31.3, which had no tree for it, the
+    // attribution printed the character.
     for written in [r"\&#167;", "+&#167;+", "+++&#167;+++"] {
         assert_eq!(
             paragraphs(parse(&format!("Ann {written} Bob\n")).document.body()),
@@ -581,10 +580,15 @@ fn an_escaped_reference_is_literal_in_a_paragraph_but_not_in_an_attribution() {
         );
         assert_eq!(
             credits(&format!("\"Body.\"\n-- Ann {written} Bob")).0,
-            Some("Ann \u{a7} Bob".to_owned()),
+            Some("Ann &#167; Bob".to_owned()),
             "for {written:?}"
         );
     }
+    assert_eq!(
+        credits("[quote, 'Ann \\&#167; Bob']\n____\nBody.\n____").0,
+        Some("Ann &#167; Bob".to_owned()),
+        "in a single-quoted value"
+    );
 }
 
 #[test]
@@ -613,17 +617,19 @@ fn a_bibliography_entry_shows_its_label_once() {
 }
 
 #[test]
-fn an_anchor_in_an_attribution_disappears_without_a_report() {
-    // An accepted limit: an attribution arrives as a string, so there is no
-    // anchor left to report. Reporting it is the better answer once the
-    // parser exposes a tree there, and this is the test to change then.
+fn an_anchor_in_an_attribution_shows_nothing_and_is_reported() {
     let outcome = parse("\"Body.\"\n-- [[ann]]Ann\n");
 
     assert_eq!(
         credits("\"Body.\"\n-- [[ann]]Ann\n").0,
         Some("Ann".to_owned())
     );
-    assert!(outcome.skipped.is_empty(), "got {:?}", outcome.skipped);
+    let reported: Vec<&str> = outcome
+        .skipped
+        .iter()
+        .map(|skip| skip.construct.as_str())
+        .collect();
+    assert_eq!(reported, ["anchor \"ann\""]);
 }
 
 /// The text of a document's first block, whatever kind it is.

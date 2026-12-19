@@ -135,13 +135,16 @@ path that interpolates source text directly is an injection.
 **Structure never travels in-band.** Inline structure crosses from the parser
 to the model as a tree: `inline::map_inlines` walks `asciidoc-parser`'s
 `InlineNode`s and builds the model's own, node by node, matching every kind by
-name. No string carries structure, so no character a document can type means
+name and reporting, with its source kept as text, any kind added upstream
+since. No string carries structure, so no character a document can type means
 anything but itself — which is why no character is refused in source, and why
 `pass:[…]` and `+++…+++`, which reach the parser's output verbatim, are safe.
 Never fold the tree into a string and read structure back out of it, and never
-take inline content from a renderer's output when a tree for it exists. The one
-read that has no tree upstream — a quote's attribution and citation title — goes
-through `inline::PlainTextRenderer`, which writes text and nothing else. The
+take inline content from a renderer's output when a tree for it exists. A
+quote's attribution and citation title have one (`inline::map_attribution`).
+The reads that have none upstream — an author's name and address, and a title
+set with `:doctitle:` — go through `inline::PlainTextRenderer`, which writes
+text and nothing else. The
 `properties` module in `inline.rs` is the enforcement: once-reserved
 characters create no structure, survive as text, and no construct leaks markup.
 

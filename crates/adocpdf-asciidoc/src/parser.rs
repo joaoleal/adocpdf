@@ -13,9 +13,10 @@
 //!   in [`crate::inline`]. Taking the **source span** instead — as this
 //!   adapter once did — leaves inline formatting uninterpreted and puts `*` and
 //!   `_` on the page as literal characters. Taking the rendered output would
-//!   put HTML tags there instead. The one exception, a quote's attribution and
-//!   citation title, has no tree upstream; it is read as rendered text, with
-//!   [`crate::inline::PlainTextRenderer`] installed so that text is plain.
+//!   put HTML tags there instead. The exceptions, an author's name and address
+//!   and a title set with `:doctitle:`, have no tree upstream; they are read as
+//!   rendered text, with [`crate::inline::PlainTextRenderer`] installed so
+//!   that text is plain.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,7 +58,8 @@ use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime
 use crate::attributes::{Attributes, leading_number, name_of};
 use crate::cost::{self, TooCostly};
 use crate::inline::{
-    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
+    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_attribution, map_inlines_under,
+    map_plain_text,
 };
 use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
 use crate::reading::{
@@ -326,10 +328,10 @@ pub(crate) fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Pa
         // date attribute renders the same whenever it is built.
         .with_reference_time(ReferenceTime::from_unix_timestamp(unix_timestamp(today)))
         // Inline content is read from the tree, not from rendered output,
-        // with one exception: a quote's attribution and citation title
-        // exist only rendered. This renderer makes that output plain text
-        // rather than HTML, and keeps the inherited defaults away from
-        // the disk.
+        // with two exceptions: an author's name and address, and a title
+        // set with `:doctitle:`, exist only rendered. This renderer makes
+        // that output plain text rather than HTML, and keeps the inherited
+        // defaults away from the disk.
         .with_inline_renderer(PlainTextRenderer)
         // Text is all the parser gets, so it cannot know the file's name.
         .with_intrinsic_attribute(
@@ -717,7 +719,7 @@ impl<'r> Mapper<'r> {
         } else if let Some(title) = parsed.doctitle() {
             // A title set by the `doctitle` attribute has no tree upstream,
             // even when a title line is also present, so it is read as the
-            // text `PlainTextRenderer` made of it, as an attribution is.
+            // text `PlainTextRenderer` made of it, as an author's name is.
             self.plain(title)
         } else {
             return document;
@@ -1540,16 +1542,16 @@ impl<'r> Mapper<'r> {
 
                 let mut quotation = Quotation::new(kind, body);
                 let location = location_of(quote.span());
-                // No tree exists upstream for either, so each is read as the
-                // plain text `PlainTextRenderer` made of it. Inline formatting
-                // inside an attribution is lost until upstream exposes one.
-                if let Some(attribution) = quote.attribution() {
+                // Each is read from its tree, as body text is. Skips are
+                // reported at the quote: the tree of a value from the
+                // attribute list is located within the value, not the source.
+                if let Some(attribution) = quote.attribution_inlines() {
                     quotation = quotation
-                        .with_attribution(self.decoded(map_plain_text(attribution), location));
+                        .with_attribution(self.decoded(map_attribution(attribution), location));
                 }
-                if let Some(citation) = quote.citetitle() {
+                if let Some(citation) = quote.citetitle_inlines() {
                     quotation =
-                        quotation.with_citation(self.decoded(map_plain_text(citation), location));
+                        quotation.with_citation(self.decoded(map_attribution(citation), location));
                 }
 
                 self.titled(block, Block::Quotation(quotation))

@@ -41,7 +41,7 @@
 #set par(leading: 0.928571pt, justify: true)
 #par("An escape is not seen here.")
 #v(12.928571pt, weak: true)
-#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann § Bob"))
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann &#167; Bob"))
 #v(3.642857pt)
 ])))#v(12pt, weak: true)
 #block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
