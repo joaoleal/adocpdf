@@ -1026,8 +1026,10 @@ font:
 
 - **Asciidoctor PDF:** registers every family named
 - **Ours:** the catalogs of a render, section themes included, may name
-  1,024 families and 256 font files; past either, the render stops, naming
-  the theme and the limit. A document may set text in, or fall back on, 256
+  1,024 families and 256 font files. A document theme past either is
+  reported, naming the theme and the limit, and the default theme is used;
+  a section theme past either stops the render, as for the other theme
+  limits. A document may set text in, or fall back on, 256
   faces (64 families in four styles). A theme may fall back on 16 families;
   more are reported and the first 16 used. Each file is read and parsed once,
   however many families name it.
@@ -1037,6 +1039,8 @@ font:
 - **Asked:** whether these limits, and their values, are acceptable.
   **Test:** `the_catalogs_of_a_render_name_at_most_1024_families`,
   `the_catalogs_of_a_render_name_at_most_256_font_files`,
+  `a_document_theme_past_the_families_a_render_may_name_is_reported`,
+  `a_section_theme_past_the_families_a_render_may_name_stops_the_render`,
   `a_document_that_needs_more_than_256_faces_is_refused`,
   `a_theme_falls_back_on_at_most_16_families_the_first_it_names`
 
@@ -1054,14 +1058,21 @@ font:
 - **Ours:** a document whose text, once its attribute references are
   replaced, is more than 1 MiB (1048576 bytes) longer than its source is
   refused, as is one whose references could, judged from its lines before it
-  is parsed, stand for more than 16 MiB. The message names the limit.
+  is parsed, stand for more than 16 MiB. The message names the limit. That
+  judgement counts a reference only where the parser could replace it, and
+  only by what its name could be set to: a `{name}` nothing sets, or one in
+  a listing, literal, comment or passthrough block whose subs leave
+  attributes alone, or under a conditional that leaves it out, counts
+  nothing, so code full of braces renders as it does in the reference.
 - **Why:** an attribute stands for up to 4,096 bytes, so this document of
   15 KB took 2.59 GB, and one of 66 KB was killed past 3 GB after 34 s. A
   document's own text is not limited; only what references add.
 - **Asked:** whether the limits, and their values, are acceptable.
   **Test:**
   `a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused`,
-  `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`
+  `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`,
+  `code_of_every_kind_with_braces_renders`,
+  `a_cookbook_of_f_strings_and_url_templates_renders`
 
 ### A document has at most 2,000 attribute entries
 
@@ -1078,13 +1089,15 @@ p1
 
 - **Asciidoctor PDF:** reads them all
 - **Ours:** a document with more than 2,000 lines of the form of an
-  attribute entry is refused, naming the limit. Lines under a conditional or
-  in a verbatim block are counted too.
+  attribute entry is refused, naming the limit. A line in a listing,
+  literal, comment or passthrough block, or under a conditional that leaves
+  it out, is not an entry and is not counted.
 - **Why:** the parser's memory grows with the attributes times the entries
   after a block (see [Memory with many attributes](#memory-with-many-attributes)):
   2,000 take 410 MB, 4,000 took 1.58 GB.
 - **Asked:** whether the limit, and its value, are acceptable. **Test:**
-  `a_document_with_more_than_2000_attribute_entries_is_refused`
+  `a_document_with_more_than_2000_attribute_entries_is_refused`,
+  `entry_lines_that_are_not_entries_are_not_counted`
 
 ### Combining marks are copied twice
 

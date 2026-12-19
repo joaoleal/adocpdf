@@ -733,3 +733,94 @@ fn many_references_to_a_short_attribute_render() {
     let source = format!("= T\n\n{}\n", "{nbsp}".repeat(20_000));
     assert!(parse(&source).is_ok());
 }
+
+fn renders(source: &str) {
+    if let Err(error) = parse(source) {
+        panic!("expected it to render, got {error}");
+    }
+}
+
+/// A listing of `lines` lines, each one of `shapes` in turn.
+fn listing(style: &str, shapes: &[&str], lines: usize) -> String {
+    let body: Vec<&str> = shapes.iter().copied().cycle().take(lines).collect();
+    format!("[{style}]\n----\n{}\n----\n", body.join("\n"))
+}
+
+#[test]
+fn a_cookbook_of_f_strings_and_url_templates_renders() {
+    let shapes = [
+        r#"print(f"user {name} has {count} items")"#,
+        "GET /api/users/{id}/orders/{orderId}",
+    ];
+    renders(&format!(
+        "= API cookbook\n\n{}",
+        listing("source,python", &shapes, 4_200)
+    ));
+}
+
+#[test]
+fn a_listing_of_4200_references_to_nothing_renders() {
+    renders(&format!("= T\n\n{}", listing("source", &["{x}"], 4_200)));
+}
+
+#[test]
+fn a_long_description_does_not_make_braces_in_code_cost_more() {
+    let description = "d".repeat(20_000);
+    let code = listing("source", &["url /users/{id}"], 900);
+    renders(&format!("= T\n:description: {description}\n\n{code}"));
+}
+
+#[test]
+fn a_long_first_line_without_a_header_does_not_make_braces_cost_more() {
+    let first = "w ".repeat(10_000);
+    let code = listing("source", &["url /users/{id}"], 900);
+    renders(&format!("{first}\n\n{code}"));
+}
+
+#[test]
+fn code_of_every_kind_with_braces_renders() {
+    let shapes = [
+        // A Rust format string, put together so that it is not one here.
+        concat!(
+            r#"println!("{} has {"#,
+            r#"count:?} items {{literal}}", name);"#
+        ),
+        r#"val greeting = "Hello, ${user.name} {id}""#,
+        "<li>{{#each items}}{{this}}{{/each}}</li>",
+        "Hello {{name}}, you have {{count}} messages",
+        r#"f"{value!r:>{width}}""#,
+        "/repos/{owner}/{repo}/issues/{issue_number}",
+        "let template = `${a} {b}`;",
+        "{ \"key\": {\"nested\": {}} }",
+    ];
+    let mut source = String::from("= Code\n\n");
+    for _ in 0..4 {
+        source.push_str(&listing("source", &shapes, 2_000));
+        source.push('\n');
+    }
+    source.push_str(&"Some {placeholders} in {prose} stay as written.\n\n".repeat(2_000));
+    renders(&source);
+}
+
+#[test]
+fn entry_lines_that_are_not_entries_are_not_counted() {
+    let mut source = String::from("= T\n\n");
+    for entry in 0..1_100 {
+        source.push_str(&listing(
+            "source,asciidoc",
+            &[&format!(":attr-{entry}: value {entry}")],
+            1,
+        ));
+        source.push('\n');
+    }
+    source.push_str("////\n");
+    for entry in 0..500 {
+        writeln!(source, ":c{entry}: x").expect("a String takes any text");
+    }
+    source.push_str("////\n\nifdef::never[]\n");
+    for entry in 0..500 {
+        writeln!(source, ":n{entry}: x\n\np\n").expect("a String takes any text");
+    }
+    source.push_str("endif::[]\n");
+    renders(&source);
+}

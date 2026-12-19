@@ -119,7 +119,7 @@ impl AsciidocParser {
 impl DocumentParser for AsciidocParser {
     fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
         let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        refuse_costly(source, origin)?;
+        refuse_costly(source, origin, today)?;
         let doctype = doctype_of(source, origin, today)?;
         let resolved = Resolved::of(source, origin, today, doctype.as_deref())?;
         let reading = Reading::of(&resolved.text);
@@ -308,7 +308,7 @@ fn for_pdf(parser: Parser, doctype: Option<&str>) -> Parser {
 
 /// The parser as this renderer sets it up, for the document at `origin`,
 /// whose doctype is `doctype` where it matters before the parse.
-fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
+pub(crate) fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
     let name = Path::new(origin).file_stem().unwrap_or_default();
     let parser = Parser::default()
         // The most restrictive mode: no includes, no file-reading macros.
@@ -371,8 +371,10 @@ fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
 ///
 /// Returns [`DomainError::ParseFailed`] when `operation` panics.
 /// Refuses a document that would cost too much to parse, before it is.
-fn refuse_costly(source: &str, origin: &str) -> Result<(), DomainError> {
-    let reason = match cost::judge(source) {
+fn refuse_costly(source: &str, origin: &str, today: Date) -> Result<(), DomainError> {
+    let parser = new_parser(origin, today, None);
+    let baseline = |name: &str| baseline_value(&parser, name);
+    let reason = match cost::judge(source, &baseline) {
         Ok(()) => return Ok(()),
         Err(TooCostly::Entries(entries)) => format!(
             "it has more than {} attribute entries ({entries})",
@@ -383,6 +385,18 @@ fn refuse_costly(source: &str, origin: &str) -> Result<(), DomainError> {
         }
     };
     Err(refused(origin, reason))
+}
+
+/// The length of the value `parser` has for `name` before a document begins,
+/// if it has one set.
+pub(crate) fn baseline_value(parser: &Parser, name: &str) -> Option<usize> {
+    if !parser.is_attribute_set(name) {
+        return None;
+    }
+    Some(match parser.attribute_value(name) {
+        InterpretedValue::Value(value) => value.len(),
+        _ => 0,
+    })
 }
 
 /// A document refused for what it would cost.

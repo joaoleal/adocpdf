@@ -163,6 +163,36 @@ pub(crate) fn with_fallbacks(
     )
 }
 
+/// Why a catalog was not added.
+#[derive(Debug)]
+pub(crate) enum Unadded {
+    /// It takes the render past [`MAX_FAMILIES`] families or
+    /// [`MAX_FONT_FILES`] files: what it passed. A document theme that does
+    /// is reported and the default used, as for the other limits of themes.
+    Over(String),
+    /// Anything else.
+    Failed(DomainError),
+}
+
+impl From<DomainError> for Unadded {
+    fn from(error: DomainError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl Unadded {
+    /// As an error of the theme called `theme`.
+    pub(crate) fn into_error(self, theme: &str) -> DomainError {
+        match self {
+            Self::Over(reason) => DomainError::InvalidTheme {
+                id: theme.to_owned(),
+                reason,
+            },
+            Self::Failed(error) => error,
+        }
+    }
+}
+
 /// Reads fonts, counting what it read against the limit for all of them.
 pub(crate) struct Fonts<'a> {
     files: &'a dyn ThemeFiles,
@@ -182,29 +212,37 @@ impl<'a> Fonts<'a> {
         }
     }
 
+    /// Forgets what was read and counted, for a theme that is not used.
+    pub(crate) fn forget(&mut self) {
+        self.read.clear();
+        self.total = 0;
+        self.families = 0;
+    }
+
     /// Adds the faces of the catalog of `settings`, the theme called
     /// `theme`, looked for in `dirs`, to `fonts`.
     ///
     /// # Errors
     ///
-    /// Returns [`DomainError::InvalidTheme`] where a file is in none of the
-    /// places, a typeface has a name that cannot be one, or the catalogs of
-    /// the render pass [`MAX_FAMILIES`] families or [`MAX_FONT_FILES`] files,
-    /// and the errors of [`ThemeFiles::read`] other than a missing file.
+    /// Returns [`Unadded::Over`] where the catalogs of the render pass
+    /// [`MAX_FAMILIES`] families or [`MAX_FONT_FILES`] files, and otherwise
+    /// [`DomainError::InvalidTheme`] where a file is in none of the places or
+    /// a typeface has a name that cannot be one, and the errors of
+    /// [`ThemeFiles::read`] other than a missing file.
     pub(crate) fn add(
         &mut self,
         mut fonts: FontCatalog,
         settings: &Settings,
         theme: &str,
         dirs: &[FontDir],
-    ) -> Result<FontCatalog, DomainError> {
+    ) -> Result<FontCatalog, Unadded> {
         let invalid = |reason: String| DomainError::InvalidTheme {
             id: theme.to_owned(),
             reason,
         };
         self.families = self.families.saturating_add(settings.catalog.len());
         if self.families > MAX_FAMILIES {
-            return Err(invalid(format!(
+            return Err(Unadded::Over(format!(
                 "its font catalog takes the families of this document past {MAX_FAMILIES}"
             )));
         }
@@ -225,7 +263,7 @@ impl<'a> Fonts<'a> {
                     }
                 })?;
                 if self.read.len() > MAX_FONT_FILES {
-                    return Err(invalid(format!(
+                    return Err(Unadded::Over(format!(
                         "{path}, which the font catalog of theme {theme} for {name} {style} \
                          names, takes the font files of this document past {MAX_FONT_FILES}"
                     )));
@@ -237,11 +275,11 @@ impl<'a> Fonts<'a> {
                         continue;
                     }
                     let places: Vec<String> = dirs.iter().map(FontDir::written).collect();
-                    return Err(invalid(if Path::new(path).is_absolute() {
+                    return Err(Unadded::Failed(invalid(if Path::new(path).is_absolute() {
                         format!("{path} not found")
                     } else {
                         format!("{path} not found in {}", places.join(" or "))
-                    }));
+                    })));
                 };
                 fonts = fonts.with_face(family.clone(), style, FontFace { file, data });
             }
@@ -416,7 +454,8 @@ mod tests {
                 "me",
                 &dirs_of(Some(Path::new("t"))),
             )
-            .unwrap_err();
+            .unwrap_err()
+            .into_error("me");
 
         assert_eq!(
             error.to_string(),
@@ -436,7 +475,8 @@ mod tests {
                 "me",
                 &dirs_of(Some(Path::new("t"))),
             )
-            .unwrap_err();
+            .unwrap_err()
+            .into_error("me");
 
         assert!(matches!(error, DomainError::TooLarge { .. }), "{error}");
     }
@@ -455,7 +495,8 @@ mod tests {
                 "me",
                 &dirs_of(Some(Path::new("t"))),
             )
-            .unwrap_err();
+            .unwrap_err()
+            .into_error("me");
 
         assert_eq!(
             error,
@@ -468,12 +509,14 @@ mod tests {
 
     /// Adds the catalog of `text` to nothing, finding its files in `t`.
     fn added(files: &Files, text: &str) -> Result<FontCatalog, DomainError> {
-        Fonts::new(files).add(
-            FontCatalog::new(),
-            &catalog(text),
-            "me",
-            &dirs_of(Some(Path::new("t"))),
-        )
+        Fonts::new(files)
+            .add(
+                FontCatalog::new(),
+                &catalog(text),
+                "me",
+                &dirs_of(Some(Path::new("t"))),
+            )
+            .map_err(|unadded| unadded.into_error("me"))
     }
 
     #[test]

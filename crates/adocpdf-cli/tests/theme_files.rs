@@ -1112,3 +1112,53 @@ fn an_output_that_is_a_pipe_is_refused_without_being_opened() {
         rendered.report
     );
 }
+
+/// A theme whose catalog names `families` families, every one the same file.
+fn many_families(families: usize) -> String {
+    let mut text = String::from(
+        "font:\n  catalog:\n    F0: &f {normal: GEM_FONTS_DIR/mplus1p-regular-fallback.ttf}\n",
+    );
+    for family in 1..families {
+        let _ = writeln!(text, "    F{family}: *f");
+    }
+    text
+}
+
+#[test]
+fn a_document_theme_past_the_families_a_render_may_name_is_reported() {
+    let project = Project::new()
+        .with("t.yml", &many_families(24_000))
+        .with("doc.adoc", "= S\n:pdf-theme: t.yml\n\nx\n");
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(
+        line.contains(r#"attribute "pdf-theme" with value "t.yml""#),
+        "{line}"
+    );
+    assert!(line.contains("past 1024"), "{line}");
+    assert!(line.contains("the default theme is used"), "{line}");
+    assert!(
+        rendered
+            .faces()
+            .iter()
+            .any(|face| face.starts_with("NotoSerif"))
+    );
+}
+
+#[test]
+fn a_section_theme_past_the_families_a_render_may_name_stops_the_render() {
+    let project = Project::new()
+        .with("r-theme.yml", &many_families(1_100))
+        .with(
+            "doc.adoc",
+            "= S\n:pdf-themesdir: .\n\n[theme=r]\n== S\n\nx\n",
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.failed_with(DATA_ERROR);
+    assert!(rendered.report.contains("past 1024"), "{}", rendered.report);
+}

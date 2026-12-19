@@ -42,7 +42,7 @@ use adocpdf_domain::ports::{
     Asked, LoadedThemes, SkippedConstruct, ThemeFiles, ThemeRepository, ThemeRequest,
 };
 
-use crate::catalog::{FontDir, Fonts};
+use crate::catalog::{FontDir, Fonts, Unadded};
 use crate::library::{Found, Origin, Shelf};
 
 /// The theme of a document that names none.
@@ -79,14 +79,9 @@ impl ThemeRepository for ShippedThemes {
     ) -> Result<LoadedThemes, DomainError> {
         let places = Places::of(request);
         let mut on_shelf = Shelf::new(files);
-        let (name, found, mut skipped) = document_theme(request, &places, &mut on_shelf)?;
         let mut fonts = Fonts::new(files);
-        let catalog = fonts.add(
-            FontCatalog::new(),
-            &found.settings,
-            &name,
-            &places.font_dirs(found.dir.as_deref()),
-        )?;
+        let (name, found, catalog, mut skipped) =
+            document_theme(request, &places, &mut on_shelf, &mut fonts)?;
         let catalog = catalog::with_places_named(catalog, &found.settings);
         let (catalog, missing, over) = catalog::with_fallbacks(catalog, &found.settings);
         skipped.extend(over.map(|named| {
@@ -210,18 +205,55 @@ impl Places {
     }
 }
 
-/// The document's theme: its name, what it says, and what to report of
-/// choosing it.
+/// The document's theme: its name, what it says, the fonts its catalog
+/// brings, and what to report of choosing it.
 ///
 /// A theme that cannot be found or read is reported, and the default is used
-/// in its place, as the reference does.
+/// in its place, as the reference does; so is one whose catalog takes the
+/// render past a limit of fonts, as for the other limits of themes.
 fn document_theme(
     request: &ThemeRequest,
     places: &Places,
     shelf: &mut Shelf<'_>,
-) -> Result<(String, Found, Vec<SkippedConstruct>), DomainError> {
+    fonts: &mut Fonts<'_>,
+) -> Result<(String, Found, FontCatalog, Vec<SkippedConstruct>), DomainError> {
+    let (name, origin, dir, asked) = asked_for(request, places);
+    let reason = match library::load(&origin, dir.as_deref(), shelf, &asked.asker()) {
+        Ok(found) => {
+            let dirs = places.font_dirs(found.dir.as_deref());
+            match fonts.add(FontCatalog::new(), &found.settings, &name, &dirs) {
+                Ok(catalog) => return Ok((name, found, catalog, Vec::new())),
+                Err(Unadded::Over(reason)) => reason,
+                Err(Unadded::Failed(error)) => return Err(error),
+            }
+        }
+        Err(failure) => failure.reason()?,
+    };
+    // What the theme applied and read is not used, so it does not count, and
+    // the default is never refused for what it took.
+    shelf.forget_applied();
+    fonts.forget();
+    let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, shelf, DEFAULT)
+        .map_err(|failure| invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string())))?;
+    let dirs = places.font_dirs(found.dir.as_deref());
+    let catalog = fonts
+        .add(FontCatalog::new(), &found.settings, DEFAULT, &dirs)
+        .map_err(|unadded| unadded.into_error(DEFAULT))?;
+    Ok((
+        DEFAULT.to_owned(),
+        found,
+        catalog,
+        vec![asked.refused(&name, &reason)],
+    ))
+}
+
+/// The theme the document asks for, where it is, and who asked for it.
+fn asked_for<'r>(
+    request: &'r ThemeRequest,
+    places: &Places,
+) -> (String, Origin, Option<PathBuf>, Asking<'r>) {
     let themes_dir = places.themes_dir.as_deref();
-    let (name, origin, dir, asked) = match (&request.command_line, &request.theme) {
+    match (&request.command_line, &request.theme) {
         (Some(name), _) => {
             let (origin, dir) = Origin::find(name, themes_dir);
             (name.clone(), origin, dir, Asking::CommandLine)
@@ -240,24 +272,6 @@ fn document_theme(
             let name = if printed { FOR_PRINT } else { DEFAULT };
             let (origin, dir) = Origin::find(name, None);
             (name.to_owned(), origin, dir, Asking::Nobody)
-        }
-    };
-    match library::load(&origin, dir.as_deref(), shelf, &asked.asker()) {
-        Ok(found) => Ok((name, found, Vec::new())),
-        Err(failure) => {
-            let reason = failure.reason()?;
-            // What the theme applied is not used, so it does not count, and
-            // the default is never refused for what it took.
-            shelf.forget_applied();
-            let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, shelf, DEFAULT)
-                .map_err(|failure| {
-                invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string()))
-            })?;
-            Ok((
-                DEFAULT.to_owned(),
-                found,
-                vec![asked.refused(&name, &reason)],
-            ))
         }
     }
 }
@@ -313,12 +327,14 @@ fn section_theme(
             return Err(invalid(name, &reason));
         }
     };
-    let added = fonts.add(
-        std::mem::take(catalog),
-        &found.settings,
-        name,
-        &places.font_dirs(found.dir.as_deref()),
-    )?;
+    let added = fonts
+        .add(
+            std::mem::take(catalog),
+            &found.settings,
+            name,
+            &places.font_dirs(found.dir.as_deref()),
+        )
+        .map_err(|unadded| unadded.into_error(name))?;
     // A section with a theme of its own has the page of that theme, and not
     // the one the document asks for.
     *catalog = catalog::with_places_named(added, &found.settings);

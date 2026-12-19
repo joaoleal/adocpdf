@@ -106,10 +106,11 @@ be 100 characters; a longer value is reported and the shipped one kept.
 
 The catalogs of a render, section themes included, may name 1,024 families
 and 256 font files, and a document may set text in, or fall back on, 256
-faces; past any of them the render stops, naming the limit. A theme may fall
-back on 16 families: more are reported and the first 16 used. A font file is
-read and parsed once, however many families name it. These
-limits are differences from the reference, put to the user in
+faces. A document theme past the families or the files is reported, naming
+the limit, and the default theme is used; a section theme past them, or a
+document past the faces, stops the render. A theme may fall back on 16
+families: more are reported and the first 16 used. A font file is read and
+parsed once, however many families name it. These limits are differences from the reference, put to the user in
 [asciidoctor-pdf-differences.md](asciidoctor-pdf-differences.md#not-decided-yet).
 
 ## Every key
