@@ -53,6 +53,15 @@ and determinism hold, and found these problems:
 - **A document, theme or font that is not a regular file is refused** before
   anything opens it, with an error saying so.
 - The doc comments are moved; the test compares the whole line.
+- **What a theme file stands for, and the work of applying themes, are
+  bounded** (from a second review): an alias shares what it names, a file
+  may stand for at most 4 MiB of text once its aliases are repeated, and a
+  render has a budget of values applied, terms worked out and bytes stored,
+  each reported with the limit where passed. An expression is worked out
+  once per theme while its result cannot differ.
+- Two merge keys are read as Psych reads them; `capitalize` uses title case;
+  a font that cannot be read names its theme; an output that is not a
+  regular file is refused.
 
 ## Non-goals
 
@@ -86,14 +95,16 @@ None.
 
 ## Impact
 
-- `adocpdf-core` (entities): an admonition carries its caption.
+- `adocpdf-core` (entities): an admonition carries its caption; title case
+  for `capitalize`.
 - `adocpdf-domain` (use cases): the `PathResolver` port says whether a path is
   something other than a file or a directory; `SandboxedPath` refuses one
-  for reading.
+  for reading and for writing.
 - `adocpdf-host` (frameworks): the resolver answers it.
 - `adocpdf-asciidoc` (frameworks): captions; the media report.
 - `adocpdf-theme` (frameworks): the loading bounds, the index, merge keys,
-  the leader cap, the thematic break.
+  the leader cap, the thematic break; shared aliases, the expanded-size
+  bound, the work budget and its memo; a font's error naming its theme.
 - `adocpdf-typst` (frameworks): the divisions drawn after layout; the word
   joiner.
 - No new dependency.

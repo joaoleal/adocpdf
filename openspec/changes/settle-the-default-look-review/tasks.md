@@ -55,3 +55,29 @@
 - [x] 5.1 Record the three caps under "Not decided yet" in
       `docs/asciidoctor-pdf-differences.md` with their values, and the
       captions D5 does not match. Verified by reading it.
+
+## 6. The second review
+
+- [x] 6.1 Share what an alias names, and bound what a file stands for once
+      its aliases are repeated (design D10). Verified by a test that the
+      reviewer's file is refused naming the limit, and by timing it before
+      and after. Done: killed past 3 GB after 1.28 s before; 0.02 s and
+      27 MB after, the default theme used.
+- [x] 6.2 Count the work of applying themes per render, and keep what an
+      expression comes to while it cannot differ (design D11). Verified by
+      tests for each limit, by a test that one expression is worked out once,
+      by the reviewer's cases timed before and after, and by measuring the
+      themes that ship and the three published ones. Done: the reviewer's
+      case ran past 60 s before (502 s in the review), 0.02 s and 12 MB
+      after; seven cases built to pass each limit end in under 0.1 s and
+      40 MB; the published themes render byte-identical PDFs.
+- [x] 6.3 Read the two merge keys as Psych does (design D12). Verified by a
+      test for each scenario.
+- [x] 6.4 Capitalise with title case (design D13). Verified by a test of the
+      letters the reference was asked about.
+- [x] 6.5 Name a font that cannot be read with its theme, and refuse an
+      output that is not a regular file (design D9, D14). Verified by tests
+      with FIFOs.
+- [x] 6.6 Correct D5 on angle brackets, record the limits of D10 and D11
+      under "Not decided yet", and put `<b>` in a caption to the user with
+      the brackets. Verified by reading them.

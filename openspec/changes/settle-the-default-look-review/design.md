@@ -75,7 +75,11 @@ draws nothing. `base_border_color` is not consulted, as there.
 an author's theme that extends nothing, the labels are `Note` and `Warning`;
 with the default theme, `NOTE`; `:tip-caption: Hinweis` gives `Hinweis`, and
 `HINWEIS` under the default theme; `[NOTE,caption=Eigen]` gives `Eigen`; a
-caption with `*`, `&` and `<` prints them as written. So the parser gives each
+caption with `*` and `&` prints them as written. Angle brackets are not printed
+as written there: the reference reads `<x>` and `<b>` in a caption as tags,
+dropping them from a block's `caption` and skipping them when it changes case.
+Here they are printed as written, which no character from the source can turn
+into markup; that difference is put to the user. So the parser gives each
 admonition its caption: the block's `caption` attribute, else the document's
 `{name}-caption` where the block stands, else the capitalised name. The theme's
 `admonition_label_text_transform` sets the case, which the label's style
@@ -135,9 +139,97 @@ nor a directory (a FIFO, a socket, a device). `SandboxedPath::readable`
 resolves as `resolve` does, then refuses such a path with
 `DomainError::InputUnreadable` and the reason "it is not a regular file".
 The document, theme files and font files are read through it, so the host
-never opens one. The output is unchanged. The check follows the resolution,
-so a link to a FIFO is refused too. Between the check and the open a file
+never opens one. The output is checked the same way, by
+`SandboxedPath::writable`, which refuses with
+`DomainError::OutputUnwritable` and the same reason: opening a FIFO to write
+waits for a reader as opening one to read waits for a writer. A new file, a
+regular file and a directory pass the check (a directory then fails to open,
+as before). The check follows the resolution, so a link to a FIFO is refused
+too. Between the check and the open a file
 can still be replaced; that is a non-goal.
+
+**D10. An alias shares what it names.** The second review found that an
+alias copied the node it named, strings and all, so that a file of 65 KB, a
+scalar of 100,000 characters named by a map of 300 aliases named 160 times,
+stood for 4.8 GB of text while staying under the 100,000 events of D2. A node
+is now shared: `Node` holds its kind behind an `Rc`, and a key is an
+`Rc<str>`, so an alias, and a merge of the map it names, costs a pointer.
+
+What a file stands for once its aliases are repeated is bounded besides its
+events: the bytes of its scalars and keys, counted at each alias as the events
+are, may come to 4 MiB (4,194,304 bytes). A file that passes it is unusable,
+naming the line and the limit. Any file under the size limit of 1 MiB with no
+aliases is within it four times over.
+
+**D11. Applying themes has a budget per render.** Applying a file walks the
+tree its aliases stand for, works out every expression in it and stores every
+value: a file of 5 KB stood for 48,000 values of 240 terms each, applied 31
+times by each of seven section themes, which took 502 s. The caps of D1 count
+text, not work. So the shelf of D1 carries a budget of work done, counted as it
+is done:
+
+- values: each key applied, a map's included, and each font and fallback;
+- terms: each variable put in the place of its name, and each word of an
+  expression worked out;
+- bytes: of each flattened key and each value stored, and of the text a
+  variable adds to an expression as it is put in.
+
+Each limit is given in "Limits measured" below. The first to be passed ends
+the application: for the document's theme it is reported, naming the file,
+the line, what passed and the limit, and the default theme is used, the
+budget then beginning again (D1); for a section theme the render stops with
+the same words.
+
+An expression is worked out at most once per theme while its result cannot
+differ. The arithmetic is a function of the text once its variables are in
+place, so its results are kept by that text. Putting variables in place is
+kept by the text as written, with the version of the value each variable
+resolved to; it is used again only while every one of those is unchanged, and
+never for a text naming a variable nothing has, whose report names its line.
+What is kept is per theme, and is never read in map order.
+
+**D12. Two merge keys Psych reads otherwise.** Psych merges where the key's
+node is an alias of `<<`, since an alias has no `!!str` tag; and where the
+value is an alias of a list, `hash.merge!` of a list raises `TypeError`, which
+Psych rescues by keeping `<<` as a key. So an alias read as a key merges where
+its text is `<<`, and a list merges only where it is written in place, its
+maps perhaps aliases.
+
+**D13. `capitalize` uses title case.** The reference capitalises a word with
+Ruby's `String#capitalize`, which takes the title case of the first letter:
+`ǆ` becomes `ǅ`, `ß` becomes `Ss`, `ﬁ` becomes `Fi`, and `ᾳ` becomes `ᾼ`, where
+the upper case is `Ǆ`, `SS`, `FI` and `ΑΙ`. The standard library has no title
+case, so the 135 letters whose title case is not their upper case, from Unicode
+16.0 and checked against the reference's Ruby (Unicode 15.0) for those above,
+are a table in `adocpdf-core`.
+
+**D14. A font that cannot be read is named with its theme.** A font the
+sandbox refuses as not a regular file was reported as `cannot read input
+fonts/x.ttf`. It is now an invalid theme, naming the theme, the font file and
+the catalog entry that asked for it, and the reason; the exit code is that of
+an invalid theme, as for a file that is not a font.
+
+## Limits measured
+
+Measured with the budget's own counters, each theme loaded alone (values,
+terms, bytes):
+
+| Theme | Values | Terms | Bytes |
+|---|---|---|---|
+| base | 119 | 17 | 2,933 |
+| default | 266 | 164 | 10,499 |
+| large-print | 298 | 203 | 11,954 |
+| default-for-print-with-font-fallbacks | 294 | 169 | 11,415 |
+| chronicles | 301 | 172 | 11,788 |
+| chronicles-dark | 368 | 180 | 13,936 |
+| RISC-V | 578 | 269 | 22,577 |
+
+The limits per render are 200,000 values, 200,000 terms and 16 MiB
+(16,777,216 bytes): 346, 743 and 743 times the largest theme measured, the
+RISC-V theme, so that eight themes of its size have more than forty times
+the room they need. A test holds every theme that ships under a hundredth of
+each limit. At the limits, the hostile cases measured end in under 0.1 s and
+40 MB, the rest of the render included.
 
 ## Dependencies, boundaries
 

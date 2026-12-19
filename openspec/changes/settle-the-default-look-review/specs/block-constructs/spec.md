@@ -34,3 +34,8 @@ printed as written.
 
 - **WHEN** a caption is `*Bold* & <x>`
 - **THEN** the label is those characters, with nothing bold
+
+#### Scenario: A caption capitalised
+
+- **WHEN** a theme capitalises labels and a caption is `ǆungla`
+- **THEN** the label is `ǅungla`, the title case of its first letter

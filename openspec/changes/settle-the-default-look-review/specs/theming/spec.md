@@ -40,8 +40,10 @@ the limit. It SHALL report a problem that several themes share once.
 ### Requirement: A theme may merge maps with merge keys
 
 The system SHALL read a YAML merge key (`<<`) as Asciidoctor PDF's YAML
-library reads it: a map, or a list of maps, is merged into the map that holds
-the key, the map's own keys winning; any other value is an ordinary key.
+library reads it: a map, an alias of one, or a list of maps written in place
+is merged into the map that holds the key, the map's own keys winning; an
+alias whose text is `<<` read as a key merges too; any other value, an alias
+of a list included, is an ordinary key.
 
 #### Scenario: A brand merged into a heading
 
@@ -58,6 +60,16 @@ the key, the map's own keys winning; any other value is an ordinary key.
 
 - **WHEN** `<<` has a word as its value
 - **THEN** it is a key called `<<`, reported as unknown
+
+#### Scenario: An alias of a list of maps
+
+- **WHEN** `<<: *both` names a list of two maps
+- **THEN** nothing is merged, and `<<` is a key
+
+#### Scenario: An alias of `<<` as a key
+
+- **WHEN** `k: &k '<<'` is followed by a map with `*k : *brand`
+- **THEN** the brand is merged into that map
 
 ### Requirement: The leader of a table of contents is bounded
 
@@ -91,3 +103,42 @@ does.
 
 - **WHEN** a theme gives the break's border colour as `transparent`
 - **THEN** nothing is drawn
+
+### Requirement: What a theme file stands for is bounded
+
+The system SHALL share, not copy, what a YAML alias names, and SHALL refuse a
+theme file whose scalars and keys come to more than 4 MiB once its aliases
+are repeated, reporting the file, the line and the limit.
+
+#### Scenario: Aliases of a large scalar
+
+- **WHEN** a theme of 100 KB names a scalar of 100,000 characters through a
+  map of 300 aliases named 160 times
+- **THEN** it is reported with the limit, the default theme is used, and the
+  render ends in under 2 seconds and 200 MB
+
+### Requirement: Applying themes is bounded in work
+
+The system SHALL count, per render, the values it applies, the terms of the
+expressions it works out and the bytes of the keys and values it stores, the
+themes of sections included, and SHALL stop applying a theme that passes a
+limit, reporting the file, the line, what passed and the limit. It SHALL work
+out an expression at most once per theme while its result cannot differ.
+
+#### Scenario: Section themes insisting on a file of many expressions
+
+- **WHEN** seven section themes each insist 31 times on a file of 5 KB that
+  stands for 48,000 expressions of 240 terms
+- **THEN** the render stops naming the limit, in under 2 seconds and 200 MB
+
+#### Scenario: The themes that ship and those published
+
+- **WHEN** a document is set in a theme that ships, or in Chronicles,
+  Chronicles Dark or the RISC-V theme
+- **THEN** no limit is approached within a factor of a hundred
+
+#### Scenario: One expression many times
+
+- **WHEN** a theme gives 300 keys the same expression, whose variables do not
+  change between them
+- **THEN** the expression is worked out once
