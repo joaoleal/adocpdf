@@ -154,3 +154,16 @@ own theme needs.
       honoured or reported. The list is for the pull request.
 - [x] 6.6 Run `scripts/ci/gate.sh`. Verified by it passing.
       All eighteen jobs passed, with 97.2% of lines covered.
+
+## 7. Found in review
+
+- [ ] 7.1 Put the document's directory in place of every `{docdir}` in
+      `pdf-theme`, `pdf-themesdir` and `pdf-fontsdir`. Asciidoctor PDF
+      2.3.24's converter replaces the first with Ruby's `sub`, but a header
+      entry's value has had its attribute references replaced by Asciidoctor
+      before that, every one of them, since `docdir` is set; `pdf-theme` is
+      not touched by the converter at all, and its path is absolute there, so
+      `pdf-themesdir` does not apply to it. Verified by tests, failing first,
+      for `pdf-theme` with and without `pdf-themesdir`, and for two
+      directories in `pdf-fontsdir`, against renders of both programs.
+- [ ] 7.2 Run `scripts/ci/gate.sh`. Verified by it passing.

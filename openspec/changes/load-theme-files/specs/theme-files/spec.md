@@ -110,6 +110,15 @@ mean that file. `{docdir}` SHALL be the document's directory.
 - **WHEN** a header sets `pdf-themesdir` to "themes" and `pdf-theme` to "my"
 - **THEN** `themes/my-theme.yml` is used
 
+#### Scenario: The document's directory in each place
+
+- **WHEN** a header sets `pdf-theme` to `{docdir}/themes/my-theme.yml`
+- **THEN** `themes/my-theme.yml` beside the document is used, whatever
+  `pdf-themesdir` says
+
+- **WHEN** a header sets `pdf-fontsdir` to `{docdir}/fonts;{docdir}/more`
+- **THEN** fonts are looked for in both directories beside the document
+
 #### Scenario: The command line wins
 
 - **WHEN** a document whose header sets `pdf-theme` to `themes/my-theme.yml` is
