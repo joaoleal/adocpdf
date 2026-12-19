@@ -884,6 +884,56 @@ CAUTION: two
   which nothing else from the source may do.
 - **Approved:** 2026-12-19. **Test:** `a_caption_is_text_and_never_markup`
 
+### Six underscores in text
+
+```asciidoc
+w1 ______ w2
+```
+
+- **Asciidoctor PDF:** `w1 w2`
+- **Ours:** `w1 __ w2`, the first underscore in italics: the parser reads
+  the run as pairs of marks around text, and each pair is printed as such.
+  Between words, 7, 10, 11 and 12 underscores also print two more here than
+  there; 1 to 5, 8 and 9 print the same. `Signature______` prints
+  `Signature__` here and `Signature` there, and
+  `Name: ______, (_full_), date ____` prints `Name: _, (_full), date __` here
+  and `Name: , (full), date __` there, `full` in italics
+- **Why:** Asciidoctor's quote substitutions run the constrained pass over
+  the HTML its unconstrained pass already produced, so its pairs overlap and
+  give `<em><em></em></em>`. Asciidoctor's own documentation calls
+  overlapping pairs unspecified, and the draft AsciiDoc specification forbids
+  overlapping and empty spans. An author who wants the marks as typed writes
+  `+______+`.
+- **Approved:** 2026-12-19. **Test:**
+  `six_underscores_between_words_print_two_the_first_in_italics`,
+  `marks_between_plus_signs_print_as_typed`
+
+### Runs of other marks
+
+```asciidoc
+w1 ****** w2
+
+w1 `````` w2
+
+w1 ###### w2
+```
+
+- **Asciidoctor PDF:** `w1 w2` each time, for the same reason as six
+  underscores. Eight `*` or `#` that touch both words, `w1********w2`, print
+  two of them there
+- **Ours:** `w1 ** w2`, ``w1 `` w2`` and `w1 ## w2`, as the parser reads the
+  pairs, and four of eight that touch both words. Eight `#` between words
+  print two highlighted `#` here and two side by side there; each highlight
+  has its room on either side, so a text extractor reads a space between
+  them, though the text has none
+- **Why:** as for six underscores.
+- **Approved:** 2026-12-19. **Test:**
+  `six_of_the_other_marks_between_words_print_two`
+
+Runs of `^` and `~` are no difference: both programs read them by one
+pattern with no overlap, and print the same. **Test:**
+`six_tildes_print_two_in_a_subscript_as_the_reference_does`
+
 ## Open problems
 
 None of these is an accepted difference. Each is to be fixed, here or in the
@@ -1110,16 +1160,6 @@ a:: b
 - **Ours:** `ifdef::x[]`
 - **To do:** match Asciidoctor PDF, and print the backslash. After `[comment]`
   it prints `comment] \ifdef::x[]`, where ours leaves the comment out.
-
-#### Six underscores in text
-
-```asciidoc
-w1 ______ w2
-```
-
-- **Asciidoctor PDF:** `w1 w2`
-- **Ours:** `w1 __ w2`
-- **To do:** print all six, `w1 ______ w2`. Both programs are wrong here.
 
 #### An escaped reference in a title set with `:doctitle:`
 
