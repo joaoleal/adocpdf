@@ -209,5 +209,6 @@ own theme needs.
       a test, failing first, of `id`. Record the difference as approved on
       2026-12-19, and add to the open problems that the points where words
       are divided have not been compared with the reference.
-- [ ] 8.7 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 8.7 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed on 2026-12-19, at 97.39% line coverage.
 
