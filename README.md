@@ -2,8 +2,16 @@
 
 Renders AsciiDoc to PDF, in Rust, with Typst embedded as the layout engine.
 
-It renders inline formatting, the common block constructs and lists, and it
-ends each line where Asciidoctor PDF ends it. Most of
+adocpdf sets a document in Asciidoctor PDF's default look: the same fonts,
+sizes, colours and spacing, with each line ending where Asciidoctor PDF ends
+it. It reads Asciidoctor PDF's YAML themes and their fonts unchanged, and
+[`docs/theming.md`](docs/theming.md) says which keys it honours. It needs no
+Ruby. Every known difference from Asciidoctor PDF is in
+[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md):
+those kept on purpose, each approved, and the defects still to fix. Tables,
+images, includes and cross-references are not rendered yet.
+
+It renders inline formatting, the common block constructs and lists. Most of
 the AsciiDoc language is still ahead of it, though —
 [`docs/asciidoc-support.md`](docs/asciidoc-support.md) says exactly which parts,
 construct by construct, and that file is checked by a test rather than
@@ -106,7 +114,8 @@ cannot say "honoured" without the renderer honouring it.
 
 **[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md)
 lists where the page differs from Asciidoctor PDF's** although the construct is
-honoured: what is kept on purpose, what is a defect, and what is not decided.
+honoured: what is kept on purpose, with the approval for each, and what is a
+defect still to fix.
 
 The headline gaps, all scheduled there:
 
@@ -115,9 +124,8 @@ The headline gaps, all scheduled there:
   work, not a parsing problem.
 - **No incremental rendering.** The whole document is recompiled every time.
   Whether partial *PDF* regeneration is achievable at all — as opposed to SVG
-  preview of visible pages — is still an open question, and optimal line
-  breaking makes it harder, since a change to one word can reflow a whole
-  paragraph.
+  preview of visible pages — is still an open question. A change to one word
+  can move every later line of its paragraph, and every page after it.
 - **No WASM build.** `adocpdf-wasm` compiles but is empty. Whether the Typst
   dependency tree builds for `wasm32-wasip1` is untested.
 
@@ -184,7 +192,7 @@ Code quality is enforced entirely by these tools, configured in `rustfmt.toml`,
 writes no checker of its own except the architecture guard, which exists only
 because the layer table is particular to this codebase and no tool can know it.
 
-Coverage currently sits at about 96%. The floor is a fixed 90%, not a ratchet.
+Coverage currently sits at about 98%. The floor is a fixed 90%, not a ratchet.
 
 ### Beyond the gate
 
