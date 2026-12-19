@@ -102,7 +102,13 @@ counted too, for every theme of a render: at most 200,000 values applied,
 theme measured, the RISC-V theme, takes 578 values, 269 terms and 22 KB. The
 limit passed is reported with the file and the line, as above.
 Every theme that ships comes to 14 KiB together. `toc_dot_leader_content` may
-be 100 characters; a longer value is reported and the shipped one kept. These
+be 100 characters; a longer value is reported and the shipped one kept.
+
+The catalogs of a render, section themes included, may name 1,024 families
+and 256 font files, and a document may set text in, or fall back on, 256
+faces; past any of them the render stops, naming the limit. A theme may fall
+back on 16 families: more are reported and the first 16 used. A font file is
+read and parsed once, however many families name it. These
 limits are differences from the reference, put to the user in
 [asciidoctor-pdf-differences.md](asciidoctor-pdf-differences.md#not-decided-yet).
 

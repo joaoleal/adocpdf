@@ -92,10 +92,12 @@ fn a_capitalised_caption_begins_with_the_title_case_of_its_letter() {
     });
 
     let text = text(&layout::render_with(
-        "= T\n\n[NOTE,caption=ǆungla]\nOne.\n",
+        "= T\n\n[NOTE,caption=ǆungla]\nOne.\n\n[TIP,caption=\"ᲐA\"]\nTwo.\n",
         &themes,
     ));
 
     // `Ǆungla` were it upper case, as Ruby's `capitalize` does not.
     assert!(text.contains("ǅungla"), "{text}");
+    // Mkhedruli, as the reference prints it, and not the Mtavruli capital.
+    assert!(text.contains("აa"), "{text}");
 }

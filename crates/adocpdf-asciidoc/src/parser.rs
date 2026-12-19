@@ -54,6 +54,7 @@ use asciidoc_parser::warnings::WarningType;
 use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
 use crate::attributes::{Attributes, leading_number, name_of};
+use crate::cost::{self, TooCostly};
 use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
@@ -95,6 +96,14 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 /// enough for all but a few documents.
 const MOST_ROUNDS: usize = 16;
 
+/// How many bytes the text of a document may have beyond those of its source.
+///
+/// An attribute reference stands for up to 4,096 bytes, and laying text out
+/// costs some 270 bytes of memory for each, so a short document referring
+/// many times to a long attribute could stand for gigabytes. A document's own
+/// text costs what it costs; this bounds only what references add.
+const MOST_GROWTH: usize = 1 << 20;
+
 /// Parses AsciiDoc with the upstream parser.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AsciidocParser;
@@ -110,6 +119,7 @@ impl AsciidocParser {
 impl DocumentParser for AsciidocParser {
     fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
         let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+        refuse_costly(source, origin)?;
         let doctype = doctype_of(source, origin, today)?;
         let resolved = Resolved::of(source, origin, today, doctype.as_deref())?;
         let reading = Reading::of(&resolved.text);
@@ -121,41 +131,9 @@ impl DocumentParser for AsciidocParser {
 
         let mut mapper = Mapper::new(&parsed, &reading);
         let document = mapper.document(&parsed);
+        mapper.refuse_grown(source, origin)?;
 
-        // An unresolved attribute reference is not a block the mapper walks
-        // past — the parser reports it as a warning, with the name and the
-        // place it was referenced. Both are better than anything reconstructed
-        // from the rendered text afterwards.
-        //
-        // `{docdir}` in the attributes that name where themes and fonts are
-        // is the one exception: Asciidoctor PDF puts the document's directory
-        // there itself, and so does the theme.
-        let places: Vec<u32> = settings::WITH_DOCDIR
-            .iter()
-            .filter(|name| mapper.header.get(name).is_some())
-            .map(|name| entry_location(&parsed, name).line)
-            .collect();
-        let mut referred: BTreeMap<_, usize> = BTreeMap::new();
-        for warning in parsed.warnings() {
-            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
-                let start = location_of(warning.source);
-                if name == "docdir" && places.contains(&start.line) {
-                    continue;
-                }
-                let before = referred.entry((start, name.as_str())).or_default();
-                let location = mapper.referred_at(start, name, *before);
-                *before += 1;
-                mapper.skipped.push(SkippedConstruct::in_document(
-                    format!("reference to attribute {name:?}, which is not set"),
-                    location,
-                ));
-            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
-                mapper.skipped.push(SkippedConstruct::in_document(
-                    format!("what is inside more than {depth} blocks"),
-                    location_of(warning.source),
-                ));
-            }
-        }
+        mapper.report_warnings(&parsed);
 
         for skipped in &mut mapper.skipped {
             skipped.location = reading.location(skipped.location);
@@ -365,8 +343,9 @@ fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
 
 /// Runs `operation`, turning a panic inside it into a refusal of `origin`.
 ///
-/// No input is refused before parsing: the parser returns on every input, and
-/// no character a document can type means structure here. This covers the
+/// No input is refused before parsing for what it holds, only for what it
+/// would cost (see `cost`): the parser returns on every input, and no
+/// character a document can type means structure here. This covers the
 /// one way left for a component to fail: by panicking. `asciidoc-parser` 0.29 did, on
 /// an inline image macro with no target and on one shape of block attribute
 /// list; 0.31.3 fixed both. One is known in 0.31.3, and only in a debug build:
@@ -391,6 +370,30 @@ fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
 /// # Errors
 ///
 /// Returns [`DomainError::ParseFailed`] when `operation` panics.
+/// Refuses a document that would cost too much to parse, before it is.
+fn refuse_costly(source: &str, origin: &str) -> Result<(), DomainError> {
+    let reason = match cost::judge(source) {
+        Ok(()) => return Ok(()),
+        Err(TooCostly::Entries(entries)) => format!(
+            "it has more than {} attribute entries ({entries})",
+            cost::MOST_ENTRIES
+        ),
+        Err(TooCostly::Referred) => {
+            "its attribute references could stand for more than 16 MiB of text".to_owned()
+        }
+    };
+    Err(refused(origin, reason))
+}
+
+/// A document refused for what it would cost.
+fn refused(origin: &str, reason: String) -> DomainError {
+    DomainError::ParseFailed {
+        path: origin.to_owned(),
+        location: SourceLocation::START,
+        reason,
+    }
+}
+
 fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainError> {
     // `AssertUnwindSafe` because whatever the operation borrowed is dropped on
     // the error path and never read after a panic; nothing observes whatever
@@ -430,6 +433,8 @@ struct Mapper<'r> {
     /// Whether the document shows a footer, if it has said so by the last
     /// block walked.
     footer: Option<bool>,
+    /// The bytes of text put in the model so far.
+    text: usize,
 }
 
 /// The level Asciidoctor expects the next section to be written at.
@@ -538,9 +543,63 @@ impl<'r> Mapper<'r> {
             footer: settings::shows_footer(&header),
             current: header.clone(),
             header,
+            text: 0,
         };
         mapper.contents.pending = mapper.requested_contents(parsed);
         mapper
+    }
+
+    /// Refuses a document whose text has outgrown its source by more than
+    /// [`MOST_GROWTH`].
+    fn refuse_grown(&self, source: &str, origin: &str) -> Result<(), DomainError> {
+        if self.text > source.len().saturating_add(MOST_GROWTH) {
+            return Err(refused(
+                origin,
+                "its attribute references make its text more than 1 MiB longer than \
+                 its source"
+                    .to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Reports what the parser warned of: references to attributes that are
+    /// not set, and blocks nested too deep.
+    fn report_warnings(&mut self, parsed: &SourceDocument<'_>) {
+        // An unresolved attribute reference is not a block the mapper walks
+        // past — the parser reports it as a warning, with the name and the
+        // place it was referenced. Both are better than anything reconstructed
+        // from the rendered text afterwards.
+        //
+        // `{docdir}` in the attributes that name where themes and fonts are
+        // is the one exception: Asciidoctor PDF puts the document's directory
+        // there itself, and so does the theme.
+        let places: Vec<u32> = settings::WITH_DOCDIR
+            .iter()
+            .filter(|name| self.header.get(name).is_some())
+            .map(|name| entry_location(parsed, name).line)
+            .collect();
+        let mut referred: BTreeMap<_, usize> = BTreeMap::new();
+        for warning in parsed.warnings() {
+            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
+                let start = location_of(warning.source);
+                if name == "docdir" && places.contains(&start.line) {
+                    continue;
+                }
+                let before = referred.entry((start, name.as_str())).or_default();
+                let location = self.referred_at(start, name, *before);
+                *before += 1;
+                self.skipped.push(SkippedConstruct::in_document(
+                    format!("reference to attribute {name:?}, which is not set"),
+                    location,
+                ));
+            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
+                self.skipped.push(SkippedConstruct::in_document(
+                    format!("what is inside more than {depth} blocks"),
+                    location_of(warning.source),
+                ));
+            }
+        }
     }
 
     /// Maps the whole document.
@@ -1472,7 +1531,10 @@ impl<'r> Mapper<'r> {
     /// A comment block is dropped and *not* reported: the author asked for it
     /// to be left out, so naming it as a skipped construct would report the
     /// renderer doing exactly what was asked.
-    fn verbatim(&self, raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Option<Verbatim> {
+    fn verbatim(
+        &mut self,
+        raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>,
+    ) -> Option<Verbatim> {
         let context = raw.resolved_context().to_string();
         if context == COMMENT_CONTEXT {
             return None;
@@ -1510,7 +1572,7 @@ impl<'r> Mapper<'r> {
     /// gives back the character; there is no structure to find, because no
     /// other substitution ran unless the block's `subs` asked for it.
     fn verbatim_content(
-        &self,
+        &mut self,
         content: &asciidoc_parser::content::Content<'_>,
         replacements: Replacements,
     ) -> String {
@@ -1519,7 +1581,9 @@ impl<'r> Mapper<'r> {
         // Paragraphs are filled instead — see `inline`.
         let mapped = map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements);
         let text = self.reading.without_marks(mapped.text.plain_text());
-        without_blank_ends(&text).to_owned()
+        let text = without_blank_ends(&text).to_owned();
+        self.text = self.text.saturating_add(text.len());
+        text
     }
 
     /// Maps a list and its items.
@@ -1655,6 +1719,7 @@ impl<'r> Mapper<'r> {
                 .push(SkippedConstruct::in_document(construct, location));
         }
 
+        self.text = self.text.saturating_add(length(decoded.text.nodes()));
         without_marks(decoded.text, self.reading)
     }
 
@@ -1666,6 +1731,18 @@ impl<'r> Mapper<'r> {
         self.skipped
             .push(SkippedConstruct::in_document(construct, location));
     }
+}
+
+/// The bytes of text in some inline nodes.
+fn length(nodes: &[InlineNode]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node {
+            InlineNode::Text(text) => text.len(),
+            InlineNode::Styled { children, .. } => length(children),
+            InlineNode::LineBreak => 1,
+        })
+        .fold(0, usize::saturating_add)
 }
 
 /// The text without what the reading put in it to have it read as text.

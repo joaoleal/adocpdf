@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Seven at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Eleven at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -697,7 +697,9 @@ there is no issue of ours. The memory grows with the number of attributes times
 the number of attribute entries in the body that follow a paragraph. 2000 such
 entries take about 400 MB. Entries in the header, or one after another, cost
 little. A document with conditionals is parsed more than once, one after
-another, and can need more for the first.
+another, and can need more for the first. A document with more than 2,000
+lines of the form of an entry is refused; see
+[Not decided yet](#a-document-has-at-most-2000-attribute-entries).
 
 ### Deeply nested documents
 
@@ -1011,6 +1013,92 @@ toc:
   value is two characters.
 - **Asked:** whether the limit, and its value, are acceptable. **Test:**
   `a_leader_of_more_than_100_characters_is_reported_and_the_shipped_one_kept`
+
+### The fonts of a render are bounded
+
+```yaml
+# my-theme.yml: one file named by 24,000 families
+font:
+  catalog:
+    F0: &f {normal: f.ttf}
+    F1: *f      # and so on, to F23999
+```
+
+- **Asciidoctor PDF:** registers every family named
+- **Ours:** the catalogs of a render, section themes included, may name
+  1,024 families and 256 font files; past either, the render stops, naming
+  the theme and the limit. A document may set text in, or fall back on, 256
+  faces (64 families in four styles). A theme may fall back on 16 families;
+  more are reported and the first 16 used. Each file is read and parsed once,
+  however many families name it.
+- **Why:** each family was a face of its own, about 95 KB each: that theme
+  took 2.29 GB, and in eight section themes the render was killed past 3 GB.
+  The largest theme measured, RISC-V, names about ten families.
+- **Asked:** whether these limits, and their values, are acceptable.
+  **Test:** `the_catalogs_of_a_render_name_at_most_1024_families`,
+  `the_catalogs_of_a_render_name_at_most_256_font_files`,
+  `a_document_that_needs_more_than_256_faces_is_refused`,
+  `a_theme_falls_back_on_at_most_16_families_the_first_it_names`
+
+### A document's text may outgrow its source by 1 MiB
+
+```asciidoc
+= T
+:a: Lorem ipsum dolor sit amet consectetur. (4,000 bytes of it)
+
+{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}
+(and so on, 2,000 times)
+```
+
+- **Asciidoctor PDF:** sets all of it
+- **Ours:** a document whose text, once its attribute references are
+  replaced, is more than 1 MiB (1048576 bytes) longer than its source is
+  refused, as is one whose references could, judged from its lines before it
+  is parsed, stand for more than 16 MiB. The message names the limit.
+- **Why:** an attribute stands for up to 4,096 bytes, so this document of
+  15 KB took 2.59 GB, and one of 66 KB was killed past 3 GB after 34 s. A
+  document's own text is not limited; only what references add.
+- **Asked:** whether the limits, and their values, are acceptable.
+  **Test:**
+  `a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused`,
+  `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`
+
+### A document has at most 2,000 attribute entries
+
+```asciidoc
+p0
+
+:v0: x
+
+p1
+
+:v1: x
+(and so on)
+```
+
+- **Asciidoctor PDF:** reads them all
+- **Ours:** a document with more than 2,000 lines of the form of an
+  attribute entry is refused, naming the limit. Lines under a conditional or
+  in a verbatim block are counted too.
+- **Why:** the parser's memory grows with the attributes times the entries
+  after a block (see [Memory with many attributes](#memory-with-many-attributes)):
+  2,000 take 410 MB, 4,000 took 1.58 GB.
+- **Asked:** whether the limit, and its value, are acceptable. **Test:**
+  `a_document_with_more_than_2000_attribute_entries_is_refused`
+
+### Combining marks are copied twice
+
+```asciidoc
+J̌ and H̱
+```
+
+- **Asciidoctor PDF:** text copied from the PDF is `J̌ and H̱`
+- **Ours:** `J̌ J̌ and H̱H̱`. The typesetting engine draws the mark as a glyph
+  of its own and maps both glyphs to the whole cluster; a letter the font
+  composes into one glyph, such as `é`, is right. It is the engine's
+  (typst-pdf 0.15.1, krilla 0.8.2), not ours, and is to be reported there.
+- **Asked:** whether to wait for the engine. This is a difference until it
+  is fixed upstream.
 
 ### A caption attribute that is unset
 

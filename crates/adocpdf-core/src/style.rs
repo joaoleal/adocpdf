@@ -595,6 +595,7 @@ mod tests {
             "The Iphone  Of\tMary"
         );
         assert_eq!(LetterCase::Capitalize.apply("ǆungla ǆ"), "ǅungla ǅ");
+        assert_eq!(LetterCase::Capitalize.apply("\u{1C90}A"), "\u{10D0}a");
     }
 
     #[test]

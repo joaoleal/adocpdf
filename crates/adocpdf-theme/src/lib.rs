@@ -88,7 +88,18 @@ impl ThemeRepository for ShippedThemes {
             &places.font_dirs(found.dir.as_deref()),
         )?;
         let catalog = catalog::with_places_named(catalog, &found.settings);
-        let (catalog, missing) = catalog::with_fallbacks(catalog, &found.settings);
+        let (catalog, missing, over) = catalog::with_fallbacks(catalog, &found.settings);
+        skipped.extend(over.map(|named| {
+            SkippedConstruct::in_document(
+                format!(
+                    "theme key \"font_fallbacks\", which names {named} families, more than the {} \
+                     it may (the first {} are used)",
+                    catalog::MAX_FALLBACKS,
+                    catalog::MAX_FALLBACKS
+                ),
+                SourceLocation::START,
+            )
+        }));
         skipped.extend(missing.iter().map(|family| {
             SkippedConstruct::in_document(
                 format!("font family {family:?}, which the theme falls back on and this build leaves out"),
@@ -100,12 +111,11 @@ impl ThemeRepository for ShippedThemes {
         let mut themes = ThemeSet::new(default);
         let mut catalog = catalog;
         for name in sections(request) {
-            let Some((theme, with_its_fonts, refused)) =
-                section_theme(&name, &places, &mut on_shelf, &mut fonts, catalog.clone())?
+            let Some((theme, refused)) =
+                section_theme(&name, &places, &mut on_shelf, &mut fonts, &mut catalog)?
             else {
                 continue;
             };
-            catalog = with_its_fonts;
             skipped.extend(refused);
             let id = ThemeId::new(&name).map_err(|error| invalid(&name, &error))?;
             themes = themes.with(id, theme);
@@ -283,16 +293,16 @@ impl Asking<'_> {
     }
 }
 
-/// A theme a section names, with the fonts it brings added to `catalog`, and
-/// its report; nothing where there is no such theme, which planning reports
-/// with the section.
+/// A theme a section names, and its report, with the fonts it brings added
+/// to `catalog`, which is taken and given back rather than copied; nothing
+/// where there is no such theme, which planning reports with the section.
 fn section_theme(
     name: &str,
     places: &Places,
     shelf: &mut Shelf<'_>,
     fonts: &mut Fonts<'_>,
-    catalog: FontCatalog,
-) -> Result<Option<(Theme, FontCatalog, Vec<SkippedConstruct>)>, DomainError> {
+    catalog: &mut FontCatalog,
+) -> Result<Option<(Theme, Vec<SkippedConstruct>)>, DomainError> {
     let (origin, dir) = Origin::find(name, places.themes_dir.as_deref());
     let asker = format!("section theme {name:?}");
     let found = match library::load(&origin, dir.as_deref(), shelf, &asker) {
@@ -303,17 +313,17 @@ fn section_theme(
             return Err(invalid(name, &reason));
         }
     };
-    let catalog = fonts.add(
-        catalog,
+    let added = fonts.add(
+        std::mem::take(catalog),
         &found.settings,
         name,
         &places.font_dirs(found.dir.as_deref()),
     )?;
     // A section with a theme of its own has the page of that theme, and not
     // the one the document asks for.
-    let catalog = catalog::with_places_named(catalog, &found.settings);
+    *catalog = catalog::with_places_named(added, &found.settings);
     let (theme, refused) = asked::theme(&found.settings, name, &ThemeRequest::default())?;
-    Ok(Some((theme, catalog, refused)))
+    Ok(Some((theme, refused)))
 }
 
 /// Refuses the theme called `name`.

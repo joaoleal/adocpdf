@@ -146,8 +146,21 @@ const TITLE_CASE: [(char, &str); 135] = [
     ('\u{FB17}', "\u{544}\u{56D}"),
 ];
 
+/// The Georgian capitals, Mtavruli, whose title case in the reference's Ruby
+/// is the Mkhedruli letter: Onigmo makes that exception to Unicode, which
+/// gives them their own title case.
+const MTAVRULI: std::ops::RangeInclusive<char> = '\u{1C90}'..='\u{1CBF}';
+
+/// How far Mkhedruli is from Mtavruli.
+const MKHEDRULI_BELOW_MTAVRULI: u32 = 0x1C90 - 0x10D0;
+
 /// What `letter` becomes at the start of a capitalised word.
 pub(crate) fn title_case(letter: char) -> TitleCase {
+    if MTAVRULI.contains(&letter)
+        && let Some(mkhedruli) = char::from_u32(u32::from(letter) - MKHEDRULI_BELOW_MTAVRULI)
+    {
+        return TitleCase::One(Some(mkhedruli));
+    }
     TITLE_CASE
         .binary_search_by_key(&letter, |(from, _)| *from)
         .ok()
@@ -164,6 +177,8 @@ pub(crate) enum TitleCase {
     Upper(std::char::ToUppercase),
     /// Where it is not.
     Table(std::str::Chars<'static>),
+    /// One letter that is neither.
+    One(Option<char>),
 }
 
 impl Iterator for TitleCase {
@@ -173,6 +188,7 @@ impl Iterator for TitleCase {
         match self {
             Self::Upper(letters) => letters.next(),
             Self::Table(letters) => letters.next(),
+            Self::One(letter) => letter.take(),
         }
     }
 }
@@ -197,6 +213,8 @@ mod tests {
             ('և', "Եւ"),
             ('a', "A"),
             ('é', "É"),
+            ('\u{1C90}', "\u{10D0}"),
+            ('\u{1CBF}', "\u{10FF}"),
         ] {
             assert_eq!(title(letter), expected, "{letter}");
         }

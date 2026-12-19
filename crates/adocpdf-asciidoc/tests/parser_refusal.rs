@@ -17,6 +17,8 @@
 //! that each now renders.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+use std::fmt::Write as _;
+
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{Block, InlineNode};
 use adocpdf_domain::error::DomainError;
@@ -660,4 +662,74 @@ fn an_ordinary_shorthand_attrlist_is_unaffected() {
             "this document must still parse: {source:?}"
         );
     }
+}
+
+/// A document defining a 4,000-byte attribute and referring to it `times`
+/// times, twenty to a paragraph.
+fn referring(times: usize) -> String {
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let mut source = format!("= T\n:a: {value}\n\n");
+    for _ in 0..times.div_ceil(20) {
+        source.push_str(&"{a}".repeat(20));
+        source.push_str("\n\n");
+    }
+    source
+}
+
+fn refusal_of(source: &str) -> String {
+    match parse(source) {
+        Err(DomainError::ParseFailed { reason, .. }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused() {
+    let reason = refusal_of(&referring(300));
+    assert!(reason.contains("1 MiB"), "{reason}");
+}
+
+#[test]
+fn a_document_referring_a_few_times_to_a_long_attribute_renders() {
+    let outcome = parse(&referring(200)).expect("200 references are 800 KB");
+    assert!(plain_text(&outcome).len() > 790_000);
+}
+
+fn with_entries(count: usize) -> String {
+    let mut source = String::from("= T\n\n");
+    for entry in 0..count {
+        writeln!(source, "p{entry}\n\n:v{entry}: x\n").expect("a String takes any text");
+    }
+    source
+}
+
+#[test]
+fn a_document_with_more_than_2000_attribute_entries_is_refused() {
+    let reason = refusal_of(&with_entries(2_001));
+    assert!(reason.contains("2000 attribute entries"), "{reason}");
+}
+
+#[test]
+fn a_document_with_2000_attribute_entries_is_parsed() {
+    assert!(parse(&with_entries(2_000)).is_ok());
+}
+
+#[test]
+fn a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed() {
+    let reason = refusal_of(&referring(4_200));
+    assert!(reason.contains("16 MiB"), "{reason}");
+}
+
+#[test]
+fn references_to_a_long_title_count_for_its_length() {
+    let title = "Lorem ipsum dolor ".repeat(3_000);
+    let source = format!("= {title}\n\n{}\n", "{doctitle}".repeat(400));
+    let reason = refusal_of(&source);
+    assert!(reason.contains("16 MiB"), "{reason}");
+}
+
+#[test]
+fn many_references_to_a_short_attribute_render() {
+    let source = format!("= T\n\n{}\n", "{nbsp}".repeat(20_000));
+    assert!(parse(&source).is_ok());
 }

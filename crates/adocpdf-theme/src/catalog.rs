@@ -122,15 +122,35 @@ const fn style_word(style: FontStyle) -> &'static str {
     }
 }
 
+/// How many families a theme may fall back on. Each is named in every list
+/// of typefaces the document sets text in, and every style of each is given
+/// to the engine.
+pub(crate) const MAX_FALLBACKS: usize = 16;
+
+/// How many font files the catalogs of one render may name.
+pub(crate) const MAX_FONT_FILES: usize = 256;
+
+/// How many families the catalogs of one render may name, counting a family
+/// each time a theme names it.
+pub(crate) const MAX_FAMILIES: usize = 1_024;
+
 /// The families `settings` falls back on that `fonts` has, set as its
-/// fallbacks, and the names of those it does not have.
+/// fallbacks, the names of those it does not have, and how many it named
+/// where that is more than [`MAX_FALLBACKS`], of which the first are kept.
 pub(crate) fn with_fallbacks(
     fonts: FontCatalog,
     settings: &Settings,
-) -> (FontCatalog, Vec<String>) {
-    let (had, missing): (Vec<_>, Vec<_>) = settings
-        .fallbacks
-        .iter()
+) -> (FontCatalog, Vec<String>, Option<usize>) {
+    let mut named: Vec<&String> = Vec::new();
+    for name in &settings.fallbacks {
+        if !named.contains(&name) {
+            named.push(name);
+        }
+    }
+    let over = (named.len() > MAX_FALLBACKS).then_some(named.len());
+    named.truncate(MAX_FALLBACKS);
+    let (had, missing): (Vec<_>, Vec<_>) = named
+        .into_iter()
         .partition(|name| FontFamily::new(name).is_ok_and(|family| fonts.has_family(&family)));
     let families = had
         .into_iter()
@@ -139,6 +159,7 @@ pub(crate) fn with_fallbacks(
     (
         fonts.with_fallbacks(families),
         missing.into_iter().cloned().collect(),
+        over,
     )
 }
 
@@ -147,6 +168,8 @@ pub(crate) struct Fonts<'a> {
     files: &'a dyn ThemeFiles,
     read: BTreeMap<PathBuf, FontData>,
     total: u64,
+    /// How many families the catalogs added so far name.
+    families: usize,
 }
 
 impl<'a> Fonts<'a> {
@@ -155,6 +178,7 @@ impl<'a> Fonts<'a> {
             files,
             read: BTreeMap::new(),
             total: 0,
+            families: 0,
         }
     }
 
@@ -164,8 +188,9 @@ impl<'a> Fonts<'a> {
     /// # Errors
     ///
     /// Returns [`DomainError::InvalidTheme`] where a file is in none of the
-    /// places or a typeface has a name that cannot be one, and the errors of
-    /// [`ThemeFiles::read`] other than a missing file.
+    /// places, a typeface has a name that cannot be one, or the catalogs of
+    /// the render pass [`MAX_FAMILIES`] families or [`MAX_FONT_FILES`] files,
+    /// and the errors of [`ThemeFiles::read`] other than a missing file.
     pub(crate) fn add(
         &mut self,
         mut fonts: FontCatalog,
@@ -177,6 +202,12 @@ impl<'a> Fonts<'a> {
             id: theme.to_owned(),
             reason,
         };
+        self.families = self.families.saturating_add(settings.catalog.len());
+        if self.families > MAX_FAMILIES {
+            return Err(invalid(format!(
+                "its font catalog takes the families of this document past {MAX_FAMILIES}"
+            )));
+        }
         for (name, faces) in &settings.catalog {
             let family = FontFamily::new(name).map_err(|error| invalid(error.to_string()))?;
             for (style, path) in faces {
@@ -193,6 +224,12 @@ impl<'a> Fonts<'a> {
                         other => crate::library::asked_by(other, &asker),
                     }
                 })?;
+                if self.read.len() > MAX_FONT_FILES {
+                    return Err(invalid(format!(
+                        "{path}, which the font catalog of theme {theme} for {name} {style} \
+                         names, takes the font files of this document past {MAX_FONT_FILES}"
+                    )));
+                }
                 let Some((file, data)) = found else {
                     if path.starts_with(shipped::FONTS_DIR) {
                         // A family the fallback themes add that this build
@@ -426,6 +463,71 @@ mod tests {
                 path: "t/a.ttf, with the fonts read before it,".to_owned(),
                 limit: TOTAL_LIMIT,
             }
+        );
+    }
+
+    /// Adds the catalog of `text` to nothing, finding its files in `t`.
+    fn added(files: &Files, text: &str) -> Result<FontCatalog, DomainError> {
+        Fonts::new(files).add(
+            FontCatalog::new(),
+            &catalog(text),
+            "me",
+            &dirs_of(Some(Path::new("t"))),
+        )
+    }
+
+    #[test]
+    fn the_catalogs_of_a_render_name_at_most_1024_families() {
+        let files = files(&[("t/a.ttf", 2)]);
+        let entries = |count: usize| {
+            (0..count).fold("font:\n  catalog:\n".to_owned(), |text, number| {
+                text + &format!("    F{number}: a.ttf\n")
+            })
+        };
+
+        assert!(added(&files, &entries(1_024)).is_ok());
+        let error = added(&files, &entries(1_025)).unwrap_err().to_string();
+        assert!(error.contains("past 1024"), "{error}");
+    }
+
+    #[test]
+    fn the_catalogs_of_a_render_name_at_most_256_font_files() {
+        let names: Vec<String> = (0..257).map(|number| format!("t/f{number}.ttf")).collect();
+        let entries: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 2)).collect();
+        let files = files(&entries);
+        let text = (0..257).fold("font:\n  catalog:\n".to_owned(), |text, number| {
+            text + &format!("    F{number}: f{number}.ttf\n")
+        });
+
+        let error = added(&files, &text).unwrap_err().to_string();
+
+        assert!(
+            error.contains("font files of this document past 256"),
+            "{error}"
+        );
+        assert_eq!(files.1.get(), 257, "one past the limit, and no more");
+    }
+
+    #[test]
+    fn a_theme_falls_back_on_at_most_16_families_the_first_it_names() {
+        let names: Vec<String> = (0..20).map(|number| format!("F{number}")).collect();
+        let text = format!(
+            "font:\n  catalog:\n{}  fallbacks: [{}, F0]\n",
+            names.iter().fold(String::new(), |text, name| text
+                + &format!("    {name}: a.ttf\n")),
+            names.join(", ")
+        );
+        let files = files(&[("t/a.ttf", 2)]);
+        let fonts = added(&files, &text).unwrap();
+
+        let (fonts, missing, over) = with_fallbacks(fonts, &catalog(&text));
+
+        assert_eq!(over, Some(20), "named twice is named once");
+        assert!(missing.is_empty());
+        let kept: Vec<&str> = fonts.fallbacks().iter().map(FontFamily::as_str).collect();
+        assert_eq!(
+            kept,
+            names[..16].iter().map(String::as_str).collect::<Vec<_>>()
         );
     }
 }

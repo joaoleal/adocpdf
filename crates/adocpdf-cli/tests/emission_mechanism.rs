@@ -17,6 +17,8 @@
     clippy::indexing_slicing
 )]
 
+use std::collections::BTreeSet;
+
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::ports::Date;
 use adocpdf_domain::ports::{NoThemeFiles, ThemeRepository, ThemeRequest};
@@ -43,11 +45,18 @@ fn emitted(plan: &LayoutPlan) -> String {
 
 /// Lays markup out and returns the text runs the engine produced.
 fn text_runs(markup: &str) -> Vec<(String, FontWeight)> {
-    let world = InMemoryWorld::new(
-        markup.to_owned(),
-        Fonts::load(themes().fonts()),
-        Date::new(2026, 8, 20).unwrap(),
-    );
+    // Markup written by hand names no faces, so the engine is told of every
+    // face the themes that ship bring.
+    let themes = themes();
+    let catalog = themes.fonts();
+    let every_face: BTreeSet<_> = catalog
+        .faces()
+        .map(|(family, style, _)| (family.clone(), style))
+        .collect();
+    let fonts = Fonts::load(catalog)
+        .for_faces(&every_face, catalog.fallbacks())
+        .expect("the themes that ship need fewer faces than the limit");
+    let world = InMemoryWorld::new(markup.to_owned(), fonts, Date::new(2026, 8, 20).unwrap());
 
     let document = typst::compile::<PagedDocument>(&world)
         .output

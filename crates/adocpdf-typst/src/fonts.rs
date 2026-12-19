@@ -15,6 +15,8 @@
 //! actually holds — so asking for bold when only a regular face is there yields
 //! the regular face, silently, and the text is simply not bold.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use adocpdf_core::fonts::FontCatalog;
 use adocpdf_core::style::FontStyle;
 use adocpdf_core::typography::FontFamily;
@@ -53,35 +55,62 @@ impl Reach {
     }
 }
 
+/// How many records the engine's font book may have in one render.
+///
+/// That is 64 families in four styles, which the document sets text in or
+/// falls back on. Each record holds what its face covers, which for a face of many
+/// characters is about a hundred kilobytes, however many records share it.
+pub const MAX_FACES: usize = 256;
+
 /// The fonts available to a render, and the index the engine looks them up by.
+///
+/// Each distinct file is parsed once, however many families and styles the
+/// catalog gives it. The engine's book holds only the faces a document needs,
+/// once it is known which: see [`Fonts::for_faces`].
 #[derive(Debug, Clone)]
 pub struct Fonts {
-    book: FontBook,
-    loaded: Vec<Font>,
-    /// What each font is asked for by, in the same order.
-    names: Vec<(FontFamily, FontStyle)>,
+    /// Each distinct face, parsed once.
+    parsed: Vec<Font>,
+    /// What each family is set in, in each style, in the catalog's order and
+    /// then the last resort: an index into `parsed`.
+    names: Vec<(FontFamily, FontStyle, usize)>,
     /// The faces whose files are not fonts, with the file of each.
     unreadable: Vec<(FontFamily, FontStyle, String)>,
+    /// The engine's book, and the font of each of its records.
+    book: FontBook,
+    loaded: Vec<Font>,
 }
 
 impl Fonts {
     /// Loads the fonts of `catalog`, each under the name the catalog has for
     /// it, whatever the file calls itself, and the last resort after them.
+    /// The engine's book is empty until [`Fonts::for_faces`] fills it.
     ///
     /// A file that is not a font is set aside and remembered: the reference
     /// refuses one only when text is set in it, and so does the renderer.
     #[must_use]
     pub fn load(catalog: &FontCatalog) -> Self {
         let mut fonts = Self {
-            book: FontBook::new(),
-            loaded: Vec::new(),
+            parsed: Vec::new(),
             names: Vec::new(),
             unreadable: Vec::new(),
+            book: FontBook::new(),
+            loaded: Vec::new(),
         };
+        // A file is known by where its bytes are: the theme reads each file
+        // once, and the fonts that ship are in the binary.
+        let mut known: BTreeMap<(usize, usize), Option<usize>> = BTreeMap::new();
         for (family, style, face) in catalog.faces() {
-            let bytes = Bytes::new(face.data.clone());
-            match Font::new(bytes, 0) {
-                Some(font) => fonts.add(font, family.clone(), style),
+            let bytes: &[u8] = face.data.as_ref();
+            let index = *known
+                .entry((bytes.as_ptr().addr(), bytes.len()))
+                .or_insert_with(|| {
+                    let font = Font::new(Bytes::new(face.data.clone()), 0)?;
+                    fonts.parsed.push(font);
+                    Some(fonts.parsed.len() - 1)
+                });
+            match index {
+                Some(index) => fonts.names.push((family.clone(), style, index)),
                 None => fonts
                     .unreadable
                     .push((family.clone(), style, face.file.clone())),
@@ -90,9 +119,52 @@ impl Fonts {
         if let Some((font, family)) = last_resort()
             && !catalog.has_family(&family)
         {
-            fonts.add(font, family, FontStyle::Normal);
+            fonts.parsed.push(font);
+            let index = fonts.parsed.len() - 1;
+            fonts.names.push((family, FontStyle::Normal, index));
         }
         fonts
+    }
+
+    /// The fonts, with the engine's book holding every style of each family
+    /// in `used`, of each of `fallbacks` and of the last resort, in the order
+    /// of the catalog: the faces the engine can select, and the only ones it
+    /// is told of.
+    ///
+    /// # Errors
+    ///
+    /// Returns why, where that is more than [`MAX_FACES`] faces.
+    pub fn for_faces(
+        mut self,
+        used: &BTreeSet<(FontFamily, FontStyle)>,
+        fallbacks: &[FontFamily],
+    ) -> Result<Self, String> {
+        let needed: BTreeSet<&FontFamily> = used
+            .iter()
+            .map(|(family, _)| family)
+            .chain(fallbacks)
+            .collect();
+        let mut book = FontBook::new();
+        let mut loaded = Vec::new();
+        for (family, style, index) in &self.names {
+            let last = family.as_str() == LAST_RESORT_FAMILY;
+            if !(last || needed.contains(family)) {
+                continue;
+            }
+            if !last && loaded.len() >= MAX_FACES {
+                return Err(format!(
+                    "the document sets text in, or falls back on, more than {MAX_FACES} faces"
+                ));
+            }
+            let Some(font) = self.parsed.get(*index) else {
+                continue;
+            };
+            book.push(info(font, family, *style));
+            loaded.push(font.clone());
+        }
+        self.book = book;
+        self.loaded = loaded;
+        Ok(self)
     }
 
     /// The file of the face for `family` in `style`, where it is not a font.
@@ -104,35 +176,13 @@ impl Fonts {
             .map(|(.., file)| file.as_str())
     }
 
-    fn add(&mut self, font: Font, family: FontFamily, style: FontStyle) {
-        self.book.push(FontInfo {
-            family: family.as_str().to_owned(),
-            variant: FontVariant {
-                style: if style.is_italic() {
-                    Slant::Italic
-                } else {
-                    Slant::Normal
-                },
-                weight: if style.is_bold() {
-                    FontWeight::BOLD
-                } else {
-                    FontWeight::REGULAR
-                },
-                stretch: FontStretch::NORMAL,
-            },
-            ..font.info().clone()
-        });
-        self.loaded.push(font);
-        self.names.push((family, style));
-    }
-
-    /// Metadata about every available font.
+    /// Metadata about every font the engine is told of.
     #[must_use]
     pub fn book(&self) -> &FontBook {
         &self.book
     }
 
-    /// The font at `index`, if there is one.
+    /// The font at `index` of the book, if there is one.
     ///
     /// Returns `None` for an out-of-range index rather than panicking: the
     /// engine may ask with an index from a different font book during
@@ -151,14 +201,15 @@ impl Fonts {
     /// Whether there is any face for `family`.
     #[must_use]
     pub fn provides_family(&self, family: &FontFamily) -> bool {
-        self.names.iter().any(|(name, _)| name == family)
+        self.names.iter().any(|(name, ..)| name == family)
     }
 
     /// How far the letters of `family` in `style` reach. One nothing provides
-    /// reaches as far as the last resort does, which is what would be drawn.
+    /// reaches as far as the last face loaded does, which is what would be
+    /// drawn.
     #[must_use]
     pub fn reach(&self, family: &FontFamily, style: FontStyle) -> Reach {
-        let font = self.find(family, style).or_else(|| self.loaded.last());
+        let font = self.find(family, style).or_else(|| self.last());
         font.map_or(
             Reach {
                 ascent: 1.0,
@@ -173,7 +224,7 @@ impl Fonts {
     /// One the face lacks has no width.
     #[must_use]
     pub fn width(&self, letter: char, family: &FontFamily, style: FontStyle) -> f64 {
-        let font = self.find(family, style).or_else(|| self.loaded.last());
+        let font = self.find(family, style).or_else(|| self.last());
         font.and_then(|font| {
             let font = drawn(font);
             let face = font.ttf();
@@ -186,23 +237,57 @@ impl Fonts {
     }
 
     fn find(&self, family: &FontFamily, style: FontStyle) -> Option<&Font> {
-        let index = self
+        let (.., index) = self
             .names
             .iter()
-            .position(|(name, face)| name == family && *face == style)?;
-        self.loaded.get(index)
+            .find(|(name, face, _)| name == family && *face == style)?;
+        self.parsed.get(*index)
     }
 
-    /// How many fonts there are.
+    /// The face loaded last: the last resort, unless the catalog has a family
+    /// of its name.
+    fn last(&self) -> Option<&Font> {
+        let (.., index) = self.names.last()?;
+        self.parsed.get(*index)
+    }
+
+    /// How many fonts the engine is told of.
     #[must_use]
     pub fn len(&self) -> usize {
         self.loaded.len()
     }
 
-    /// Whether there are none.
+    /// Whether it is told of none.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.loaded.is_empty()
+    }
+
+    /// How many distinct files were parsed.
+    #[must_use]
+    pub fn parsed(&self) -> usize {
+        self.parsed.len()
+    }
+}
+
+/// What the engine's book says of `font`, as `family` in `style`.
+fn info(font: &Font, family: &FontFamily, style: FontStyle) -> FontInfo {
+    FontInfo {
+        family: family.as_str().to_owned(),
+        variant: FontVariant {
+            style: if style.is_italic() {
+                Slant::Italic
+            } else {
+                Slant::Normal
+            },
+            weight: if style.is_bold() {
+                FontWeight::BOLD
+            } else {
+                FontWeight::REGULAR
+            },
+            stretch: FontStretch::NORMAL,
+        },
+        ..font.info().clone()
     }
 }
 
@@ -265,9 +350,18 @@ mod tests {
         }
     }
 
+    /// The fonts of `catalog`, with every family of it in the book.
+    fn booked(catalog: &FontCatalog) -> Fonts {
+        let used = catalog
+            .faces()
+            .map(|(family, style, _)| (family.clone(), style))
+            .collect();
+        Fonts::load(catalog).for_faces(&used, &[]).unwrap()
+    }
+
     #[test]
     fn the_last_resort_is_there_without_a_catalog() {
-        let fonts = Fonts::load(&FontCatalog::new());
+        let fonts = booked(&FontCatalog::new());
 
         assert_eq!(fonts.len(), 1);
         assert!(fonts.provides(&family(LAST_RESORT_FAMILY), FontStyle::Normal));
@@ -278,7 +372,7 @@ mod tests {
     fn a_font_is_known_by_the_name_the_catalog_gives_it() {
         let catalog =
             FontCatalog::new().with_face(family("Brand"), FontStyle::BoldItalic, face(LAST_RESORT));
-        let fonts = Fonts::load(&catalog);
+        let fonts = booked(&catalog);
 
         assert!(fonts.provides(&family("Brand"), FontStyle::BoldItalic));
         assert!(!fonts.provides(&family("Brand"), FontStyle::Bold));
@@ -298,7 +392,7 @@ mod tests {
             face(LAST_RESORT),
         );
 
-        assert_eq!(Fonts::load(&catalog).len(), 1);
+        assert_eq!(booked(&catalog).len(), 1);
     }
 
     #[test]
@@ -320,6 +414,65 @@ mod tests {
         assert_eq!(fonts.unreadable(&family("Brand"), FontStyle::Bold), None);
         assert!(!fonts.provides(&family("Brand"), FontStyle::Normal));
         assert!(fonts.provides(&family("Brand"), FontStyle::Bold));
+    }
+
+    /// A catalog of `families` families, each in four styles of one file.
+    fn of_one_file(families: usize) -> FontCatalog {
+        let mut catalog = FontCatalog::new();
+        for number in 0..families {
+            for style in FontStyle::ALL {
+                catalog =
+                    catalog.with_face(family(&format!("F{number}")), style, face(LAST_RESORT));
+            }
+        }
+        catalog
+    }
+
+    #[test]
+    fn one_file_named_by_many_families_is_parsed_once() {
+        let fonts = Fonts::load(&of_one_file(1_000));
+
+        assert_eq!(fonts.parsed(), 1 + 1, "the file, and the last resort");
+        assert!(fonts.provides(&family("F999"), FontStyle::Bold));
+    }
+
+    #[test]
+    fn the_book_holds_the_families_used_and_fallen_back_on() {
+        let used = BTreeSet::from([(family("F7"), FontStyle::Bold)]);
+
+        let fonts = Fonts::load(&of_one_file(1_000))
+            .for_faces(&used, &[family("F9")])
+            .unwrap();
+
+        assert_eq!(
+            fonts.len(),
+            4 + 4 + 1,
+            "two families in four styles, and the last resort"
+        );
+        assert_eq!(fonts.book().families().count(), 3);
+    }
+
+    #[test]
+    fn a_document_that_needs_more_than_256_faces_is_refused() {
+        let used = (0..65)
+            .map(|number| (family(&format!("F{number}")), FontStyle::Normal))
+            .collect();
+
+        let refused = Fonts::load(&of_one_file(65))
+            .for_faces(&used, &[])
+            .unwrap_err();
+
+        assert!(refused.contains("more than 256 faces"), "{refused}");
+        let fewer = (0..64)
+            .map(|number| (family(&format!("F{number}")), FontStyle::Normal))
+            .collect();
+        assert_eq!(
+            Fonts::load(&of_one_file(64))
+                .for_faces(&fewer, &[])
+                .map(|fonts| fonts.len()),
+            Ok(257),
+            "64 families in four styles, and the last resort"
+        );
     }
 
     #[test]

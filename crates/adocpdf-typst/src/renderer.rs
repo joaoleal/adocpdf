@@ -91,6 +91,7 @@ fn compiled(
     fonts: Fonts,
     today: Date,
 ) -> Result<PagedDocument, String> {
+    let fonts = fonts.for_faces(&emitted.faces, plan.fonts().fallbacks())?;
     let world = InMemoryWorld::new(emitted.markup, fonts, today);
     // Warnings are discarded rather than reported. Every one would be about
     // markup this crate generated, not about anything the author wrote, so
