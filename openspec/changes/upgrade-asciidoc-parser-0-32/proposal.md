@@ -40,9 +40,9 @@ this workspace (design, *What was verified*).
   the test that pinned the refusal asserts instead that the document renders
   in every build profile with the missing attribute reported at the reference.
 - **Counters and footnotes in lists (#55)** are counted once. Tests pin the
-  values Asciidoctor PDF prints. One row of the open problem stays, with a new
-  value: a counter in a block's attribute list right after a list, where
-  Asciidoctor rolls the counter back (design §7). It goes to the user.
+  values Asciidoctor PDF prints. A counter in a block's attribute line now
+  advances once for the block and its text, where Asciidoctor PDF prints the
+  same number twice; the user approved keeping ours on 2026-12-19 (design §7).
 - **Section numbering (#53)** keeps its own count. The parser now leaves
   special sections unnumbered, but it still numbers what this project numbers
   differently on purpose, and does not number parts or a manual page's special

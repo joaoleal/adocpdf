@@ -394,6 +394,24 @@ a
 - **Approved:** 2026-12-17. **Test:**
   `an_attribute_in_an_attribution_prints_the_character_it_names`
 
+### A counter in a block's attribute line
+
+```asciidoc
+[#req-{counter:req}]
+Requirement {req}: log in.
+
+[#req-{counter:req}]
+Requirement {req}: log out.
+```
+
+- **Asciidoctor PDF:** anchors `req-1` and `req-2`, and `Requirement 1: log
+  in.`, `Requirement 1: log out.`
+- **Ours:** anchors `req-1` and `req-2`, and `Requirement 1: log in.`,
+  `Requirement 2: log out.`
+- **Why:** the reference prints the same number twice.
+- **Approved:** 2026-12-19. **Test:**
+  `a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text`
+
 ### `{cxx}` is known
 
 ```asciidoc
@@ -1129,24 +1147,6 @@ pattern with no overlap, and print the same. **Test:**
 
 None of these is an accepted difference. Each is to be fixed, here or in the
 parser.
-
-### A counter in an attribute list after a list
-
-Tracked in [#55](https://github.com/joaoleal/adocpdf/issues/55). The parser
-counts a counter once wherever it stands since 0.32.0, which fixed the terms of
-description lists, block titles and footnotes in lists
-([asciidoc-parser#1497](https://github.com/asciidoc-rs/asciidoc-parser/issues/1497)).
-One row is left:
-
-| Source | Asciidoctor PDF | Ours |
-|---|---|---|
-| `* a`, blank line, `[#id-{counter:n}]`, `b {counter:n}` | `b 1` | `b 2` |
-
-Asciidoctor counts the counter in the attribute list, giving `id-1`, and then
-takes the count back after looking past the list, so the paragraph counts 1
-again. Without the list before the block it prints `b 2`, as ours does.
-Matching it means copying that step back. Checked with Asciidoctor 2.0.26, whose
-parsing Asciidoctor PDF shares.
 
 ### Deeply nested documents
 

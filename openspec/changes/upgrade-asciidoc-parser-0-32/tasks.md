@@ -79,6 +79,13 @@
 - [x] 3.5 Restate the reasons in `numbering.rs` and `watch_numbering` (design
       §4). *Verified by:* `tests/section_numbering.rs` passes unchanged.
 
+- [x] 3.6 Keep the count in a block's attribute line, approved by the user
+      as a difference on 2026-12-19 (design §7): add
+      `a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text`
+      in `tests/parser.rs`, asserting `Requirement 1`, then `Requirement 2`,
+      with the ids `req-1` and `req-2`, and move the entry from the open
+      problems to "Kept on purpose". *Verified by:* the test passes.
+
 ## 4. Docs
 
 - [x] 4.1 Update `docs/asciidoctor-pdf-differences.md`: remove the open
@@ -99,6 +106,11 @@
       change valid.
 
 ## Workflow follow-up
+
+- After rebasing onto the look branch, remove the attribute-entries limit
+  (2,000 entries). 0.32.0 fixed the memory it guarded against (upstream
+  #1463), and the user approved removing it on 2026-12-19. It lives only on
+  that branch, so it is not touched here.
 
 - Run the fuzz target on nightly when available:
   `cargo +nightly fuzz run parse_plan_emit -- -max_total_time=300

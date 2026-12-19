@@ -758,3 +758,27 @@ fn an_attribute_reference_gives_its_character_in_the_document_title() {
         Some("X\u{a7}\u{2019}Y".to_owned())
     );
 }
+
+#[test]
+fn a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text() {
+    // An approved difference: Asciidoctor PDF gives the anchors req-1 and
+    // req-2 too, but prints "Requirement 1" twice.
+    // `$` and `@` stand for the counter and the reference, which would read
+    // as formatting arguments if they were written out here.
+    let source = "[#req-$]\nRequirement @: log in.\n\n[#req-$]\nRequirement @: log out.\n"
+        .replace('$', "{counter:req}")
+        .replace('@', "{req}");
+    let outcome = parse(&source);
+
+    assert_eq!(
+        paragraphs(outcome.document.body()),
+        ["Requirement 1: log in.", "Requirement 2: log out."]
+    );
+    let ids: Vec<&str> = outcome
+        .skipped
+        .iter()
+        .map(|skip| skip.construct.as_str())
+        .filter(|construct| construct.starts_with("id "))
+        .collect();
+    assert_eq!(ids, ["id \"req-1\"", "id \"req-2\""]);
+}

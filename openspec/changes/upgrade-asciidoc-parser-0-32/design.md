@@ -165,13 +165,15 @@ No code changes: the parser evaluates each once. Tests in
 of the four rows of the open-problem table, at the
 values Asciidoctor PDF prints. On 0.31.3 each of them fails.
 
-The fourth row is left open. After a list, `[#id-{counter:n}]` above
-`b {counter:n}` gives `id-1` and `b 1` in Asciidoctor 2.0.26 (checked by
-running it), because Asciidoctor rolls the counter back after its look-ahead;
-without the list before it, it gives `b 2`. 0.32.0 gives `b 2` in both places
-(0.31.3 gave `b 3`). Matching that would mean copying what looks like a defect
-in Asciidoctor, so it is listed for the user and not decided here. The row
-stays in the open problems with the new value, and no scenario pins it.
+The fourth row is a difference the user approved on 2026-12-19. A counter in
+a block's attribute line, as in `[#req-{counter:req}]` above
+`Requirement {req}: log in.` twice, gives the anchors `req-1` and `req-2` in
+both programs, but Asciidoctor PDF prints `Requirement 1` twice (checked with
+asciidoctor-pdf 2.3.24; a list before the block makes no difference). 0.32.0
+prints 1, then 2, and that is kept, because the reference would otherwise
+print the same number twice. It moves from the open problems to "Kept on
+purpose", pinned by
+`a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text`.
 
 ### Dependency direction and the guard
 
