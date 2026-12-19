@@ -29,3 +29,11 @@ An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk.
 ....
 A·····B ToTo
 ....
+
+// A paragraph of bold over several lines: its first line is lower than
+// the reference's by what bold reaches above regular, and the lines after
+// it are where the reference has them.
+
+*Bold Helvetica over several lines, which the reference sets further apart than regular, as its metrics make bold taller. Bold Helvetica over several lines, which the reference sets further apart than regular.*
+
+A plain line after it.

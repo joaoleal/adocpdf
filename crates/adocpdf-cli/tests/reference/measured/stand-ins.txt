@@ -13,5 +13,9 @@ text 1 272.95 313.82 47.84 12.00 Helvetica 000000 " in a line."
 text 1 36.00 341.50 388.91 12.00 Helvetica 000000 "An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk."
 shape 1 36.00 356.88 523.28 31.55 stroke 000000 0.50
 text 1 45.00 376.66 77.76 10.80 Courier 000000 "A·····B ToTo"
+text 1 36.00 412.72 517.30 12.00 Helvetica-Bold 000000 "Bold Helvetica over several lines, which the reference sets further apart than regular, as its"
+text 1 36.00 428.80 518.40 12.00 Helvetica-Bold 000000 "metrics make bold taller. Bold Helvetica over several lines, which the reference sets further"
+text 1 36.00 444.88 104.88 12.00 Helvetica-Bold 000000 "apart than regular."
+text 1 36.00 472.55 98.71 12.00 Helvetica 000000 "A plain line after it."
 shape 1 36.00 811.89 523.28 0.00 stroke 000000 0.50
 text 1 553.72 827.28 5.56 10.00 Helvetica 000000 "1"

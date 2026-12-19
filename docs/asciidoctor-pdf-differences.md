@@ -491,7 +491,8 @@ Words and words [.big]#bigger words# and more words, over several lines.
   or down. Under the base theme a paragraph of nothing but code is 0.45
   points further from the one above, `big` text moves the top or the next
   paragraph by about 0.5 points, and a first line with bold Helvetica on it
-  is 0.4 points lower, bold reaching higher with its line gap. A paragraph
+  is 0.40 points lower, bold reaching higher with its line gap; its second
+  and later lines are not moved. A paragraph
   in the face of the text around it, and inline code within a line of
   prose under the default theme, are not moved.
 - **Why:** placing those two edges exactly needs a second pass of layout.
@@ -501,7 +502,10 @@ Words and words [.big]#bigger words# and more words, over several lines.
   `a_paragraph_of_nothing_but_code_is_a_little_further_from_the_one_above_than_the_reference_puts_it`,
   `the_paragraph_after_larger_text_starts_a_little_lower_than_the_reference_puts_it`,
   `a_paragraph_with_larger_text_on_its_last_line_starts_a_little_higher_than_the_reference_puts_it`
-  and `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`
+  `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`,
+  and the `stand-ins` document of
+  `everything_on_the_page_is_where_the_reference_has_it`, which asserts the
+  0.40 points exactly
 
 ### The dots of a contents entry
 

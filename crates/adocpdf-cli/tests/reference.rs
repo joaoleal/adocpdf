@@ -31,15 +31,57 @@ const SLACK: f64 = 0.5;
 /// exactly the measured ones are written down.
 const EXACT: f64 = 0.006;
 
-/// The lines whose place is our own, by the specification: the first line of
-/// a paragraph is as far below the one above as its tallest run reaches, line
-/// gap included, where the reference takes the tallest ascender alone. Under
-/// the base theme bold Helvetica reaches 0.4 points higher than regular, so
-/// each paragraph that begins with bold moves what follows it down by that
-/// much; `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`
-/// pins how far. They stand last in their document, from the one that begins
-/// like this, and are compared in everything but how far down the page.
-const MOVED: [(&str, &str); 1] = [("stand-ins", "AVAVAVAVAVAVAVAVAVAV ToToToToToTo")];
+/// How exactly a line our specification moves is as far from the one above
+/// as it says, in points.
+const SHIFT_SLACK: f64 = 0.02;
+
+/// How exactly the line after a moved one is as far from it as in the
+/// reference, in points. Wider than [`SHIFT_SLACK`] by what the base theme
+/// already leaves between two paragraphs of Helvetica: 0.02 or 0.03 points
+/// less than the reference, moved line or not.
+const AFTER_SHIFT_SLACK: f64 = 0.04;
+
+/// Where the text of a page ends and its running content begins, for every
+/// theme in the corpus, in points from the top. A moved line moves nothing
+/// below it.
+const BODY_BOTTOM: f64 = 800.0;
+
+/// The lines our specification places lower than the reference, and by how
+/// much: the document, the text the line begins with, and the points. The
+/// first line of a paragraph is as far below the one above as its tallest
+/// run reaches, line gap included, where the reference takes the tallest
+/// ascender alone; under the base theme bold Helvetica reaches 0.40 points
+/// higher than regular with its line gap, and the two share an ascender.
+/// Each such line, told by its face and its first words, is compared as
+/// that much further from the line above it,
+/// to [`SHIFT_SLACK`], the line after it as far from it as in the
+/// reference, and everything below it on its page as that much lower.
+const SHIFTED: [(&str, &str, &str, f64); 4] = [
+    (
+        "stand-ins",
+        "Helvetica-Bold",
+        "AVAVAVAVAVAVAVAVAVAV ToToToToToTo",
+        0.40,
+    ),
+    (
+        "stand-ins",
+        "Helvetica-BoldOblique",
+        "AVAVAVAVAVAVAVAVAVAV ToToToToToTo",
+        0.40,
+    ),
+    (
+        "stand-ins",
+        "Helvetica-Bold",
+        "\u{af}\u{af}\u{af}\u{af}\u{af}",
+        0.40,
+    ),
+    (
+        "stand-ins",
+        "Helvetica-Bold",
+        "Bold Helvetica over several lines",
+        0.40,
+    ),
+];
 
 /// The fonts every PDF reader has, which the reference names and does not
 /// embed, and the stand-ins we embed in their place.
@@ -108,11 +150,11 @@ impl Piece {
             && (self.right - other.x).abs() < SLACK
     }
 
-    fn is_like(&self, other: &Self, anywhere_down_the_page: bool) -> bool {
+    fn is_like(&self, other: &Self) -> bool {
         self.page == other.page
             && self.text.trim() == other.text.trim()
             && (self.x - other.x).abs() < SLACK
-            && (anywhere_down_the_page || (self.y - other.y).abs() < SLACK)
+            && (self.y - other.y).abs() < SLACK
             && (self.end() - other.end_like(self)).abs() < 2.0 * SLACK
             && (self.size - other.size).abs() < EXACT
             && self.face == other.face
@@ -236,35 +278,120 @@ fn pages(name: &str) -> Vec<Page> {
     layout::render(&source)
 }
 
+/// The lines of `name` our specification moves, as each is in `expected`,
+/// with how far.
+fn shifts(name: &str, expected: &[Piece]) -> Vec<(Piece, f64)> {
+    SHIFTED
+        .iter()
+        .filter(|(document, ..)| *document == name)
+        .map(|(_, face, start, by)| {
+            let piece = expected
+                .iter()
+                .find(|piece| piece.face == ours(face) && piece.text.starts_with(start))
+                .unwrap_or_else(|| panic!("{name} has no line in {face} that begins {start:?}"));
+            (piece.clone(), *by)
+        })
+        .collect()
+}
+
+/// How much lower than in the reference our specification puts what is at
+/// `y` on `page`.
+fn lowered(shifts: &[(Piece, f64)], page: usize, y: f64) -> f64 {
+    shifts
+        .iter()
+        .filter(|(line, _)| line.page == page && line.y - SLACK < y && y < BODY_BOTTOM)
+        .map(|(_, by)| by)
+        .sum()
+}
+
+/// Whether each moved line is as far from the line above it as the reference
+/// puts it and the specification adds, and the line below it as far from it
+/// as in the reference.
+fn shifted_exactly(shifts: &[(Piece, f64)], expected: &[Piece], found: &[Piece]) -> Vec<String> {
+    let line = |pieces: &[Piece], page: usize, y: f64, below: bool| -> Option<f64> {
+        let ys = pieces
+            .iter()
+            .filter(|piece| piece.page == page && piece.y < BODY_BOTTOM)
+            .map(|piece| piece.y)
+            .filter(|other| {
+                if below {
+                    *other > y + SLACK
+                } else {
+                    *other < y - SLACK
+                }
+            });
+        if below {
+            ys.reduce(f64::min)
+        } else {
+            ys.reduce(f64::max)
+        }
+    };
+    let placed = |piece: &Piece| {
+        found
+            .iter()
+            .find(|other| {
+                other.page == piece.page
+                    && other.text.trim() == piece.text.trim()
+                    && other.face == piece.face
+            })
+            .map(|other| other.y)
+    };
+    let mut wrong = Vec::new();
+    for (piece, by) in shifts {
+        let Some(at) = placed(piece) else {
+            wrong.push(format!("moved line not found: {piece:?}"));
+            continue;
+        };
+        for (below, more) in [(false, *by), (true, 0.0)] {
+            let theirs = line(expected, piece.page, piece.y, below).map(|y| (y - piece.y).abs());
+            let mine = line(found, piece.page, at, below).map(|y| (y - at).abs());
+            let side = if below { "below" } else { "above" };
+            if theirs.is_some() != mine.is_some() {
+                wrong.push(format!("{:?}: no line {side} on one side", piece.text));
+            }
+            if let (Some(theirs), Some(mine)) = (theirs, mine)
+                && (mine - theirs - more).abs()
+                    > if below {
+                        AFTER_SHIFT_SLACK
+                    } else {
+                        SHIFT_SLACK
+                    }
+            {
+                wrong.push(format!(
+                    "{:?}: {mine:.3} from the line {side} where {:.3} was expected",
+                    piece.text,
+                    theirs + more
+                ));
+            }
+        }
+    }
+    wrong
+}
+
 /// Everything in which our pages are not those of the reference.
 fn differences(name: &str) -> Vec<String> {
     let (expected, expected_shapes) = expected(name);
     let (mut found, mut found_shapes) = found(&pages(name));
-    let moved_from = MOVED
-        .iter()
-        .find(|(document, _)| *document == name)
-        .and_then(|(_, start)| expected.iter().find(|piece| piece.text.starts_with(start)))
-        .map_or(f64::INFINITY, |piece| piece.y - piece.size);
+    let shifts = shifts(name, &expected);
+    let mut differences = shifted_exactly(&shifts, &expected, &found);
 
-    let mut differences = Vec::new();
-    for piece in expected {
-        let moved = piece.y > moved_from;
-        match found.iter().position(|other| piece.is_like(other, moved)) {
+    for mut piece in expected {
+        piece.y += lowered(&shifts, piece.page, piece.y);
+        match found.iter().position(|other| piece.is_like(other)) {
             Some(index) => drop(found.remove(index)),
             None => differences.push(format!("missing {piece:?}")),
         }
     }
     differences.extend(found.iter().map(|piece| format!("ours alone {piece:?}")));
 
-    for (page, shape) in expected_shapes {
-        // Its top, as the place of a moved line is, is not compared.
-        let moved = shape.place[1] > moved_from;
+    for (page, mut shape) in expected_shapes {
+        shape.place[1] += lowered(&shifts, page, shape.place[1]);
         let place = found_shapes.iter().position(|(other_page, other)| {
-            let near = shape.place.iter().zip(other.place).enumerate();
+            let near = shape.place.iter().zip(other.place);
             *other_page == page
                 && near
                     .into_iter()
-                    .all(|(at, (one, other))| (moved && at == 1) || (one - other).abs() < SLACK)
+                    .all(|(one, other)| (one - other).abs() < SLACK)
                 && shape.color == other.color
                 && shape.dashed == other.dashed
                 && match (shape.stroke, other.stroke) {

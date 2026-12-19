@@ -74,8 +74,12 @@
       `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`
       for the base theme; `line-spacing.adoc` is in the reference corpus,
       and `text.adoc` is compared whole again. `stand-ins.adoc` is compared
-      in everything but height from its first bold paragraph down, since
-      bold Helvetica moves a first line 0.4 points. The characterisation
+      whole too: each bold Helvetica first line, which sits 0.40 points
+      lower, is asserted to be 0.40 points further from the line above,
+      within 0.02, its next line as far from it as in the reference, and
+      everything below it on its page that much lower. A multi-line bold
+      paragraph was added to show lines 2 and on gain nothing. The
+      characterisation
       corpus is unchanged for every paragraph in one face.
 
 ## 3. Records
