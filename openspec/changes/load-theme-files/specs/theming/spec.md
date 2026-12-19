@@ -19,6 +19,17 @@ theme.
 - **WHEN** the themes directory has `wide-theme.yml`
 - **THEN** a section declaring `wide` is set under that file
 
+#### Scenario: A themes directory without `wide`
+
+- **WHEN** the themes directory has no `wide-theme.yml`
+- **THEN** a section declaring `wide` is set under the `wide` that ships
+
+#### Scenario: A theme no section names
+
+- **WHEN** the themes directory has a `large-print-theme.yml` that cannot be
+  read, and no section names `large-print`
+- **THEN** the document renders, and the file is not read
+
 ### Requirement: Text a theme's typefaces lack is still printed
 
 A character that neither the typeface in use nor the theme's fallback families

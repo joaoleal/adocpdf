@@ -132,6 +132,13 @@ mean that file. `{docdir}` SHALL be the document's directory.
 - **THEN** `default-sans-theme.yml` is looked for in that directory, as there,
   and where it is not found the default theme is used and the report says so
 
+#### Scenario: The command line's file in the themes directory
+
+- **WHEN** a header sets `pdf-themesdir` and the document is rendered with
+  `--theme look.yml`
+- **THEN** `look.yml` in that directory is used, as there; without
+  `pdf-themesdir`, `look.yml` where the program runs is used
+
 #### Scenario: A theme that cannot be found
 
 - **WHEN** a document names a theme that does not exist
