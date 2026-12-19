@@ -10,10 +10,9 @@
 
 ## 2. Adapters read the limits they are given
 
-- [ ] 2.1 `adocpdf-asciidoc` takes `reference-growth`, `reference-estimate`,
-      `attribute-entries` and `conditional-rounds` from `DocumentLimits`, and
-      its constants go.
-      Verified by tests that each limit, set low, refuses a document the
+- [ ] 2.1 `adocpdf-asciidoc` takes `reference-growth`, `reference-estimate`
+      and `conditional-rounds` from `DocumentLimits`, and its constants go.
+      The entry limit stays a constant. Verified by tests that each limit, set low, refuses a document the
       default renders, and set high, renders one the default refuses. The
       hostile cases of `parser_refusal.rs` are still refused with the
       defaults.
@@ -46,7 +45,8 @@
 - [ ] 3.2 Make every refusal and report of a limit name the limit and how
       to raise it (design D6). Verified by the message tests of 2.1 to 2.3,
       and by a command-line test that the message ends with
-      `--limit attribute-entries=N`.
+      `--limit reference-growth=N`, and that `--limit attribute-entries=3000`
+      is an unknown limit.
 - [ ] 3.3 Check that a document cannot raise a limit. Verified by the
       scenario "A document cannot raise a limit", and by the characterisation
       corpus and the reference corpus rendering byte-identically with no

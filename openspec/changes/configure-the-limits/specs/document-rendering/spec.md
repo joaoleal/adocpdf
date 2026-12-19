@@ -5,10 +5,11 @@
 The system SHALL refuse a document whose text, once its attribute references
 are replaced, is longer than its source by more than the render's
 `reference-growth` limit; a document whose references could stand for more
-than its `reference-estimate` limit; and a document with more attribute
-entries than its `attribute-entries` limit. By default these limits are
-1 MiB, 16 MiB and 2,000. The refusal SHALL name the limit passed, its value,
-and how to raise it.
+than its `reference-estimate` limit. By default these limits are 1 MiB and
+16 MiB. It SHALL refuse a document with more than 2,000 attribute entries,
+a limit that is fixed and cannot be set. Each refusal SHALL name the limit
+passed and its value; a limit that can be set SHALL also be named with how
+to raise it.
 
 #### Scenario: A long attribute referred to many times
 
@@ -31,14 +32,18 @@ and how to raise it.
 #### Scenario: Many attribute entries
 
 - **WHEN** a document has 2,001 attribute entries, with no limit given
-- **THEN** it is refused before it is parsed, naming the limit of 2,000 and
-  `--limit attribute-entries`
+- **THEN** it is refused before it is parsed, naming the limit of 2,000
 
 #### Scenario: A limit raised from the command line
 
-- **WHEN** the same document of 2,001 entries is rendered with
-  `--limit attribute-entries=3000`
-- **THEN** it renders
+- **WHEN** a document whose references could stand for 20 MiB is rendered
+  with `--limit reference-estimate=32MiB --limit reference-growth=32MiB`
+- **THEN** it is not refused for either limit
+
+#### Scenario: The entry limit cannot be set
+
+- **WHEN** the command line has `--limit attribute-entries=3000`
+- **THEN** the program exits with the usage code, naming the unknown limit
 
 #### Scenario: A limit lowered from the command line
 
@@ -81,14 +86,14 @@ identical output.
 
 #### Scenario: An unknown limit
 
-- **WHEN** the command line has `--limit attribute-entires=10`
+- **WHEN** the command line has `--limit reference-grwoth=10`
 - **THEN** the program exits with the usage code, naming the unknown limit and
   listing the known ones, and reads no file
 
 #### Scenario: A value that is not a number
 
-- **WHEN** the command line has `--limit attribute-entries=many` or
-  `--limit attribute-entries=-1`
+- **WHEN** the command line has `--limit font-files=many` or
+  `--limit font-files=-1`
 - **THEN** the program exits with the usage code, naming the limit and the
   value
 
@@ -99,9 +104,10 @@ identical output.
 
 #### Scenario: A document cannot raise a limit
 
-- **WHEN** a document of 2,001 entries also sets `:attribute-entries: 3000`,
-  `:limit-attribute-entries: 3000` and `:adocpdf-limits: attribute-entries=3000`
-- **THEN** it is refused, naming the limit of 2,000
+- **WHEN** a document whose text outgrows its source by 2 MiB also sets
+  `:reference-growth: 4MiB`, `:limit-reference-growth: 4MiB` and
+  `:adocpdf-limits: reference-growth=4MiB`
+- **THEN** it is refused, naming the limit of 1 MiB
 
 #### Scenario: Sizes with a unit
 

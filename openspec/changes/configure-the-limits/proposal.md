@@ -39,8 +39,12 @@ which has none of them. On 2026-12-19 the user decided:
 - **The boundary DTO carries them**, so the WASM module, when it gets a binding
   surface, takes the same names and values through its API.
 - **A refusal or a report names the limit and how to raise it**, for example:
-  `more than 2000 attribute entries (2100); raise it with --limit
-  attribute-entries=N`.
+  `more than 1048576 bytes of text added by references; raise it with
+  --limit reference-growth=N`.
+- **The limit of 2,000 attribute entries stays fixed.** It is not in the
+  table. The user approved removing it, and the upgrade to asciidoc-parser
+  0.32.0, which fixes the memory growth it guards against, removes it after
+  this branch merges.
 - **The faces a render may need become a theme limit.** They are counted when
   the themes are loaded, with the families and the font files.
 - **A theme past a limit is replaced, never fatal.** The document's theme is

@@ -1,15 +1,14 @@
 ## Context
 
-Twenty-two limits bound what one render may cost. The first thirteen were
-added by the reviews of the default-look branch; the other nine were there
-before. On 2026-12-19 the user approved all of them on the condition that
-they can be changed. Today each is a constant in the crate that applies it:
+Twenty-one limits bound what one render may cost. Twelve were added by the
+reviews of the default-look branch; the other nine were there before. On
+2026-12-19 the user approved all of them on the condition that they can be
+changed. Today each is a constant in the crate that applies it:
 
 | Name | Default | Where today | What passing it does |
 |---|---|---|---|
 | `reference-growth` | 1 MiB | `adocpdf-asciidoc` `parser::MOST_GROWTH` | document refused |
 | `reference-estimate` | 16 MiB | `adocpdf-asciidoc` `cost::MOST_REFERRED` | document refused unparsed |
-| `attribute-entries` | 2,000 | `adocpdf-asciidoc` `cost::MOST_ENTRIES` | document refused unparsed |
 | `theme-applications` | 256 | `adocpdf-theme` `library::MAX_APPLIED` | theme limit (below) |
 | `theme-text` | 8 MiB | `adocpdf-theme` `library::MAX_APPLIED_BYTES` | theme limit |
 | `theme-file-text` | 4 MiB | `adocpdf-theme` `yaml::MAX_TEXT` | theme limit |
@@ -45,6 +44,14 @@ lowering them only loses content:
 
 They are noted here so that nobody takes them for forgotten.
 
+**The limit of 2,000 attribute entries stays as it is: fixed, and not in the
+table.** It guards against asciidoc-parser 0.31.3's memory, which grows with
+attributes times entries. asciidoc-parser 0.32.0 fixes that: 2,000 entries
+take 9.8 MB there, against 397 MB. The user approved removing the limit, and
+the branch that upgrades the parser removes it after this branch merges.
+Making it configurable here would add a name to the table only to take it
+away again.
+
 The user's condition is that the limits are "configurable, not through the
 theme". The coordinator of the work added three more conditions:
 
@@ -75,7 +82,7 @@ theme". The coordinator of the work added three more conditions:
 use them:
 
 - `DocumentLimits`: `reference_growth`, `reference_estimate`,
-  `attribute_entries`, `conditional_rounds`.
+  `conditional_rounds`.
 - `ThemeLimits`: `applications`, `text`, `file_text`, `values`, `terms`,
   `stored`, `families`, `files`, `faces`, `fallbacks`, `file_size`,
   `files_per_theme`, `depth`, `events`, `expression`, `font_file_size`,
@@ -108,15 +115,14 @@ was rejected for three reasons:
 **D2. A limit is a whole number, and zero is allowed.** No upper bound is
 put on a value: whoever runs the program owns the machine it runs on.
 
-Zero means what it says. `--limit attribute-entries=0` refuses any entry.
-`--limit reference-growth=0` refuses any reference that adds text. Someone
+Zero means what it says. `--limit reference-growth=0` refuses any reference that adds text. Someone
 rendering untrusted input may want exactly that.
 
 `Limits` validates nothing beyond what its types hold, so no invalid value
 can be represented. The command line's parse is where text becomes a number.
 
 **D3. The command line has one repeatable option, `--limit NAME=VALUE`.**
-The other way is one option per limit, twenty-two of them. That would double
+The other way is one option per limit, twenty-one of them. That would double
 the length of `--help`, and every new limit would add another. One option
 keeps the names in a single table, the one in `docs/theming.md` and `--help`,
 and it is checked as one. Under D1 the names belong to the composition root,
@@ -207,7 +213,7 @@ errors in what the author asked for.
 limit says how to raise it, for example:
 
 ```
-more than 2000 attribute entries (2100); raise it with --limit attribute-entries=N
+more than 1048576 bytes of text added by references; raise it with --limit reference-growth=N
 ```
 
 The adapters do not know the command line exists. The message carries the
@@ -229,7 +235,8 @@ changes as follows:
   - "The work of applying a render's themes is bounded";
   - "The fonts of a render are bounded";
   - "A document's text may outgrow its source by 1 MiB";
-  - "A document has at most 2,000 attribute entries".
+  - "A document has at most 2,000 attribute entries", which stays fixed
+    until the parser upgrade removes it, as the entry says.
 
   The new entry gives the table of names and defaults, says what passing
   each does (D8), and is approved 2026-12-19. The kept entry "Theme files and
