@@ -167,9 +167,9 @@ fn the_record_holds_the_defects_the_fuzzer_has_actually_found() {
 
     assert_eq!(
         entries.len(),
-        1,
-        "one defect is recorded, found by the fuzz run that verified the 0.31.3 \
-         upgrade; both 0.29 entries were fixed upstream. Adding one is a real \
+        0,
+        "no defect is recorded: both 0.29 entries were fixed in 0.31.3, and the \
+         one the 0.31.3 fuzz run found was fixed in 0.32.0. Adding one is a real \
          decision and should update this count deliberately, got: {:?}",
         entries.iter().map(|entry| &entry.name).collect::<Vec<_>>()
     );

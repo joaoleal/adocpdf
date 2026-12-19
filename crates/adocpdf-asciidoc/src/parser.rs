@@ -45,7 +45,7 @@ use asciidoc_parser::blocks::FindBlocks;
 use asciidoc_parser::blocks::{
     AdmonitionVariant, Block as SourceBlock, BreakType, CompoundDelimitedBlock,
     CompoundDelimitedContext, IsBlock, ListBlock as SourceList, ListItemMarker,
-    ListType as SourceListType, QuoteType as SourceQuoteType, SectionBlock,
+    ListType as SourceListType, QuoteBlockType as SourceQuoteType, SectionBlock,
     SectionNumber as SourceNumber, SectionType, SimpleBlockStyle, TocBlock,
 };
 use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
@@ -354,13 +354,13 @@ pub(crate) fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Pa
 /// No input is refused before parsing for what it holds, only for what it
 /// would cost (see `cost`): the parser returns on every input, and no
 /// character a document can type means structure here. This covers the
-/// one way left for a component to fail: by panicking. `asciidoc-parser` 0.29 did, on
-/// an inline image macro with no target and on one shape of block attribute
-/// list; 0.31.3 fixed both. One is known in 0.31.3, and only in a debug build:
-/// a `debug_assert!` that a document title with non-ASCII text before an unset
-/// attribute reference trips (`fuzz/known-crashes.toml` records it). The
-/// containment is what keeps that one, and the next unknown one, from taking
-/// the host process with it.
+/// one way left for a component to fail: by panicking. `asciidoc-parser` 0.29
+/// did, on an inline image macro with no target and on one shape of block
+/// attribute list; 0.31.3 fixed both. 0.31.3 had one of its own, in a debug
+/// build only: a `debug_assert!` that a document title with non-ASCII text
+/// before an unset attribute reference tripped. 0.32.0 fixed that, and no case
+/// is known now (`fuzz/known-crashes.toml` is empty). The containment is what
+/// keeps the next unknown one from taking the host process with it.
 ///
 /// It is a catch rather than a rule about the source because no rule about the
 /// source could be trusted to predict a panic: attribute references are
@@ -483,7 +483,7 @@ impl ExpectedLevel {
     ///
     /// A document with no title that opens with a section has no level to
     /// start from, and takes its own.
-    fn at_the_top(parsed: &SourceDocument<'_>, doctype: Doctype) -> Self {
+    fn at_the_top(parsed: &SourceDocument, doctype: Doctype) -> Self {
         let opens_with_a_section = || {
             parsed
                 .child_blocks()
@@ -546,7 +546,7 @@ impl Contents {
 
 impl<'r> Mapper<'r> {
     /// Reads what the document says about itself as a whole.
-    fn new(parsed: &SourceDocument<'_>, reading: &'r Reading<'r>) -> Self {
+    fn new(parsed: &SourceDocument, reading: &'r Reading<'r>) -> Self {
         let header = Attributes::of_header(parsed.header());
         let doctype = match header.value("doctype") {
             Some("book") => Doctype::Book,
@@ -611,7 +611,7 @@ impl<'r> Mapper<'r> {
 
     /// Reports what the parser warned of: references to attributes that are
     /// not set, and blocks nested too deep.
-    fn report_warnings(&mut self, parsed: &SourceDocument<'_>) {
+    fn report_warnings(&mut self, parsed: &SourceDocument) {
         // An unresolved attribute reference is not a block the mapper walks
         // past — the parser reports it as a warning, with the name and the
         // place it was referenced. Both are better than anything reconstructed
@@ -627,8 +627,8 @@ impl<'r> Mapper<'r> {
             .collect();
         let mut referred: BTreeMap<_, usize> = BTreeMap::new();
         for warning in parsed.warnings() {
-            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
-                let start = location_of(warning.source);
+            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.kind {
+                let start = location_of(warning.location);
                 if name == "docdir" && places.contains(&start.line) {
                     continue;
                 }
@@ -639,17 +639,17 @@ impl<'r> Mapper<'r> {
                     format!("reference to attribute {name:?}, which is not set"),
                     location,
                 ));
-            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
+            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.kind {
                 self.skipped.push(SkippedConstruct::in_document(
                     format!("what is inside more than {depth} blocks"),
-                    location_of(warning.source),
+                    location_of(warning.location),
                 ));
             }
         }
     }
 
     /// Maps the whole document.
-    fn document(&mut self, parsed: &SourceDocument<'_>) -> Document {
+    fn document(&mut self, parsed: &SourceDocument) -> Document {
         self.report_doctype(parsed);
         if let Some(id) = parsed.header().id() {
             self.skip_at(format!("id {id:?}"), SourceLocation::START);
@@ -685,7 +685,7 @@ impl<'r> Mapper<'r> {
     }
 
     /// Takes over what the document decides instead of its theme.
-    fn settings(&mut self, parsed: &SourceDocument<'_>, document: Document) -> Document {
+    fn settings(&mut self, parsed: &SourceDocument, document: Document) -> Document {
         let book = self.doctype == Doctype::Book;
         let (settings, refused) = settings::read(&self.header, book);
         for refusal in refused {
@@ -699,7 +699,7 @@ impl<'r> Mapper<'r> {
     /// Without a title there is no header to set, and a `title` attribute only
     /// changes the one there is. Nor does anything else make one: an `:author:` entry alone is
     /// metadata, which is how Asciidoctor PDF treats it too.
-    fn header(&mut self, parsed: &SourceDocument<'_>, mut document: Document) -> Document {
+    fn header(&mut self, parsed: &SourceDocument, mut document: Document) -> Document {
         let header = parsed.header();
         if settings::hides_title(header) || header.title().is_none() {
             return document;
@@ -763,7 +763,7 @@ impl<'r> Mapper<'r> {
     ///
     /// Asciidoctor PDF makes a section of the latter, so leaving it out loses
     /// something the author wrote.
-    fn report_doctype(&mut self, parsed: &SourceDocument<'_>) {
+    fn report_doctype(&mut self, parsed: &SourceDocument) {
         let Some(doctype) = self.header.value("doctype").map(str::to_owned) else {
             return;
         };
@@ -788,7 +788,7 @@ impl<'r> Mapper<'r> {
     ///
     /// A document with no sections has nothing to list. Asciidoctor PDF then
     /// leaves the table out, title and all, and so does this.
-    fn requested_contents(&mut self, parsed: &SourceDocument<'_>) -> Option<TableOfContents> {
+    fn requested_contents(&mut self, parsed: &SourceDocument) -> Option<TableOfContents> {
         if !self.contents.mode.is_enabled() {
             return None;
         }
@@ -996,6 +996,12 @@ impl<'r> Mapper<'r> {
                 let kind = match source_break.type_() {
                     BreakType::Page => BreakKind::Page,
                     BreakType::Thematic => BreakKind::Thematic,
+                    // A kind of break added upstream after 0.32: reported, so
+                    // that it is not lost without a trace.
+                    _ => {
+                        self.skip("break".to_owned(), block.span());
+                        return Vec::new();
+                    }
                 };
                 vec![Block::Break(kind)]
             }
@@ -1027,7 +1033,7 @@ impl<'r> Mapper<'r> {
     ///
     /// The parser's own preamble stops at a discrete heading, and a document
     /// without a title line has none, though a book then has one all the same.
-    fn body(&mut self, parsed: &SourceDocument<'_>) -> Vec<Block> {
+    fn body(&mut self, parsed: &SourceDocument) -> Vec<Block> {
         let mut blocks = Vec::new();
         for block in parsed.child_blocks() {
             match block {
@@ -1051,7 +1057,7 @@ impl<'r> Mapper<'r> {
     /// chapter, and then it has no end to put the contents at.
     fn before_sections(
         &mut self,
-        parsed: &SourceDocument<'_>,
+        parsed: &SourceDocument,
         before: &[&SourceBlock<'_>],
         next: Option<&SourceBlock<'_>>,
     ) -> Vec<Block> {
@@ -1837,7 +1843,7 @@ fn is_level_one(block: &SourceBlock<'_>) -> bool {
 }
 
 /// Where the header last sets an attribute.
-fn entry_location(parsed: &SourceDocument<'_>, name: &str) -> SourceLocation {
+fn entry_location(parsed: &SourceDocument, name: &str) -> SourceLocation {
     parsed
         .header()
         .attributes()
@@ -1950,7 +1956,7 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
             style,
             "source" | "listing" | "literal" | "pass" | "stem" | "latexmath" | "asciimath"
         ),
-        SourceBlock::Quote(quote) => style == quote.type_().name(),
+        SourceBlock::Quote(quote) => style == quote.type_().as_str(),
         SourceBlock::CompoundDelimited(compound) => {
             let kind = match compound.context_kind() {
                 CompoundDelimitedContext::Example => "example",

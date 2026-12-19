@@ -30,12 +30,11 @@ use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
 use asciidoc_parser::document::InterpretedValue;
 use asciidoc_parser::inlines::Callout;
 use asciidoc_parser::inlines::{
-    CharRef, Footnote, Image, IndexTerm, InlineNode as ParsedNode, RawOrigin, Ref, RefVariant,
-    StyleVariant, Styled, UiKind,
+    Anchor, CharRef, Footnote, Image, IndexTerm, InlineNode as ParsedNode, RawOrigin, Ref,
+    RefVariant, Stem, StyleVariant, Styled, UiKind,
 };
 use asciidoc_parser::parser::{
-    CharacterReplacementType, InlineRenderer, QuoteScope, QuoteType, RenderContext,
-    SpecialCharacter, XrefRenderParams,
+    CharacterReplacementType, InlineRenderer, RenderContext, SpecialCharacter, XrefRenderParams,
 };
 use asciidoc_parser::strings::CowStr;
 use asciidoc_parser::{HasSpan, Parser};
@@ -94,9 +93,10 @@ pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> Decoded
 
 /// Maps the inline nodes of a block that may have chosen its substitutions.
 ///
-/// Every parser node kind is matched by name, with no catch-all arm, so a
-/// node kind added upstream fails to compile here rather than being silently
-/// dropped or wrongly mapped.
+/// Every parser node kind 0.32 has is matched by name. Upstream marks the
+/// enum `#[non_exhaustive]`, so a kind added later cannot fail to compile
+/// here; it reaches a catch-all arm that keeps its source as text and reports
+/// it, so that it is never silently dropped or wrongly mapped.
 #[must_use]
 pub fn map_inlines_under(
     nodes: &[ParsedNode<'_>],
@@ -278,7 +278,7 @@ impl Builder {
     fn node(&mut self, node: &ParsedNode<'_>) {
         match node {
             ParsedNode::Text { value, .. } => self.text(value),
-            ParsedNode::CharRef { value, .. } => self.char_ref(value),
+            ParsedNode::CharRef { value, location } => self.char_ref(value, location.data()),
             ParsedNode::Raw { value, origin, .. } => match origin {
                 RawOrigin::Passthrough(passthrough) => match &passthrough.source_text {
                     // A passthrough naming its own substitutions. Its value was
@@ -315,6 +315,9 @@ impl Builder {
                     "menu selection",
                     &menu_path(menu, submenus, item.as_deref()),
                 ),
+                // A kind added upstream after 0.32: its source is kept as text,
+                // and it is named, so that nothing is lost without a trace.
+                _ => self.unsupported_text("user interface macro", node.span().data()),
             },
             // An invisible index term carries no text; it is still reported, so
             // its absence from the page is not a silent one. It leaves the text
@@ -339,10 +342,16 @@ impl Builder {
                 self.flush();
                 self.push_node(InlineNode::LineBreak);
             }
+            // A node kind added upstream after 0.32. The compiler cannot point
+            // it out, because the enum is `#[non_exhaustive]`, so it is kept
+            // as the text the author wrote and named in the report. The
+            // release notes of each upgrade are where a new kind is found.
+            _ => self.unsupported_text("inline construct", node.span().data()),
         }
     }
 
-    fn char_ref(&mut self, value: &CharRef<'_>) {
+    /// `source` is what the author wrote, for a kind this version cannot name.
+    fn char_ref(&mut self, value: &CharRef<'_>, source: &str) {
         match value {
             CharRef::Special(character) => self.pending.push(*character),
             // The zero-width space upstream appends to an em dash between
@@ -352,6 +361,7 @@ impl Builder {
             // text a reader copies, as the reference does.
             CharRef::Replacement(replacement) => self.pending.push_str(replacement),
             CharRef::Entity(entity) => resolve_entity(entity, &mut self.pending),
+            _ => self.unsupported_text("character reference", source),
         }
     }
 
@@ -395,6 +405,12 @@ impl Builder {
                 self.nodes(&styled.children);
                 None
             }
+            // A presentation added upstream after 0.32: its text is kept, and
+            // the span is named.
+            _ => {
+                self.unsupported_nodes("span style", &styled.children);
+                None
+            }
         };
         if let Some(style) = style {
             self.open(Frame::Styled(style));
@@ -424,6 +440,7 @@ impl Builder {
         let construct = match reference.variant {
             RefVariant::Link => "link",
             RefVariant::Xref => "cross-reference",
+            _ => "reference",
         };
         // The text a reader sees; where it pointed is tier 3. A reference with
         // no text of its own shows its target, as written. A link that shows
@@ -561,44 +578,35 @@ impl Builder {
 /// Every role a styled span carries, in the order upstream's own HTML renderer
 /// writes them into the `class` attribute.
 ///
-/// `Styled::roles` holds only the roles written as `.role` shorthand or
-/// `role=`. A bare first attribute — `[underline]#x#`, which Asciidoctor reads
-/// as a role — is left in the attribute list as its block style, and a
-/// quote-delimited one (`["x"]#y#`) as a value Asciidoctor keeps verbatim,
-/// quotes included. `HtmlRenderer::render_styled` gathers all three; reading
-/// `roles` alone dropped the other two without a trace. Each entry is a
-/// space-separated list, as a class attribute is, and a role named twice is
-/// one role.
+/// `Styled::roles` is that list: a bare first entry (`[underline]#x#`, which
+/// Asciidoctor reads as a role), shorthand `.role`s, `role=`, and — when none
+/// of those is there and the span has no id — a quote-delimited first entry
+/// kept verbatim, quotes included (`["x"]#y#`). An entry may still hold
+/// spaces, as a class attribute does, and may repeat a role (`[x x]#y#`), so
+/// each is split on whitespace and a role named twice is one role.
 ///
-/// Also says whether the first entry of the attribute list was read as a role
-/// by that fallback, since nothing else reads a quoted first entry.
+/// Also says whether the first entry of the attribute list was read as a
+/// quoted role, which is the one case nothing else reads it.
 fn span_roles(styled: &Styled<'_>) -> SpanRoles {
-    let first = styled.attrs.nth_attribute(1);
-    let mut named: Vec<&str> = first
-        .and_then(ElementAttribute::block_style)
-        .into_iter()
-        .chain(styled.roles.iter().map(|role| -> &str { role }))
-        .collect();
-
-    // Upstream's fallback reads the first positional attribute's source up to
-    // the first comma, and only when nothing else named a role or an id.
-    let mut first_entry_read = false;
-    if named.is_empty() && styled.id.is_none() {
-        let source = styled.attrs.span().data();
-        let piece = source
-            .split_once(',')
-            .map_or(source, |(piece, _)| piece)
-            .trim();
-        if piece.starts_with(['"', '\'']) {
-            named.push(piece);
-            first_entry_read = true;
-        }
-    }
-
     let mut roles: Vec<String> = Vec::new();
-    for role in named.iter().flat_map(|entry| entry.split_whitespace()) {
+    for role in styled
+        .roles
+        .iter()
+        .flat_map(|entry| entry.split_whitespace())
+    {
         push_once(&mut roles, role);
     }
+
+    // Upstream's own rule for its fallback: the first positional entry has no
+    // shorthand, the span has no id and no `role=`, and a role came of it.
+    let first_entry_read = !styled.roles.is_empty()
+        && styled.id.is_none()
+        && styled.attrs.named_attribute("role").is_none()
+        && styled
+            .attrs
+            .nth_attribute(1)
+            .is_some_and(|first| first.shorthand_items().is_empty());
+
     SpanRoles {
         roles,
         first_entry_read,
@@ -935,36 +943,27 @@ impl InlineRenderer for PlainTextRenderer {
         });
     }
 
-    fn render_styled(
-        &self,
-        type_: QuoteType,
-        _scope: QuoteScope,
-        _attrlist: &Attrlist<'_>,
-        _id: Option<String>,
-        body: &str,
-        dest: &mut String,
-    ) {
-        match type_ {
-            QuoteType::DoubleQuote => {
+    fn render_styled(&self, styled: &Styled<'_>, body: &str, dest: &mut String) {
+        match styled.variant {
+            StyleVariant::DoubleQuote => {
                 dest.push('\u{201c}');
                 dest.push_str(body);
                 dest.push('\u{201d}');
             }
-            QuoteType::SingleQuote => {
+            StyleVariant::SingleQuote => {
                 dest.push('\u{2018}');
                 dest.push_str(body);
                 dest.push('\u{2019}');
             }
-            QuoteType::Strong
-            | QuoteType::Monospaced
-            | QuoteType::Emphasis
-            | QuoteType::Mark
-            | QuoteType::Superscript
-            | QuoteType::Subscript
-            | QuoteType::Unquoted
-            | QuoteType::AsciiMath
-            | QuoteType::LatexMath => dest.push_str(body),
+            // Every other presentation, including any added upstream, is its
+            // text.
+            _ => dest.push_str(body),
         }
+    }
+
+    /// Mathematical notation is its expression, as the mapper keeps it.
+    fn render_stem(&self, stem: &Stem<'_>, dest: &mut String) {
+        dest.push_str(&stem.value);
     }
 
     fn render_character_replacement(&self, type_: CharacterReplacementType, dest: &mut String) {
@@ -985,6 +984,9 @@ impl InlineRenderer for PlainTextRenderer {
             CharacterReplacementType::CharacterReference(name) => {
                 resolve_character_reference(&name, dest);
             }
+            // A replacement added upstream after 0.32 writes nothing rather
+            // than the HTML the inherited default would.
+            _ => {}
         }
     }
 
@@ -1024,7 +1026,7 @@ impl InlineRenderer for PlainTextRenderer {
     }
 
     /// An anchor marks a place: it has nothing for a reader to see.
-    fn render_anchor(&self, _id: &str, _reftext: Option<String>, _dest: &mut String) {}
+    fn render_anchor(&self, _anchor: &Anchor<'_>, _reftext: Option<&str>, _dest: &mut String) {}
 
     fn render_xref(&self, params: &XrefRenderParams<'_>, dest: &mut String) {
         dest.push_str(params.provided_text.unwrap_or(params.target));
