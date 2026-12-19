@@ -23,6 +23,7 @@ const DATE: &str = "2026-08-16";
 const DATA_ERROR: i32 = 65;
 const SOFTWARE: i32 = 70;
 const NO_PERMISSION: i32 = 77;
+const CANNOT_CREATE: i32 = 73;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -831,8 +832,11 @@ fn section_themes_that_apply_too_many_files_stop_the_render_naming_the_limit() {
 
 #[test]
 fn a_document_theme_that_insists_on_a_large_file_renders_in_seconds() {
-    let keys: String = (0..49_000).fold(String::new(), |mut keys, key| {
-        let _ = writeln!(keys, "k{key}: 1");
+    // Nearly 1 MiB: the text of nine applications passes 8 MiB before their
+    // 36,000 values pass any limit of the work.
+    let value = "x".repeat(240);
+    let keys: String = (0..4_000).fold(String::new(), |mut keys, key| {
+        let _ = writeln!(keys, "k{key}: {value}");
         keys
     });
     let again = vec!["'./a.yml !important'"; 31].join(", ");
@@ -896,19 +900,48 @@ impl Project {
         self
     }
 
-    /// Renders `document`, and if it has not ended within 30 seconds, writes
-    /// nothing into every pipe in `pipes` so that a render waiting on one
-    /// ends, and fails the test: a pipe must never be opened.
+    /// Renders `document`, and if it has not ended within 30 seconds, opens
+    /// every pipe in `pipes` at both ends and closes it, so that a render
+    /// waiting on one ends, and fails the test: a pipe must never be opened.
     fn render_beside_pipes(&self, document: &str, extra: &[&str], pipes: &[&str]) -> Rendered {
+        self.within_30_seconds(pipes, || self.render_document(document, extra))
+    }
+
+    /// Renders `document` to `output`, a pipe, as `render_beside_pipes` does,
+    /// leaving the pipe where it is.
+    fn render_beside_pipes_to(&self, document: &str, output: &str, pipes: &[&str]) -> Rendered {
+        self.within_30_seconds(pipes, || {
+            let output = Command::new(env!("CARGO_BIN_EXE_adocpdf"))
+                .arg(self.root.join(document))
+                .arg(self.root.join(output))
+                .args(["--date", DATE])
+                .current_dir(&self.root)
+                .output()
+                .expect("the binary runs");
+            Rendered {
+                code: output.status.code().expect("an exit code"),
+                report: String::from_utf8_lossy(&output.stderr).into_owned(),
+                pdf: None,
+            }
+        })
+    }
+
+    fn within_30_seconds(
+        &self,
+        pipes: &[&str],
+        render: impl FnOnce() -> Rendered + Send,
+    ) -> Rendered {
         std::thread::scope(|scope| {
             let (done, finished) = std::sync::mpsc::channel();
-            scope.spawn(move || done.send(self.render_document(document, extra)));
+            scope.spawn(move || done.send(render()));
             finished
                 .recv_timeout(std::time::Duration::from_secs(30))
                 .unwrap_or_else(|_| {
                     for pipe in pipes {
+                        // Both ends at once, which never waits on Linux.
                         drop(
                             fs::OpenOptions::new()
+                                .read(true)
                                 .write(true)
                                 .open(self.root.join(pipe)),
                         );
@@ -969,11 +1002,110 @@ fn a_font_that_is_a_pipe_stops_the_render_naming_it() {
     let rendered = project.render_beside_pipes("doc.adoc", &[], &["fonts/piped.ttf"]);
 
     rendered.failed_with(DATA_ERROR);
+    let report = &rendered.report;
     assert!(
-        rendered.report.contains("fonts/piped.ttf"),
+        report.contains("theme piped is invalid: font file "),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "/fonts/piped.ttf, which the font catalog of theme piped for T bold names, \
+             cannot be read: it is not a regular file"
+        ),
+        "{report}"
+    );
+    assert!(!report.contains("input"), "{report}");
+}
+
+/// A map of 300 keys, each `value`, named by 160 keys: a few kilobytes that
+/// stand for 48,000 values.
+fn aliased(first: &str, value: &str) -> String {
+    let keys: Vec<String> = (0..300).map(|key| format!("k{key}: {value}")).collect();
+    let mut text = format!("{first}m: &m {{{}}}\n", keys.join(", "));
+    for repeat in 0..160 {
+        let _ = writeln!(text, "x{repeat}: *m");
+    }
+    text
+}
+
+/// Seven section themes, each insisting 31 times on `ark.yml`.
+fn seven_insisting(ark: &str) -> Project {
+    let again = vec!["'./ark.yml !important'"; 31].join(", ");
+    let mut source = String::from("= S\n:pdf-themesdir: .\n\n");
+    let mut project = Project::new().with("ark.yml", ark);
+    for theme in 0..7 {
+        let _ = write!(source, "[theme=r{theme}]\n== S{theme}\n\nx\n\n");
+        project = project.with(
+            &format!("r{theme}-theme.yml"),
+            &format!("extends: [{again}]\n"),
+        );
+    }
+    project.with("doc.adoc", &source)
+}
+
+#[test]
+fn a_theme_whose_aliases_stand_for_gigabytes_is_reported_in_moments() {
+    let big = aliased(&format!("e: &e '{}'\n", "x".repeat(100_000)), "*e");
+    let project = Project::new()
+        .with("big.yml", &big)
+        .with("doc.adoc", "= S\n:pdf-theme: big.yml\n\nx\n");
+
+    let started = std::time::Instant::now();
+    let rendered = project.render(&[]);
+
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(line.contains("big.yml line 2"), "{line}");
+    assert!(line.contains("more than 4194304 bytes of text"), "{line}");
+    assert!(line.contains("the default theme is used"), "{line}");
+}
+
+#[test]
+fn section_themes_insisting_on_many_expressions_stop_the_render_in_moments() {
+    let terms = vec!["$v"; 240].join(" + ");
+    let project = seven_insisting(&aliased(&format!("v: 1\ne: &e '{terms}'\n"), "*e"));
+
+    let started = std::time::Instant::now();
+    let rendered = project.render(&[]);
+
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered.report.contains("ark.yml line "),
         "{}",
         rendered.report
     );
+}
+
+#[test]
+fn section_themes_insisting_on_many_values_stop_the_render_naming_the_limit() {
+    let project = seven_insisting(&aliased("", "1"));
+
+    let started = std::time::Instant::now();
+    let rendered = project.render(&[]);
+
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    rendered.failed_with(DATA_ERROR);
+    assert!(
+        rendered
+            .report
+            .contains("ark.yml line 1: applying it takes the themes of this document past 200000 values applied"),
+        "{}",
+        rendered.report
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_output_that_is_a_pipe_is_refused_without_being_opened() {
+    let project = Project::new()
+        .with("doc.adoc", "= T\n\nx\n")
+        .with_pipe("out.pdf");
+
+    let rendered = project.render_beside_pipes_to("doc.adoc", "out.pdf", &["out.pdf"]);
+
+    assert_eq!(rendered.code, CANNOT_CREATE, "{}", rendered.report);
     assert!(
         rendered.report.contains("it is not a regular file"),
         "{}",

@@ -19,7 +19,7 @@ const UNITS: [(&str, f64); 6] = [
 
 /// How long an expression may be. Working one out reads it many times over, and
 /// nothing a theme has to say about a size is anywhere near as long.
-const MAX_EXPRESSION: usize = 1_000;
+pub(crate) const MAX_EXPRESSION: usize = 1_000;
 
 /// What `expression` comes to: a number where there is something to work out,
 /// and the text itself where there is not.

@@ -27,6 +27,7 @@ pub mod settings;
 pub mod style;
 pub mod theme;
 pub mod title;
+mod title_case;
 pub mod typography;
 
 pub use document::{

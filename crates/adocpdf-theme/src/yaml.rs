@@ -6,6 +6,7 @@
 //! `1e3`, and a theme has to mean the same in both programs.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use saphyr_parser::{Event, Parser, ScalarStyle};
 
@@ -14,6 +15,10 @@ use crate::value::Value;
 /// How many events a file may be, counting what an alias repeats.
 const MAX_EVENTS: usize = 100_000;
 
+/// How much text, of scalars and keys, a file may stand for, counting what
+/// an alias repeats: four times what a file without aliases may be.
+pub(crate) const MAX_TEXT: usize = 4 << 20;
+
 /// The key that merges a map into the one it is in.
 const MERGE: &str = "<<";
 
@@ -21,10 +26,13 @@ const MERGE: &str = "<<";
 const MAX_DEPTH: usize = 64;
 
 /// A part of a theme file, and the line it begins on.
+///
+/// What it is, is shared: an alias, and a merge of the map an alias names,
+/// cost a pointer and not a copy, however much the part holds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Node {
     pub(crate) line: usize,
-    pub(crate) kind: Kind,
+    pub(crate) kind: Rc<Kind>,
 }
 
 /// What a part of a theme file is.
@@ -35,14 +43,21 @@ pub(crate) enum Kind {
     /// Several, in order.
     List(Vec<Node>),
     /// Keys, each with a value, in the order of the file.
-    Map(Vec<(String, Node)>),
+    Map(Vec<(Rc<str>, Node)>),
 }
 
 impl Node {
+    fn new(line: usize, kind: Kind) -> Self {
+        Self {
+            line,
+            kind: Rc::new(kind),
+        }
+    }
+
     /// The node as a value. Keys inside a list mean nothing to a theme, and
     /// count as no value.
     pub(crate) fn to_value(&self) -> Value {
-        match &self.kind {
+        match &*self.kind {
             Kind::Scalar(value) => value.clone(),
             Kind::List(items) => Value::List(items.iter().map(Self::to_value).collect()),
             Kind::Map(_) => Value::Null,
@@ -85,9 +100,28 @@ struct Open {
     line: usize,
     /// The number other parts of the file call it by, or zero.
     anchor: usize,
-    /// How many events it has taken so far.
-    events: usize,
+    /// How much of the file it stands for so far.
+    size: Size,
     content: Content,
+}
+
+/// How much of a file a part stands for, counting what an alias repeats:
+/// its events, and the bytes of its scalars and keys.
+#[derive(Debug, Clone, Copy, Default)]
+struct Size {
+    events: usize,
+    text: usize,
+}
+
+impl Size {
+    const fn of_text(text: usize) -> Self {
+        Self { events: 1, text }
+    }
+
+    const fn add(&mut self, other: Self) {
+        self.events = self.events.saturating_add(other.events);
+        self.text = self.text.saturating_add(other.text);
+    }
 }
 
 /// What an open list or map holds.
@@ -100,52 +134,55 @@ enum Content {
 /// each key is, and the key whose value comes next.
 #[derive(Default)]
 struct Entries {
-    list: Vec<(String, Node)>,
+    list: Vec<(Rc<str>, Node)>,
     /// Where each key is in `list`: a key given again is found without
     /// looking through every key before it.
-    places: HashMap<String, usize>,
-    key: Option<String>,
+    places: HashMap<Rc<str>, usize>,
+    key: Option<Rc<str>>,
     /// Whether the key whose value comes next merges a map into this one.
     merging: bool,
 }
 
 impl Entries {
     /// Takes the value of the key read last: merges it in where the key is
-    /// `<<` and the value is a map or a list of maps, as Psych does, and
-    /// gives the key it otherwise.
-    fn take(&mut self, node: Node) {
+    /// `<<` and the value is a map, or a list of maps written in place, as
+    /// Psych does, and gives the key it otherwise. Psych merges an alias with
+    /// `Hash#merge!`, which refuses a list, and keeps the key then.
+    fn take(&mut self, node: Node, aliased: bool) {
         let key = self.key.take().unwrap_or_default();
         if !std::mem::take(&mut self.merging) {
             self.set(key, node);
             return;
         }
-        match node.kind {
+        match &*node.kind {
             Kind::Map(entries) => self.merge(entries),
-            Kind::List(items) if items.iter().all(|item| matches!(item.kind, Kind::Map(_))) => {
+            Kind::List(items)
+                if !aliased && items.iter().all(|item| matches!(*item.kind, Kind::Map(_))) =>
+            {
                 // Each map wins over those after it.
                 let mut merged = Self::default();
-                for item in items.into_iter().rev() {
-                    if let Kind::Map(entries) = item.kind {
+                for item in items.iter().rev() {
+                    if let Kind::Map(entries) = &*item.kind {
                         merged.merge(entries);
                     }
                 }
-                self.merge(merged.list);
+                self.merge(&merged.list);
             }
-            kind => self.set(key, Node { kind, ..node }),
+            _ => self.set(key, node),
         }
     }
 
     /// Gives each key of `entries` its value, in their order: a key there is
     /// already keeps its place, as in Ruby's `Hash#merge!`.
-    fn merge(&mut self, entries: Vec<(String, Node)>) {
+    fn merge(&mut self, entries: &[(Rc<str>, Node)]) {
         for (key, node) in entries {
-            self.set(key, node);
+            self.set(Rc::clone(key), node.clone());
         }
     }
 
     /// Gives `key` its value. The last of two values for a key counts, in the
     /// place of the first, as in the reference's `Hash`.
-    fn set(&mut self, key: String, node: Node) {
+    fn set(&mut self, key: Rc<str>, node: Node) {
         if let Some(entry) = self
             .places
             .get(&key)
@@ -153,7 +190,7 @@ impl Entries {
         {
             entry.1 = node;
         } else {
-            self.places.insert(key.clone(), self.list.len());
+            self.places.insert(Rc::clone(&key), self.list.len());
             self.list.push((key, node));
         }
     }
@@ -164,9 +201,9 @@ impl Entries {
 #[derive(Default)]
 struct Reader {
     open: Vec<Open>,
-    /// What has a name, and how many events it stands for.
-    anchors: HashMap<usize, (Node, usize)>,
-    events: usize,
+    /// What has a name, and how much it stands for.
+    anchors: HashMap<usize, (Node, Size)>,
+    size: Size,
     root: Option<Node>,
 }
 
@@ -175,18 +212,19 @@ impl Reader {
     fn take(&mut self, event: Event<'_>, line: usize) -> Result<bool, Unreadable> {
         match event {
             Event::Scalar(text, style, anchor, tag) => {
-                self.count(1, line)?;
+                let size = Size::of_text(text.len());
+                self.count(size, line)?;
                 if self.expects_key() {
                     let string =
                         tag.is_some_and(|tag| tag.is_yaml_core_schema() && tag.suffix == "str");
-                    self.key(text.into_owned(), !string);
+                    self.key(Rc::from(text.as_ref()), !string, size);
                 } else {
                     let value = match style {
                         ScalarStyle::Plain => plain(&text),
                         _ => Value::Text(text.into_owned()),
                     };
-                    let kind = Kind::Scalar(value);
-                    self.place(Node { line, kind }, anchor, 1);
+                    let node = Node::new(line, Kind::Scalar(value));
+                    self.place(node, anchor, size, false);
                 }
             }
             Event::SequenceStart(anchor, _) => {
@@ -203,21 +241,30 @@ impl Reader {
         Ok(false)
     }
 
-    /// Adds to the count of events, which is where a file of a few lines that
-    /// stands for billions of them is stopped.
-    fn count(&mut self, events: usize, line: usize) -> Result<(), Unreadable> {
-        self.events = self.events.saturating_add(events);
-        if self.events > MAX_EVENTS {
+    /// Adds to what the file stands for, which is where a file of a few lines
+    /// that stands for billions of parts, or of bytes, is stopped.
+    fn count(&mut self, size: Size, line: usize) -> Result<(), Unreadable> {
+        self.size.add(size);
+        if self.size.events > MAX_EVENTS {
             return Err(Unreadable {
                 line,
                 reason: format!("it has more than {MAX_EVENTS} parts"),
+            });
+        }
+        if self.size.text > MAX_TEXT {
+            return Err(Unreadable {
+                line,
+                reason: format!(
+                    "it stands for more than {MAX_TEXT} bytes of text once what its aliases \
+                     name is repeated"
+                ),
             });
         }
         Ok(())
     }
 
     fn begin(&mut self, content: Content, anchor: usize, line: usize) -> Result<(), Unreadable> {
-        self.count(1, line)?;
+        self.count(Size::of_text(0), line)?;
         if self.open.len() >= MAX_DEPTH {
             return Err(Unreadable {
                 line,
@@ -233,7 +280,7 @@ impl Reader {
         self.open.push(Open {
             line,
             anchor,
-            events: 1,
+            size: Size::of_text(0),
             content,
         });
         Ok(())
@@ -245,23 +292,25 @@ impl Reader {
                 Content::List(items) => Kind::List(items),
                 Content::Map(map) => Kind::Map(map.list),
             };
-            let line = open.line;
-            self.place(Node { line, kind }, open.anchor, open.events);
+            self.place(Node::new(open.line, kind), open.anchor, open.size, false);
         }
     }
 
     fn repeat(&mut self, anchor: usize, line: usize) -> Result<(), Unreadable> {
         // An alias inside the very thing it names has nothing to repeat yet.
-        let Some((node, events)) = self.anchors.get(&anchor).cloned() else {
+        let Some((node, size)) = self.anchors.get(&anchor).cloned() else {
             return Err(Unreadable {
                 line,
                 reason: "it repeats something that is not complete".to_owned(),
             });
         };
-        self.count(events, line)?;
-        match node.kind {
-            Kind::Scalar(value) if self.expects_key() => self.key(value.to_text(), false),
-            kind => self.place(Node { line, kind }, 0, events),
+        self.count(size, line)?;
+        match &*node.kind {
+            // An alias has no tag, so Psych merges where its text is `<<`.
+            Kind::Scalar(value) if self.expects_key() => {
+                self.key(Rc::from(value.to_text()), true, size);
+            }
+            _ => self.place(Node { line, ..node }, 0, size, true),
         }
         Ok(())
     }
@@ -277,23 +326,24 @@ impl Reader {
         )
     }
 
-    /// Takes `text` as the key whose value comes next. `merges` says it is a
-    /// merge key: `<<` without a tag saying it is a string.
-    fn key(&mut self, text: String, merges: bool) {
+    /// Takes `text` as the key whose value comes next. `merges` says it may
+    /// be a merge key: one without a tag saying it is a string.
+    fn key(&mut self, text: Rc<str>, merges: bool, size: Size) {
         if let Some(Open {
             content: Content::Map(map),
-            events,
+            size: open,
             ..
         }) = self.open.last_mut()
         {
-            map.merging = merges && text == MERGE;
+            map.merging = merges && &*text == MERGE;
             map.key = Some(text);
-            *events += 1;
+            open.add(size);
         }
     }
 
-    /// Puts a complete node where it belongs.
-    fn place(&mut self, node: Node, anchor: usize, size: usize) {
+    /// Puts a complete node where it belongs. `aliased` says it came through
+    /// an alias.
+    fn place(&mut self, node: Node, anchor: usize, size: Size, aliased: bool) {
         if anchor != 0 {
             self.anchors.insert(anchor, (node.clone(), size));
         }
@@ -301,10 +351,10 @@ impl Reader {
             self.root = Some(node);
             return;
         };
-        parent.events += size;
+        parent.size.add(size);
         match &mut parent.content {
             Content::List(items) => items.push(node),
-            Content::Map(map) => map.take(node),
+            Content::Map(map) => map.take(node, aliased),
         }
     }
 }
@@ -387,14 +437,19 @@ mod tests {
 
     use super::*;
 
+    /// The entries of `node`, which is a map.
+    fn map_of(node: &Node) -> Vec<(Rc<str>, Node)> {
+        let Kind::Map(entries) = &*node.kind else {
+            panic!("expected a map, not {node:?}");
+        };
+        entries.clone()
+    }
+
     /// The entries of a file that is one map, as values.
     fn entries(text: &str) -> Vec<(String, Value)> {
-        let Kind::Map(entries) = read(text).unwrap().unwrap().kind else {
-            panic!("expected a map in {text:?}");
-        };
-        entries
+        map_of(&read(text).unwrap().unwrap())
             .into_iter()
-            .map(|(key, node)| (key, node.to_value()))
+            .map(|(key, node)| (key.to_string(), node.to_value()))
             .collect()
     }
 
@@ -486,12 +541,8 @@ mod tests {
 
     #[test]
     fn a_node_knows_its_line() {
-        let Kind::Map(entries) = read("a: 1\n\nb:\n  c: 2").unwrap().unwrap().kind else {
-            panic!("expected a map");
-        };
-        let Kind::Map(inner) = &entries[1].1.kind else {
-            panic!("expected a map under b");
-        };
+        let entries = map_of(&read("a: 1\n\nb:\n  c: 2").unwrap().unwrap());
+        let inner = map_of(&entries[1].1);
         assert_eq!((entries[0].1.line, inner[0].1.line), (1, 4));
     }
 
@@ -505,16 +556,11 @@ mod tests {
 
     /// The map under `y` in `text`, as values.
     fn under_y(text: &str) -> Vec<(String, Value)> {
-        let Kind::Map(entries) = read(text).unwrap().unwrap().kind else {
-            panic!("expected a map in {text:?}");
-        };
-        let (_, y) = entries.into_iter().find(|(key, _)| key == "y").unwrap();
-        let Kind::Map(entries) = y.kind else {
-            panic!("expected a map under y in {text:?}");
-        };
-        entries
+        let entries = map_of(&read(text).unwrap().unwrap());
+        let (_, y) = entries.into_iter().find(|(key, _)| &**key == "y").unwrap();
+        map_of(&y)
             .into_iter()
-            .map(|(key, node)| (key, node.to_value()))
+            .map(|(key, node)| (key.to_string(), node.to_value()))
             .collect()
     }
 
@@ -546,6 +592,10 @@ mod tests {
                 "y: {<<: {a: 1}, b: 2}",
                 vec![number("a", 1.0), number("b", 2.0)],
             ),
+            (
+                "k: &k '<<'\nx: &x {a: 1}\ny: {*k : *x, b: 2}",
+                vec![number("a", 1.0), number("b", 2.0)],
+            ),
         ] {
             assert_eq!(under_y(text), expected, "{text}");
         }
@@ -569,6 +619,10 @@ mod tests {
             (
                 "x: &x {a: 1}\ny: {!!str <<: *x, b: 2}",
                 vec![merge(Value::Null), number("b", 2.0)],
+            ),
+            (
+                "x: &x {a: 1}\nl: &l [*x]\ny: {<<: *l, b: 2}",
+                vec![merge(Value::List(vec![Value::Null])), number("b", 2.0)],
             ),
             (
                 "x: &x {a: 1}\ny: {<<: [*x, 3], b: 2}",
@@ -604,6 +658,34 @@ mod tests {
             let _ = writeln!(bomb, "a{level}: &a{level} [{items}]");
         }
         assert!(read(&bomb).unwrap_err().reason.contains("more than"));
+    }
+
+    #[test]
+    fn a_file_that_stands_for_more_than_4_mib_of_text_is_refused_quickly() {
+        let mut file = format!("e: &e '{}'\nm: &m {{", "x".repeat(100_000));
+        let keys: Vec<String> = (0..300).map(|key| format!("k{key}: *e")).collect();
+        let _ = writeln!(file, "{}}}", keys.join(", "));
+        for repeat in 0..160 {
+            let _ = writeln!(file, "x{repeat}: *m");
+        }
+        let started = std::time::Instant::now();
+
+        let error = read(&file).unwrap_err();
+
+        assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+        assert!(
+            error.reason.contains("more than 4194304 bytes"),
+            "{error:?}"
+        );
+        assert_eq!(error.line, 2, "the first alias past the limit");
+    }
+
+    #[test]
+    fn an_alias_shares_what_it_names() {
+        let entries = map_of(&read("a: &a [1, 2]\nb: *a").unwrap().unwrap());
+
+        assert!(Rc::ptr_eq(&entries[0].1.kind, &entries[1].1.kind));
+        assert_eq!(entries[1].1.line, 2, "the alias has a line of its own");
     }
 
     #[test]

@@ -549,14 +549,17 @@ mod tests {
     /// has that means nothing, with its line.
     fn changed(file: &str) -> (Look, Vec<(String, usize)>) {
         let mut settings = library::settings("default").unwrap();
-        settings.read(
-            &yaml::read(file).unwrap().unwrap(),
-            &File {
-                name: Rc::from("my-theme.yml"),
-                ships: false,
-                literal: false,
-            },
-        );
+        settings
+            .read(
+                &yaml::read(file).unwrap().unwrap(),
+                &File {
+                    name: Rc::from("my-theme.yml"),
+                    ships: false,
+                    literal: false,
+                },
+                &mut crate::budget::Budget::default(),
+            )
+            .unwrap();
         let reader = Reader::new(&settings);
         let look = look(&reader);
         let meaningless = reader.into_meaningless();

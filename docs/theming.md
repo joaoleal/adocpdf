@@ -42,9 +42,10 @@ Keys may be nested, flat or hyphenated: `base: {font-size: 12}`,
 by the reference's rules: lengths with units, arithmetic with spaced operators
 and `round`, `floor` and `ceil`, `$key` for a value set before, and colours
 however they are written. A colour is never read as a number or a comment.
-A merge key, `<<: *anchor`, merges as the reference's YAML reader merges: a map
-or a list of maps, the first of a list winning; a key written after the merge
-key wins over what it merges, and one written before it loses.
+A merge key, `<<: *anchor`, merges as the reference's YAML reader merges: a map,
+or a list of maps written in place, the first of a list winning; an alias of a
+list merges nothing and is a key called `<<`. A key written after the merge key
+wins over what it merges, and one written before it loses.
 
 ## Fonts
 
@@ -94,6 +95,12 @@ counts each time, though: a render applies at most 256 theme files, and at most
 8 MiB of theme text, counting a file once for every `!important` and every
 section theme that applies it. A document theme that goes over is reported and
 the default theme is used; a section theme that goes over stops the render.
+A file may stand for 4 MiB of text once what its aliases name is repeated,
+which a file without aliases always does. The work of applying themes is
+counted too, for every theme of a render: at most 200,000 values applied,
+200,000 terms worked out and 16 MiB of keys and values stored. The largest
+theme measured, the RISC-V theme, takes 578 values, 269 terms and 22 KB. The
+limit passed is reported with the file and the line, as above.
 Every theme that ships comes to 14 KiB together. `toc_dot_leader_content` may
 be 100 characters; a longer value is reported and the shipped one kept. These
 limits are differences from the reference, put to the user in

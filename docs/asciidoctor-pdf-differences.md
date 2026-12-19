@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Five at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Seven at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -957,6 +957,46 @@ extends: [default, ./a.yml !important, ./a.yml !important, ...]
   `a_render_applies_at_most_256_theme_files`,
   `a_render_applies_at_most_8_mib_of_theme_text`
 
+### A theme file stands for at most 4 MiB of text
+
+```yaml
+e: &e 'x…'               # 100,000 characters
+m: &m {k0: *e, k1: *e, …} # 300 keys
+x0: *m                    # and so on, 160 times
+```
+
+- **Asciidoctor PDF:** reads it, repeating what each alias names
+- **Ours:** an alias shares what it names, and a file whose scalars and keys
+  come to more than 4 MiB (4194304 bytes) once its aliases are repeated is
+  reported, naming the line and the limit; the default theme is used, or a
+  section theme stops the render
+- **Why:** this file of 100 KB stood for 4.8 GB of text, and the render was
+  killed past 3 GB. A file without aliases is within the limit four times
+  over, since a theme file may be 1 MiB.
+- **Asked:** whether the limit, and its value, are acceptable. **Test:**
+  `a_file_that_stands_for_more_than_4_mib_of_text_is_refused_quickly`,
+  `a_theme_whose_aliases_stand_for_gigabytes_is_reported_in_moments`
+
+### The work of applying a render's themes is bounded
+
+A file of 5 KB that stands, through aliases, for 48,000 expressions, applied
+31 times by each of seven section themes.
+
+- **Asciidoctor PDF:** works them all out
+- **Ours:** a render may apply 200,000 values, work out 200,000 terms and
+  store 16 MiB (16777216 bytes) of keys and values, the themes of sections
+  included; the first limit passed is reported, naming the file, the line,
+  the limit and what passed it. The default theme is then used, or a section
+  theme stops the render. An expression is worked out once per theme while
+  its result cannot differ.
+- **Why:** that case took 502 seconds. The largest theme measured, the RISC-V
+  theme, takes 578 values, 269 terms and 22,577 bytes; the default theme 266,
+  164 and 10,499. So the limits are 346, 743 and 743 times the RISC-V theme.
+- **Asked:** whether the limits, and their values, are acceptable. **Test:**
+  `a_render_applies_at_most_200000_values`,
+  `a_render_works_out_at_most_200000_terms`,
+  `a_render_stores_at_most_16_mib_of_keys_and_values`
+
 ### The dots of a contents entry are at most 100 characters
 
 ```yaml
@@ -993,16 +1033,20 @@ WARNING: one
 [NOTE,caption=a <x> b]
 note
 
+[NOTE,caption=a <b>bold</b> c]
+note
+
 :caution-caption: *Bold* & <x>
 
 CAUTION: two
 ```
 
-- **Asciidoctor PDF:** the first label is `AB`: `<x>` is read as a tag and
-  dropped. The second is `*BOLD* & <x>`: the capitals skip `<x>`, as if it
-  were a tag, but it is printed
-- **Ours:** `A <X> B` and `*BOLD* & <X>`: a caption is text, and no character
-  in it means anything but itself
+- **Asciidoctor PDF:** the first label is `AB` and the second `A BOLD C`:
+  in a block's `caption`, `<x>` and `<b>` are read as tags and dropped. The
+  third is `*BOLD* & <x>`: in a caption attribute the capitals skip `<x>`, as
+  if it were a tag, but it is printed
+- **Ours:** `A <X> B`, `A <B>BOLD</B> C` and `*BOLD* & <X>`: a caption is
+  text, and no character in it means anything but itself
 - **Asked:** whether to keep printing the brackets. Reading them as markup
   would let a caption inject structure, which nothing else from the source may
   do. **Test:** `a_caption_is_text_and_never_markup`

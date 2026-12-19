@@ -178,6 +178,31 @@ impl SandboxedPath {
         Ok(path)
     }
 
+    /// Resolves a path to be written, checks that it lies inside the root,
+    /// and that it is a regular file, a directory, or nothing yet: opening a
+    /// FIFO to write waits for a reader as opening one to read waits for a
+    /// writer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::PathOutsideRoot`] as [`SandboxedPath::resolve`]
+    /// does, and [`DomainError::OutputUnwritable`] for a path that names a
+    /// FIFO, a socket or a device, which is never opened.
+    pub fn writable(
+        requested: &Path,
+        root: &ProjectRoot,
+        resolver: &dyn PathResolver,
+    ) -> Result<Self, DomainError> {
+        let path = Self::resolve(requested, root, resolver)?;
+        if resolver.is_special(&path.resolved) {
+            return Err(DomainError::OutputUnwritable {
+                path: path.requested,
+                reason: NOT_A_FILE.to_owned(),
+            });
+        }
+        Ok(path)
+    }
+
     /// The resolved location.
     #[must_use]
     pub fn as_path(&self) -> &Path {
@@ -292,6 +317,27 @@ mod tests {
             }
         );
         assert!(SandboxedPath::readable(Path::new("project/book.adoc"), &root, &resolver).is_ok());
+    }
+
+    #[test]
+    fn something_that_is_not_a_file_is_refused_for_writing_and_a_new_file_is_not() {
+        let resolver = project_resolver()
+            .resolving("project/pipe.pdf", "/home/user/project/pipe.pdf")
+            .resolving("project/new.pdf", "/home/user/project/new.pdf")
+            .with_special("/home/user/project/pipe.pdf");
+        let root = root_of(&resolver, "project");
+
+        let error =
+            SandboxedPath::writable(Path::new("project/pipe.pdf"), &root, &resolver).unwrap_err();
+
+        assert_eq!(
+            error,
+            DomainError::OutputUnwritable {
+                path: "project/pipe.pdf".to_owned(),
+                reason: "it is not a regular file".to_owned(),
+            }
+        );
+        assert!(SandboxedPath::writable(Path::new("project/new.pdf"), &root, &resolver).is_ok());
     }
 
     #[test]

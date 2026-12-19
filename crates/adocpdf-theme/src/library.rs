@@ -7,6 +7,7 @@ use std::rc::Rc;
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::ThemeFiles;
 
+use crate::budget::{Budget, Spent};
 use crate::settings::{File, Settings};
 use crate::shipped;
 use crate::value::Value;
@@ -142,6 +143,8 @@ pub(crate) struct Shelf<'a> {
     read: BTreeMap<Origin, Result<Rc<Parsed>, Failure>>,
     applied: usize,
     bytes: u64,
+    /// The work its themes have done.
+    budget: Budget,
 }
 
 /// A theme file, read.
@@ -166,14 +169,16 @@ impl<'a> Shelf<'a> {
             read: BTreeMap::new(),
             applied: 0,
             bytes: 0,
+            budget: Budget::default(),
         }
     }
 
     /// Counts nothing applied so far: what a theme that will not be used
-    /// applied.
+    /// applied, and the work it did.
     pub(crate) fn forget_applied(&mut self) {
         self.applied = 0;
         self.bytes = 0;
+        self.budget = Budget::default();
     }
 
     /// The file at `origin`, read and parsed the first time it is asked for.
@@ -336,10 +341,21 @@ impl Library<'_, '_> {
             }
         }
         if let Some(root) = &parsed.root {
-            self.settings.read(root, &parsed.file);
+            self.settings
+                .read(root, &parsed.file, &mut self.shelf.budget)
+                .map_err(|spent| spent_on(&name, &spent))?;
         }
         Ok(())
     }
+}
+
+/// Why the file `name` cannot be applied, where applying it passed a limit
+/// of the render's budget.
+fn spent_on(name: &str, spent: &Spent) -> Failure {
+    Failure::Unusable(format!(
+        "{name} line {}: applying it takes the themes of this document past {} {}",
+        spent.line, spent.limit, spent.what
+    ))
 }
 
 /// The text of the file `origin` names, what to call it, and the directory
@@ -429,10 +445,10 @@ pub(crate) fn normal(path: &Path) -> PathBuf {
 /// Takes out of a file what it extends: each name, and whether it is loaded
 /// even where it was loaded before.
 fn take_extends(root: &mut Node) -> Vec<(String, bool)> {
-    let Kind::Map(entries) = &mut root.kind else {
+    let Kind::Map(entries) = Rc::make_mut(&mut root.kind) else {
         return Vec::new();
     };
-    let Some(index) = entries.iter().position(|(key, _)| key == "extends") else {
+    let Some(index) = entries.iter().position(|(key, _)| &**key == "extends") else {
         return Vec::new();
     };
     let names = match entries.remove(index).1.to_value() {
@@ -516,6 +532,7 @@ fn quote_colour(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::fmt::Write as _;
 
     use super::*;
 
@@ -705,6 +722,85 @@ mod tests {
         assert!(reason.contains("big.yml"), "{reason}");
         assert!(reason.contains("more than 8388608 bytes"), "{reason}");
         assert_eq!(files.reads.borrow().len(), 1 + 1, "one read per shelf");
+    }
+
+    /// The work of loading `name` from `files`: values, terms and bytes.
+    fn work(files: &Files, name: &str, dir: Option<&str>) -> (usize, usize, usize) {
+        let dir = dir.map(PathBuf::from);
+        let (origin, dir) = Origin::find(name, dir.as_deref());
+        let mut shelf = Shelf::new(files);
+        load(&origin, dir.as_deref(), &mut shelf, "a test").unwrap();
+        shelf.budget.done()
+    }
+
+    #[test]
+    fn every_theme_that_ships_does_under_a_hundredth_of_the_work_a_render_may() {
+        let files = Files::default();
+        for name in shipped::theme_names() {
+            let (values, terms, bytes) = work(&files, name, None);
+
+            assert!(values * 100 < crate::budget::MAX_VALUES, "{name}: {values}");
+            assert!(terms * 100 < crate::budget::MAX_TERMS, "{name}: {terms}");
+            assert!(bytes * 100 < crate::budget::MAX_BYTES, "{name}: {bytes}");
+        }
+    }
+
+    /// Why `t.yml`, which insists on `a.yml` five times, cannot be had.
+    fn insisting_five_times_on(a: &str) -> String {
+        let again = ["'./a.yml !important'"; 5].join(", ");
+        let files = Files::default()
+            .with("t.yml", &format!("extends: [{again}]\n"))
+            .with("a.yml", a);
+        let started = std::time::Instant::now();
+        let reason = found(&files, "t.yml", None).unwrap_err().reason().unwrap();
+        assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+        reason
+    }
+
+    /// A map of 300 keys of `value`, named `times` times from the next line
+    /// on.
+    fn repeated(value: &str, times: usize) -> String {
+        let keys: Vec<String> = (0..300).map(|key| format!("k{key}: {value}")).collect();
+        let mut text = format!("m: &m {{{}}}\n", keys.join(", "));
+        for repeat in 0..times {
+            let _ = writeln!(text, "x{repeat}: *m");
+        }
+        text
+    }
+
+    #[test]
+    fn a_render_applies_at_most_200000_values() {
+        let reason = insisting_five_times_on(&repeated("1", 160));
+
+        assert!(
+            reason.starts_with("a.yml line ") && reason.ends_with("past 200000 values applied"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_render_works_out_at_most_200000_terms() {
+        let mut text = "v: 1\n".to_owned();
+        for key in 0..1_000 {
+            let terms = vec!["$v"; 100].join(" + ");
+            let _ = writeln!(text, "k{key}: {terms} + {key}");
+        }
+
+        let reason = insisting_five_times_on(&text);
+
+        assert!(reason.ends_with("past 200000 terms worked out"), "{reason}");
+    }
+
+    #[test]
+    fn a_render_stores_at_most_16_mib_of_keys_and_values() {
+        let text = format!("e: &e '{}'\n{}", "y".repeat(1_000), repeated("*e", 12));
+
+        let reason = insisting_five_times_on(&text);
+
+        assert!(
+            reason.ends_with("past 16777216 bytes of keys and values"),
+            "{reason}"
+        );
     }
 
     #[test]

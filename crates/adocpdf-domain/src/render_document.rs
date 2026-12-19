@@ -112,7 +112,7 @@ impl<'a> RenderDocument<'a> {
     pub fn execute(&self, request: &RenderRequest) -> Result<RenderReport, DomainError> {
         let root = ProjectRoot::new(&request.project_root, self.resolver)?;
         let input = SandboxedPath::readable(&request.input, &root, self.resolver)?;
-        let output = SandboxedPath::resolve(&request.output, &root, self.resolver)?;
+        let output = SandboxedPath::writable(&request.output, &root, self.resolver)?;
 
         let today = self.clock.today();
         let source = self.sources.read(&input)?;
@@ -896,6 +896,30 @@ mod tests {
         );
         assert!(store.wrote_nothing());
         assert!(parser.seen_date.borrow().is_none());
+    }
+
+    #[test]
+    fn an_output_that_is_not_a_regular_file_is_refused_before_anything_is_written() {
+        let store = FakeStore::holding("= Report\n");
+        let parser = FakeParser::producing(a_document(), Vec::new());
+        let themes = FakeThemes(Ok(ThemeSet::default()), RefCell::default());
+        let renderer = FakeRenderer::producing(b"%PDF");
+        let clock = FixedClock(a_date());
+
+        let error = RenderDocument::new(&FakeResolver, &store, &parser, &themes, &renderer, &clock)
+            .execute(&RenderRequest {
+                input: PathBuf::from("/project/book.adoc"),
+                output: PathBuf::from("/project/pipe.adoc"),
+                project_root: PathBuf::from("/project"),
+                theme: None,
+            })
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, DomainError::OutputUnwritable { reason, .. } if reason.contains("not a regular file")),
+            "{error:?}"
+        );
+        assert!(store.wrote_nothing());
     }
 
     #[test]

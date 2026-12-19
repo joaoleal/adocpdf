@@ -5,10 +5,11 @@
 //! from the first file a theme extends to the theme itself, each value taking
 //! the place of the one before.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::arithmetic;
+use crate::budget::{Budget, Spent};
 use crate::value::Value;
 use crate::yaml::{Kind, Node};
 
@@ -69,6 +70,9 @@ pub(crate) struct Setting {
     pub(crate) shipped: Option<Value>,
     /// Whether an author's file gave it, and not one that ships.
     pub(crate) authored: bool,
+    /// Which of the theme's changes gave it, so that what was worked out
+    /// from it can tell whether it is still what it was.
+    version: u64,
 }
 
 /// A name an author's file used that has a newer one.
@@ -109,6 +113,10 @@ pub(crate) struct Settings {
     /// The keys some value took as a variable, which makes them more than
     /// unknown keys.
     pub(crate) variables: BTreeSet<String>,
+    /// How many values the theme's files have given.
+    changes: u64,
+    /// What was worked out, to be used again where it cannot differ.
+    kept: Kept,
 }
 
 /// A file whose keys are being read.
@@ -151,6 +159,7 @@ impl Settings {
                 },
                 shipped: None,
                 authored: false,
+                version: 0,
             });
     }
 
@@ -162,32 +171,50 @@ impl Settings {
     }
 
     /// Takes every key of a file, in order, since a variable is whatever its
-    /// key has at that point.
-    pub(crate) fn read(&mut self, root: &Node, file: &File) {
-        if let Kind::Map(entries) = &root.kind {
+    /// key has at that point, counting the work against `budget`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Spent`] where applying the file passes a limit of the
+    /// render's budget; what it applied before then stays.
+    pub(crate) fn read(
+        &mut self,
+        root: &Node,
+        file: &File,
+        budget: &mut Budget,
+    ) -> Result<(), Spent> {
+        if let Kind::Map(entries) = &*root.kind {
             for (key, node) in entries {
                 if file.literal {
-                    self.entry(key, node, file);
+                    self.entry(key, node, file, budget)?;
                 } else {
-                    self.entry(&key.replace('-', "_"), node, file);
+                    self.entry(&key.replace('-', "_"), node, file, budget)?;
                 }
             }
         }
+        Ok(())
     }
 
-    fn entry(&mut self, key: &str, node: &Node, file: &File) {
-        match (&node.kind, key) {
+    fn entry(
+        &mut self,
+        key: &str,
+        node: &Node,
+        file: &File,
+        budget: &mut Budget,
+    ) -> Result<(), Spent> {
+        budget.values(1).map_err(|spent| spent.at(node.line))?;
+        match (&*node.kind, key) {
             (Kind::Map(entries), "font") => {
                 for (name, node) in entries {
-                    match name.as_str() {
-                        "catalog" => self.read_catalog(node, file),
-                        "fallbacks" => self.read_fallbacks(node, file),
+                    match &**name {
+                        "catalog" => self.read_catalog(node, file, budget)?,
+                        "fallbacks" => self.read_fallbacks(node, file, budget)?,
                         _ => {}
                     }
                 }
             }
-            (_, "font_catalog") => self.read_catalog(node, file),
-            (_, "font_fallbacks") => self.read_fallbacks(node, file),
+            (_, "font_catalog") => self.read_catalog(node, file, budget)?,
+            (_, "font_fallbacks") => self.read_fallbacks(node, file, budget)?,
             (Kind::Map(entries), _) => {
                 let category = renamed(&RENAMED_CATEGORIES, key).unwrap_or(key);
                 if category != key && !file.ships {
@@ -201,20 +228,30 @@ impl Settings {
                     });
                 }
                 for (name, node) in entries {
+                    budget
+                        .bytes(category.len() + name.len() + 1)
+                        .map_err(|spent| spent.at(node.line))?;
                     // The name of a role is an author's own, hyphens and all.
                     let name = if category == "role" {
-                        name.clone()
+                        name.to_string()
                     } else {
                         name.replace('-', "_")
                     };
-                    self.entry(&format!("{category}_{name}"), node, file);
+                    self.entry(&format!("{category}_{name}"), node, file, budget)?;
                 }
             }
-            _ => self.set(key, node, file),
+            _ => self.set(key, node, file, budget)?,
         }
+        Ok(())
     }
 
-    fn set(&mut self, key: &str, node: &Node, file: &File) {
+    fn set(
+        &mut self,
+        key: &str,
+        node: &Node,
+        file: &File,
+        budget: &mut Budget,
+    ) -> Result<(), Spent> {
         let place = Place {
             file: Rc::clone(&file.name),
             line: node.line,
@@ -233,22 +270,9 @@ impl Settings {
             new
         };
         let given = node.to_value();
-        let value = if key.ends_with("_color") {
-            self.expand(given, &place, false).into_color()
-        } else if key.ends_with("_content") {
-            match given {
-                Value::Null => Value::Null,
-                other => Value::Text(self.expand_text(&other.to_text(), &place).to_text()),
-            }
-        } else {
-            let aligns = key.ends_with("_align");
-            let value = self.expand(given, &place, !aligns);
-            if PADDINGS.contains(&key.as_str()) {
-                with_room_below(value)
-            } else {
-                value
-            }
-        };
+        let value = self
+            .value_of(&key, given, &place, budget)
+            .map_err(|spent| spent.at(place.line))?;
         let shipped = if file.ships {
             None
         } else {
@@ -259,6 +283,7 @@ impl Settings {
                     .or_else(|| Some(before.value.clone()))
             })
         };
+        self.changes += 1;
         self.values.insert(
             key,
             Setting {
@@ -266,43 +291,86 @@ impl Settings {
                 place,
                 shipped,
                 authored: !file.ships,
+                version: self.changes,
             },
         );
+        Ok(())
     }
 
-    fn read_catalog(&mut self, node: &Node, file: &File) {
-        let Kind::Map(entries) = &node.kind else {
+    /// What `given` comes to as the value of `key`.
+    fn value_of(
+        &mut self,
+        key: &str,
+        given: Value,
+        place: &Place,
+        budget: &mut Budget,
+    ) -> Result<Value, Spent> {
+        budget.bytes(key.len() + size_of(&given))?;
+        Ok(if key.ends_with("_color") {
+            self.expand(given, place, false, budget)?.into_color()
+        } else if key.ends_with("_content") {
+            match given {
+                Value::Null => Value::Null,
+                other => Value::Text(self.expand_text(&other.to_text(), place, budget)?.to_text()),
+            }
+        } else {
+            let value = self.expand(given, place, !key.ends_with("_align"), budget)?;
+            if PADDINGS.contains(&key) {
+                with_room_below(value)
+            } else {
+                value
+            }
+        })
+    }
+
+    fn read_catalog(&mut self, node: &Node, file: &File, budget: &mut Budget) -> Result<(), Spent> {
+        let Kind::Map(entries) = &*node.kind else {
             self.catalog.clear();
-            return;
+            return Ok(());
         };
         let merges = entries
             .iter()
-            .any(|(name, node)| name == "merge" && node.to_value() == Value::Bool(true));
+            .any(|(name, node)| &**name == "merge" && node.to_value() == Value::Bool(true));
         if !merges {
             self.catalog.clear();
         }
         for (name, node) in entries {
             let mut faces = Faces::new();
-            match &node.kind {
+            match &*node.kind {
                 Kind::Map(styles) => {
                     for (style, path) in styles {
-                        self.read_face(&mut faces, style, path, file);
+                        self.read_face(&mut faces, style, path, file, budget)?;
                     }
                 }
-                Kind::Scalar(Value::Text(_)) => self.read_face(&mut faces, "*", node, file),
+                Kind::Scalar(Value::Text(_)) => {
+                    self.read_face(&mut faces, "*", node, file, budget)?;
+                }
                 _ => continue,
             }
-            self.catalog.insert(name.clone(), faces);
+            self.catalog.insert(name.to_string(), faces);
         }
+        Ok(())
     }
 
-    fn read_face(&mut self, faces: &mut Faces, style: &str, path: &Node, file: &File) {
+    fn read_face(
+        &mut self,
+        faces: &mut Faces,
+        style: &str,
+        path: &Node,
+        file: &File,
+        budget: &mut Budget,
+    ) -> Result<(), Spent> {
         let place = Place {
             file: Rc::clone(&file.name),
             line: path.line,
         };
+        let given = path.to_value().to_text();
+        let at = |spent: Spent| spent.at(place.line);
+        budget.values(1).map_err(at)?;
+        budget.bytes(style.len() + given.len()).map_err(at)?;
         let path = self
-            .expand_text(&path.to_value().to_text(), &place)
+            .expand_text(&given, &place, budget)
+            .map_err(at)?
             .to_text();
         let styles: &[&str] = match style {
             "*" => &["normal", "bold", "italic", "bold_italic"],
@@ -312,59 +380,142 @@ impl Settings {
         for style in styles {
             faces.insert((*style).to_owned(), path.clone());
         }
+        Ok(())
     }
 
-    fn read_fallbacks(&mut self, node: &Node, file: &File) {
-        let Kind::List(items) = &node.kind else {
+    fn read_fallbacks(
+        &mut self,
+        node: &Node,
+        file: &File,
+        budget: &mut Budget,
+    ) -> Result<(), Spent> {
+        let Kind::List(items) = &*node.kind else {
             self.fallbacks.clear();
-            return;
+            return Ok(());
         };
-        self.fallbacks = items
-            .iter()
-            .map(|item| {
-                let place = Place {
-                    file: Rc::clone(&file.name),
-                    line: item.line,
-                };
-                self.expand_text(&item.to_value().to_text(), &place)
-                    .to_text()
-            })
-            .collect();
+        let mut fallbacks = Vec::with_capacity(items.len());
+        for item in items {
+            let place = Place {
+                file: Rc::clone(&file.name),
+                line: item.line,
+            };
+            let given = item.to_value().to_text();
+            let at = |spent: Spent| spent.at(place.line);
+            budget.values(1).map_err(at)?;
+            budget.bytes(given.len()).map_err(at)?;
+            fallbacks.push(
+                self.expand_text(&given, &place, budget)
+                    .map_err(at)?
+                    .to_text(),
+            );
+        }
+        self.fallbacks = fallbacks;
+        Ok(())
     }
 
     /// Puts values in the place of variables, and works out what is left where
     /// `calculates` says so.
-    fn expand(&mut self, value: Value, place: &Place, calculates: bool) -> Value {
-        match value {
-            Value::Text(text) => match self.expand_text(&text, place) {
-                Value::Text(text) if calculates => arithmetic::evaluate(&text),
+    fn expand(
+        &mut self,
+        value: Value,
+        place: &Place,
+        calculates: bool,
+        budget: &mut Budget,
+    ) -> Result<Value, Spent> {
+        Ok(match value {
+            Value::Text(text) => match self.expand_text(&text, place, budget)? {
+                Value::Text(text) if calculates => self.worked_out(text, budget)?,
                 other => other,
             },
-            Value::List(items) => Value::List(
-                items
-                    .into_iter()
-                    .map(|item| self.expand(item, place, calculates))
-                    .collect(),
-            ),
+            Value::List(items) => {
+                budget.values(items.len())?;
+                let mut expanded = Vec::with_capacity(items.len());
+                for item in items {
+                    expanded.push(self.expand(item, place, calculates, budget)?);
+                }
+                Value::List(expanded)
+            }
             other => other,
+        })
+    }
+
+    /// What `expression` comes to, worked out once for each text: the
+    /// arithmetic is a function of the text alone.
+    fn worked_out(&mut self, expression: String, budget: &mut Budget) -> Result<Value, Spent> {
+        if expression.len() > arithmetic::MAX_EXPRESSION {
+            return Ok(arithmetic::evaluate(&expression));
         }
+        if let Some(value) = self.kept.worked_out.get(&expression) {
+            return Ok(value.clone());
+        }
+        budget.terms(expression.split_whitespace().count())?;
+        let value = arithmetic::evaluate(&expression);
+        self.kept.worked_out.insert(expression, value.clone());
+        Ok(value)
     }
 
     /// The text with each variable replaced. A text that is nothing but a
     /// variable becomes its value, whatever kind that is.
-    fn expand_text(&mut self, text: &str, place: &Place) -> Value {
-        let Some(start) = text.find('$') else {
-            return Value::Text(text.to_owned());
-        };
+    ///
+    /// What a text came to is kept, with what each of its variables
+    /// was, and used again while none of them has changed. A text naming a
+    /// variable nothing has is never kept: each time it is named is reported.
+    fn expand_text(
+        &mut self,
+        text: &str,
+        place: &Place,
+        budget: &mut Budget,
+    ) -> Result<Value, Spent> {
+        if !text.contains('$') {
+            return Ok(Value::Text(text.to_owned()));
+        }
+        if let Some(value) = self.kept_expansion(text) {
+            return Ok(value);
+        }
+        let mut seen = Vec::new();
+        let value = self.expand_variables(text, place, budget, &mut seen)?;
+        if seen.iter().all(|(_, at)| at.is_some()) {
+            // What is kept is stored too.
+            budget.bytes(text.len() + size_of(&value))?;
+            self.kept
+                .expanded
+                .insert(text.to_owned(), (seen, value.clone()));
+        }
+        Ok(value)
+    }
+
+    /// What `text` came to before, where none of its variables has changed
+    /// since.
+    fn kept_expansion(&self, text: &str) -> Option<Value> {
+        let (seen, value) = self.kept.expanded.get(text)?;
+        seen.iter()
+            .all(|(name, at)| {
+                self.resolve(name)
+                    .map(|(key, setting)| (key, setting.version))
+                    == at.as_ref().map(|(key, version)| (key.as_str(), *version))
+            })
+            .then(|| value.clone())
+    }
+
+    fn expand_variables(
+        &mut self,
+        text: &str,
+        place: &Place,
+        budget: &mut Budget,
+        seen: &mut Seen,
+    ) -> Result<Value, Spent> {
         if let Some(name) = text.strip_prefix('$').filter(|name| is_variable(name)) {
-            return self.variable(name, place);
+            budget.terms(1)?;
+            return Ok(self.variable(name, place, seen));
         }
         if let Some(name) = text.strip_prefix("-$").filter(|name| is_variable(name)) {
-            return match self.variable(name, place) {
+            budget.terms(1)?;
+            return Ok(match self.variable(name, place, seen) {
                 Value::Number(number) => Value::Number(-number),
                 other => Value::Text(format!("-{}", other.to_text())),
-            };
+            });
         }
+        let start = text.find('$').unwrap_or(text.len());
         let (before, mut rest) = text.split_at(start);
         let mut result = before.to_owned();
         while let Some(after) = rest.strip_prefix('$') {
@@ -375,30 +526,46 @@ impl Settings {
             if name.is_empty() {
                 result.push('$');
             } else {
-                result.push_str(&self.variable(name, place).to_text());
+                budget.terms(1)?;
+                let value = self.variable(name, place, seen).to_text();
+                budget.bytes(value.len())?;
+                result.push_str(&value);
             }
             let next = tail.find('$').unwrap_or(tail.len());
             let (plain, following) = tail.split_at(next);
             result.push_str(plain);
             rest = following;
         }
-        Value::Text(result)
+        Ok(Value::Text(result))
     }
 
-    /// The value of a variable, or its name where nothing has it.
-    fn variable(&mut self, name: &str, place: &Place) -> Value {
+    /// The key a variable names, and what it has, where anything has it.
+    fn resolve(&self, name: &str) -> Option<(&str, &Setting)> {
         let key = name.replace('-', "_");
-        let setting = self.values.get(&key).or_else(|| {
-            let renamed = RENAMED_CATEGORIES.iter().find_map(|(old, new)| {
-                let rest = key.strip_prefix(old)?.strip_prefix('_')?;
-                Some(format!("{new}_{rest}"))
-            });
-            self.values
-                .get(&renamed.unwrap_or_else(|| current_name(&key)))
-        });
-        if let Some(setting) = setting {
-            let value = setting.value.clone();
-            self.variables.insert(key);
+        self.values
+            .get_key_value(&key)
+            .or_else(|| {
+                let renamed = RENAMED_CATEGORIES.iter().find_map(|(old, new)| {
+                    let rest = key.strip_prefix(old)?.strip_prefix('_')?;
+                    Some(format!("{new}_{rest}"))
+                });
+                self.values
+                    .get_key_value(&renamed.unwrap_or_else(|| current_name(&key)))
+            })
+            .map(|(key, setting)| (key.as_str(), setting))
+    }
+
+    /// The value of a variable, or its name where nothing has it, noting in
+    /// `seen` what it resolved to.
+    fn variable(&mut self, name: &str, place: &Place, seen: &mut Seen) -> Value {
+        let found = self
+            .resolve(name)
+            .map(|(key, setting)| ((key.to_owned(), setting.version), setting.value.clone()));
+        if !seen.iter().any(|(known, _)| known == name) {
+            seen.push((name.to_owned(), found.as_ref().map(|(at, _)| at.clone())));
+        }
+        if let Some((_, value)) = found {
+            self.variables.insert(name.replace('-', "_"));
             return value;
         }
         let name = format!("${name}");
@@ -407,6 +574,29 @@ impl Settings {
             place: place.clone(),
         });
         Value::Text(name)
+    }
+}
+
+/// Each variable a text names, and the key and version of the value it
+/// resolved to, or nothing where nothing has it.
+type Seen = Vec<(String, Option<(String, u64)>)>;
+
+/// What a theme has worked out, to be used again where it cannot differ.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    /// What an expression came to, by its text.
+    worked_out: HashMap<String, Value>,
+    /// What a text came to with its variables in place, by the text as
+    /// written, with what each variable was then.
+    expanded: HashMap<String, (Seen, Value)>,
+}
+
+/// About how many bytes `value` holds.
+fn size_of(value: &Value) -> usize {
+    match value {
+        Value::Text(text) => text.len(),
+        Value::List(items) => items.iter().map(size_of).sum(),
+        _ => 8,
     }
 }
 
@@ -471,12 +661,79 @@ mod tests {
 
     fn settings(text: &str) -> Settings {
         let mut settings = Settings::default();
-        settings.read(&yaml::read(text).unwrap().unwrap(), &file(false));
+        settings
+            .read(
+                &yaml::read(text).unwrap().unwrap(),
+                &file(false),
+                &mut Budget::default(),
+            )
+            .unwrap();
         settings
     }
 
     fn text(value: &str) -> Value {
         Value::Text(value.to_owned())
+    }
+
+    /// The settings `text` gives, and the work of giving them.
+    fn with_work(text: &str) -> (Settings, (usize, usize, usize)) {
+        let mut settings = Settings::default();
+        let mut budget = Budget::default();
+        settings
+            .read(
+                &yaml::read(text).unwrap().unwrap(),
+                &file(false),
+                &mut budget,
+            )
+            .unwrap();
+        (settings, budget.done())
+    }
+
+    #[test]
+    fn one_expression_given_to_300_keys_is_worked_out_once() {
+        let keys: Vec<String> = (0..300).map(|key| format!("k{key}: *e")).collect();
+        let text = format!("v: 2\ne: &e '$v + $v * 3'\nm: {{{}}}", keys.join(", "));
+
+        let (settings, (_, terms, _)) = with_work(&text);
+
+        assert_eq!(settings.value("m_k299"), Some(&Value::Number(8.0)));
+        assert_eq!(terms, 2 + 5, "two variables and five words, once");
+    }
+
+    #[test]
+    fn an_expression_is_worked_out_again_once_a_variable_in_it_changes() {
+        let mut settings = Settings::default();
+        let mut budget = Budget::default();
+        for text in ["v: 1\na: $v * 2\nb: $v * 2", "v: 5\nc: $v * 2"] {
+            settings
+                .read(
+                    &yaml::read(text).unwrap().unwrap(),
+                    &file(false),
+                    &mut budget,
+                )
+                .unwrap();
+        }
+
+        assert_eq!(settings.value("a"), Some(&Value::Number(2.0)));
+        assert_eq!(settings.value("b"), Some(&Value::Number(2.0)));
+        assert_eq!(settings.value("c"), Some(&Value::Number(10.0)));
+        assert_eq!(budget.done().1, (1 + 3) * 2, "for a, and again for c");
+    }
+
+    #[test]
+    fn a_variable_nothing_has_is_reported_each_time_it_is_named() {
+        let (settings, _) = with_work("a: $nope * 2\nb: $nope * 2");
+
+        let lines: Vec<usize> = settings.unknown.iter().map(|it| it.place.line).collect();
+        assert_eq!(lines, [1, 2]);
+    }
+
+    #[test]
+    fn applying_a_file_counts_its_values_and_bytes() {
+        let (_, (values, _, bytes)) = with_work("base: {font-size: 12}\nx: [1, 2]");
+
+        assert_eq!(values, 3 + 2, "base, its key, x and two items");
+        assert!(bytes > "base_font_size".len() + "x".len(), "{bytes}");
     }
 
     #[test]
@@ -568,12 +825,24 @@ mod tests {
         let mut settings = settings("font:\n  catalog:\n    A: a.ttf\n  fallbacks: [A]");
         assert_eq!(settings.catalog["A"].len(), 4, "one file for every style");
         let merged = "font:\n  catalog:\n    merge: true\n    B:\n      regular: b.ttf";
-        settings.read(&yaml::read(merged).unwrap().unwrap(), &file(false));
+        settings
+            .read(
+                &yaml::read(merged).unwrap().unwrap(),
+                &file(false),
+                &mut Budget::default(),
+            )
+            .unwrap();
         assert_eq!(settings.catalog.keys().collect::<Vec<_>>(), ["A", "B"]);
         assert_eq!(settings.catalog["B"]["normal"], "b.ttf");
         assert_eq!(settings.fallbacks, ["A"]);
         let alone = "font:\n  catalog:\n    C: c.ttf";
-        settings.read(&yaml::read(alone).unwrap().unwrap(), &file(false));
+        settings
+            .read(
+                &yaml::read(alone).unwrap().unwrap(),
+                &file(false),
+                &mut Budget::default(),
+            )
+            .unwrap();
         assert_eq!(settings.catalog.keys().collect::<Vec<_>>(), ["C"]);
     }
 
@@ -594,10 +863,22 @@ mod tests {
     #[test]
     fn what_an_author_changes_remembers_what_shipped() {
         let mut settings = Settings::default();
-        settings.read(&yaml::read("a: 1").unwrap().unwrap(), &file(true));
+        settings
+            .read(
+                &yaml::read("a: 1").unwrap().unwrap(),
+                &file(true),
+                &mut Budget::default(),
+            )
+            .unwrap();
         assert_eq!(settings.get("a").unwrap().shipped, None);
         for later in ["a: 2", "a: wrong"] {
-            settings.read(&yaml::read(later).unwrap().unwrap(), &file(false));
+            settings
+                .read(
+                    &yaml::read(later).unwrap().unwrap(),
+                    &file(false),
+                    &mut Budget::default(),
+                )
+                .unwrap();
         }
         assert_eq!(settings.get("a").unwrap().shipped, Some(Value::Number(1.0)));
     }

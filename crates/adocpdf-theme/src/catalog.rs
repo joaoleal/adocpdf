@@ -184,10 +184,14 @@ impl<'a> Fonts<'a> {
                     continue;
                 };
                 let found = self.find(path, dirs).map_err(|error| {
-                    crate::library::asked_by(
-                        error,
-                        &format!("the font catalog of theme {theme} for {name} {style}"),
-                    )
+                    let asker = format!("the font catalog of theme {theme} for {name} {style}");
+                    match error {
+                        // Not the input: a font, and its theme is at fault.
+                        DomainError::InputUnreadable { path, reason } => invalid(format!(
+                            "font file {path}, which {asker} names, cannot be read: {reason}"
+                        )),
+                        other => crate::library::asked_by(other, &asker),
+                    }
                 })?;
                 let Some((file, data)) = found else {
                     if path.starts_with(shipped::FONTS_DIR) {
@@ -306,7 +310,13 @@ mod tests {
             ships: false,
             literal: false,
         };
-        settings.read(&yaml::read(text).unwrap().unwrap(), &file);
+        settings
+            .read(
+                &yaml::read(text).unwrap().unwrap(),
+                &file,
+                &mut crate::budget::Budget::default(),
+            )
+            .unwrap();
         settings
     }
 

@@ -283,7 +283,8 @@ impl LetterCase {
                 let mut result = String::with_capacity(text.len());
                 for letter in text.chars() {
                     if begins {
-                        result.extend(letter.to_uppercase());
+                        // As Ruby's `capitalize`, which the reference uses.
+                        result.extend(crate::title_case::title_case(letter));
                     } else {
                         result.extend(letter.to_lowercase());
                     }
@@ -593,6 +594,7 @@ mod tests {
             LetterCase::Capitalize.apply("the iPhone  of\tmary"),
             "The Iphone  Of\tMary"
         );
+        assert_eq!(LetterCase::Capitalize.apply("ǆungla ǆ"), "ǅungla ǅ");
     }
 
     #[test]

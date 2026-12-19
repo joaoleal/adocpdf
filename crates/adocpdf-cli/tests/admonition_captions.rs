@@ -84,3 +84,18 @@ fn an_unset_caption_attribute_leaves_the_default_caption() {
 
     assert!(text.contains("WARNING"), "{text}");
 }
+
+#[test]
+fn a_capitalised_caption_begins_with_the_title_case_of_its_letter() {
+    let themes = layout::changed(|look| {
+        look.admonition.label.letter_case = Some(Some(adocpdf_core::style::LetterCase::Capitalize));
+    });
+
+    let text = text(&layout::render_with(
+        "= T\n\n[NOTE,caption=ǆungla]\nOne.\n",
+        &themes,
+    ));
+
+    // `Ǆungla` were it upper case, as Ruby's `capitalize` does not.
+    assert!(text.contains("ǅungla"), "{text}");
+}

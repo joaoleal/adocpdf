@@ -20,6 +20,7 @@
 
 mod arithmetic;
 mod asked;
+mod budget;
 mod catalog;
 mod keys;
 mod library;
