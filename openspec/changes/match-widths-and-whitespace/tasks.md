@@ -176,3 +176,26 @@
 
       Outcome, 2026-12-19: all eighteen jobs passed. Line coverage is
       98.02%, regions 97.40%, functions 97.41%.
+
+## 4. Decided after the gate
+
+The user decided these on 2026-12-19 (design D11).
+
+- [ ] 4.1 Record the kerning residual as approved, with its measurement:
+      worst 0.0014 pt a line in Pro Git, 0.0008 pt in the corpus. "Not
+      decided yet" becomes empty. Verified by the differences file.
+- [ ] 4.2 Ship the SIL OFL 1.1 text for the Noto and Noto Emoji files
+      beside their Apache-2.0 text, covering both readings of their
+      licence, and list it wherever licences are listed. Verified by a
+      test that every licence text `LICENSING.md` names exists, and that
+      the Noto files have both.
+- [ ] 4.3 Rewrite `blocks_nested_beyond_what_can_be_boxed_still_have_their_text`
+      to nest blocks a document could hold: examples, sidebars, quotations
+      and lists, deep enough to pass what can be boxed. Its innermost text
+      fits its line. Verified by the assertion holding on whole lines of
+      the page, and by the nesting passing the boxing budget.
+- [ ] 4.4 Record as approved that ours keeps an admonition's label column
+      for the outer three admonitions only, and pin it at depth four.
+      Verified by a test that the fourth admonition's label is above its
+      text, and the third's beside its text.
+- [ ] 4.5 Run the gate. Verified by `scripts/ci/gate.sh` passing.

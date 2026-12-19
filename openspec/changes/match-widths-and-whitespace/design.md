@@ -328,13 +328,33 @@ allows modification. Section 4(b) requires modified files to carry
 "prominent notices stating that You changed the files". `LICENSING.md` and
 the `ABOUT-` files say they were rescaled, and how.
 
-- **Reserved font names:** none apply. Apache-2.0 has none, and these Noto
-  files are the 2016 release under Apache-2.0, not the later SIL OFL Noto.
+- **Reserved font names:** none apply. Apache-2.0 has none, and the
+  copyright notice in each file names none. The files' name tables say SIL
+  OFL 1.1, though Asciidoctor PDF gives them as Apache-2.0; D11 ships both
+  texts.
 - **Names:** the files keep their names and internal names. Asciidoctor
   PDF's own modified subsets kept them too.
 - **M+:** the files are not changed. Their licence allows modification in any
   case.
 - **The stand-ins** are already modified OFL fonts under other names.
+
+**D11. Decided after the gate**, by the user on 2026-12-19:
+
+- **Kerning rounding:** accepted. It moves from undecided to approved.
+- **The Noto licence:** the files' name tables say SIL OFL 1.1, and
+  Asciidoctor PDF's `NOTICE.adoc` says Apache-2.0. Both texts ship beside
+  the files, `LICENSE-noto` and `LICENSE-noto-ofl`, so either reading is
+  met. No Reserved Font Name is declared.
+- **The nested-admonition test:** twelve notes inside one another is no
+  document anyone writes. The innermost of them is 48.74 pt wide, and its
+  word "innermost." is 54.5 pt, so it never fitted. The test passed only
+  because `Page::text` joins runs with nothing between them. The fixture
+  becomes a mix of blocks that passes the boxing budget, with innermost
+  text that fits its line.
+- **Labels of nested admonitions:** accepted as a difference. Asciidoctor
+  PDF keeps the label column at every level it can set, and fails with
+  `Prawn::Errors::CannotFit` past six on A4. Ours keeps it for the outer
+  three, puts the label above the text deeper in, and goes on rendering.
 
 ## Boundaries
 
