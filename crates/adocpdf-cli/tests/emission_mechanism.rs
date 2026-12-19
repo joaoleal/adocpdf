@@ -305,3 +305,46 @@ fn the_delimiters_do_not_reach_the_page() {
     );
     assert!(page.contains("bold"));
 }
+
+/// The markup of the paragraph that tells the breakers apart, under the
+/// default theme dividing words in `language`.
+fn paragraph_hyphenated_in(language: Option<&str>) -> String {
+    use adocpdf_core::theme::Theme;
+    use adocpdf_core::typography::LanguageTag;
+
+    let shipped = themes();
+    let default = shipped.default_theme();
+    let mut typography = default.typography().clone();
+    typography.hyphenation = language.map(|tag| LanguageTag::new(tag).unwrap());
+    let theme = Theme::new(*default.geometry(), typography)
+        .with_background(default.background())
+        .with_look(default.look().clone())
+        .with_settings(default.settings().clone());
+    let themes = ThemeSet::new(theme).with_fonts(shipped.fonts().clone());
+    let document = Document::new().with_block(Block::Paragraph(Paragraph::new(InlineText::new(
+        "Incomprehensibilities characterise counterrevolutionaries. ".repeat(12),
+    ))));
+    let plan = plan_document(&document, &themes).expect("a paragraph plans");
+    emitted(&plan)
+}
+
+#[test]
+fn a_language_with_a_region_is_given_to_the_engine_as_both_and_divides_words() {
+    let divided = paragraph_hyphenated_in(Some("en-us"));
+    assert!(
+        divided.contains(r#"hyphenate: true, lang: "en", region: "US""#),
+        "{divided}"
+    );
+
+    let lines = |markup: &str| -> Vec<String> {
+        text_runs(markup)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect()
+    };
+    assert_ne!(
+        lines(&divided),
+        lines(&paragraph_hyphenated_in(None)),
+        "dividing words changed no line, so the language had no effect"
+    );
+}

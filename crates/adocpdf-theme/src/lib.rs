@@ -566,11 +566,7 @@ mod tests {
             ..ThemeRequest::default()
         };
         ShippedThemes::new()
-            .load(
-                &request,
-                &NoThemeFiles,
-                &ThemeLimits::default(),
-            )
+            .load(&request, &NoThemeFiles, &ThemeLimits::default())
             .unwrap()
             .themes
     }

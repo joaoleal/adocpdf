@@ -120,6 +120,22 @@ impl<'a> Reader<'a> {
         setting.shipped.as_ref().and_then(read)
     }
 
+    /// Reports `key` for `why`, though what it has is taken.
+    pub(crate) fn note(&self, key: &str, why: String) {
+        let Some(setting) = self.settings.get(key) else {
+            return;
+        };
+        let mut meaningless = self.meaningless.borrow_mut();
+        if !meaningless.iter().any(|known| known.key == key) {
+            meaningless.push(Meaningless {
+                key: key.to_owned(),
+                value: setting.value.to_text(),
+                why: Some(why),
+                place: setting.place.clone(),
+            });
+        }
+    }
+
     /// The text `key` has, where it is at most `most` characters long, the
     /// limit called `limit`. Longer text is reported by its length, and what
     /// the files that ship give counts in its place.

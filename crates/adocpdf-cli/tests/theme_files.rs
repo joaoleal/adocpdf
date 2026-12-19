@@ -839,6 +839,75 @@ fn a_broken_section_theme_no_section_names_is_not_read() {
     assert!(rendered.skipped().is_empty(), "{}", rendered.report);
 }
 
+/// A project whose theme divides words in `language`, and whose text has
+/// words long enough to be divided.
+fn hyphenated(language: &str) -> Project {
+    Project::new()
+        .with(
+            "themes/words-theme.yml",
+            &format!("extends: default\nbase:\n  hyphens: {language}\n  text-align: justify\n"),
+        )
+        .with(
+            "doc.adoc",
+            &format!(
+                "= Title\n{IN_THEMES}:pdf-theme: words\n\n{}\n",
+                "Incomprehensibilities characterise counterrevolutionaries. ".repeat(12)
+            ),
+        )
+}
+
+/// The lines of the report about `base_hyphens`.
+fn about_hyphens(rendered: &Rendered) -> Vec<&str> {
+    rendered
+        .skipped()
+        .into_iter()
+        .filter(|line| line.contains("base_hyphens"))
+        .collect()
+}
+
+#[test]
+fn english_named_as_the_reference_names_it_renders() {
+    let rendered = hyphenated("en_us").render(&[]);
+
+    rendered.succeeded();
+    assert!(about_hyphens(&rendered).is_empty(), "{}", rendered.report);
+}
+
+#[test]
+fn a_language_the_reference_does_not_know_is_reported_and_the_pdf_written() {
+    let rendered = hyphenated("en-GB").render(&[]);
+
+    rendered.succeeded();
+    let report = about_hyphens(&rendered);
+    assert_eq!(report.len(), 1, "{}", rendered.report);
+    for expected in [
+        r#"theme key "base_hyphens" with value "en-GB", which means nothing to it"#,
+        "themes/words-theme.yml line 3",
+    ] {
+        assert!(
+            report[0].contains(expected),
+            "{expected}\nin\n{}",
+            report[0]
+        );
+    }
+}
+
+#[test]
+fn a_language_whose_words_are_not_divided_here_is_reported_once() {
+    let rendered = hyphenated("id").render(&[]);
+
+    rendered.succeeded();
+    let report = about_hyphens(&rendered);
+    assert_eq!(report.len(), 1, "{}", rendered.report);
+    for expected in ["words are not divided", "themes/words-theme.yml line 3"] {
+        assert!(
+            report[0].contains(expected),
+            "{expected}\nin\n{}",
+            report[0]
+        );
+    }
+}
+
 #[test]
 fn a_theme_file_on_the_command_line_is_in_the_document_s_themes_directory() {
     // As in the reference, where `--theme` is `-a pdf-theme=` and a `.yml`

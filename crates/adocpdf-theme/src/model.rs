@@ -48,7 +48,17 @@ pub(crate) fn theme(reader: &Reader<'_>, asked: &Page) -> Result<Theme, InvalidP
         .alignment
         .or_else(|| reader.alignment("base_text_align"))
         .unwrap_or(Alignment::Left);
-    typography.hyphenation = reader.read("base_hyphens", hyphenation).flatten();
+    typography.hyphenation = match reader.read("base_hyphens", hyphenation) {
+        Some(Hyphens::In(tag)) => Some(tag),
+        Some(Hyphens::Undivided(name)) => {
+            reader.note(
+                "base_hyphens",
+                format!("{name:?}, a language whose words are not divided here"),
+            );
+            None
+        }
+        Some(Hyphens::Not) | None => None,
+    };
 
     Ok(Theme::new(geometry(reader, asked, &plain)?, typography)
         .with_background(page_color(reader, "page_background_color"))
@@ -112,18 +122,79 @@ fn page_margins(value: &Value) -> Option<Margins> {
     page::margins(&sides)
 }
 
-/// The language words are divided by, where they are.
-#[allow(
-    clippy::option_option,
-    reason = "not dividing words is an answer, and not the same as a value that is none"
-)]
-fn hyphenation(value: &Value) -> Option<Option<LanguageTag>> {
-    match value {
-        Value::Bool(false) => Some(None),
-        Value::Bool(true) => Some(LanguageTag::new("en").ok()),
-        Value::Text(tag) => LanguageTag::new(&tag.replace('_', "-")).ok().map(Some),
-        _ => None,
-    }
+/// How a theme asks for words to be divided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Hyphens {
+    /// In this language.
+    In(LanguageTag),
+    /// Not at all.
+    Not,
+    /// In a language the engine has no patterns for, by the reference's name.
+    Undivided(&'static str),
+}
+
+/// The languages of `text-hyphen` 1.5.0, which the reference divides words
+/// with, and the engine's name for each. Where the engine has no patterns
+/// there is none.
+const LANGUAGES: [(&str, Option<&str>); 36] = [
+    ("ca", Some("ca")),
+    ("cs", Some("cs")),
+    ("da", Some("da")),
+    ("de", Some("de")),
+    ("de1", Some("de")),
+    ("de2", Some("de")),
+    ("en_uk", Some("en-gb")),
+    ("en_us", Some("en-us")),
+    ("es", Some("es")),
+    ("et", Some("et")),
+    ("eu", None),
+    ("fi", Some("fi")),
+    ("fr", Some("fr")),
+    ("ga", None),
+    ("hr", Some("hr")),
+    ("hsb", None),
+    ("hu", Some("hu")),
+    ("hu1", Some("hu")),
+    ("hu2", Some("hu")),
+    ("ia", None),
+    ("id", None),
+    ("is", Some("is")),
+    ("it", Some("it")),
+    ("la", Some("la")),
+    ("lt", Some("lt")),
+    ("mn", Some("mn")),
+    ("ms", None),
+    ("nl", Some("nl")),
+    ("no", Some("no")),
+    ("no1", Some("no")),
+    ("no2", Some("no")),
+    ("pl", Some("pl")),
+    ("pt", Some("pt")),
+    ("ru", Some("ru")),
+    ("sk", Some("sk")),
+    ("sv", Some("sv")),
+];
+
+/// The language words are divided in, read as the reference reads it: text
+/// in any case, with a hyphen for an underscore, and `en`, nothing or any
+/// value but text and `false` for `en_us`. A name `text-hyphen` does not
+/// have is none, as the reference stops there.
+fn hyphenation(value: &Value) -> Option<Hyphens> {
+    let name = match value {
+        Value::Bool(false) => return Some(Hyphens::Not),
+        Value::Text(name) => name.trim().replace('-', "_").to_ascii_lowercase(),
+        _ => String::new(),
+    };
+    let name = if name.is_empty() || name == "en" {
+        "en_us"
+    } else {
+        name.as_str()
+    };
+    let (known, engine) = LANGUAGES.iter().find(|(known, _)| *known == name)?;
+    Some(match engine {
+        Some(tag) => Hyphens::In(LanguageTag::new(tag).ok()?),
+        None => Hyphens::Undivided(known),
+    })
 }
 
 fn look(reader: &Reader<'_>) -> Look {
@@ -541,6 +612,7 @@ mod tests {
     use adocpdf_core::style::{FontStyle, LineStyle};
 
     use super::*;
+    use crate::reader::Meaningless;
     use crate::settings::File;
     use crate::{library, yaml};
 
@@ -764,5 +836,86 @@ mod tests {
         assert_eq!((rule.color, rule.width), (RED, pt(3.0)));
         assert_eq!(rule.style, LineStyle::Double);
         assert_eq!(look.thematic_break.padding.top, pt(1.0));
+    }
+
+    /// The language words are divided in under a theme that extends the
+    /// default and sets `base_hyphens` to `value`, and what is reported of
+    /// it.
+    fn hyphens(value: &str) -> (Option<String>, Vec<Meaningless>) {
+        let mut settings = library::settings("default").unwrap();
+        settings
+            .read(
+                &yaml::read(&format!("base:\n  hyphens: {value}\n"))
+                    .unwrap()
+                    .unwrap(),
+                &File {
+                    name: Rc::from("my-theme.yml"),
+                    ships: false,
+                    literal: false,
+                },
+                &mut crate::budget::Budget::default(),
+            )
+            .unwrap();
+        let reader = Reader::new(&settings);
+        let theme = theme(&reader, &Page::default()).unwrap();
+        let language = theme
+            .typography()
+            .hyphenation
+            .as_ref()
+            .map(|tag| tag.as_str().to_owned());
+        (language, reader.into_meaningless())
+    }
+
+    #[test]
+    fn a_language_is_read_as_the_reference_s_hyphenation_library_names_it() {
+        for (value, language) in [
+            ("en_us", "en-us"),
+            ("EN-US", "en-us"),
+            ("en", "en-us"),
+            ("''", "en-us"),
+            ("true", "en-us"),
+            // Anything but text is the document's language, which is English.
+            ("12", "en-us"),
+            ("en_uk", "en-gb"),
+            ("de1", "de"),
+            ("de2", "de"),
+            ("hu1", "hu"),
+            ("no2", "no"),
+            ("pt", "pt"),
+            ("sv", "sv"),
+        ] {
+            let (read, reported) = hyphens(value);
+            assert_eq!(read.as_deref(), Some(language), "{value}");
+            assert_eq!(reported, [], "{value}");
+        }
+    }
+
+    #[test]
+    fn false_divides_no_word() {
+        assert_eq!(hyphens("false"), (None, vec![]));
+    }
+
+    #[test]
+    fn a_language_the_reference_does_not_know_is_reported_and_the_inherited_kept() {
+        for value in ["en-GB", "pt_BR", "xx", "en_gb"] {
+            let (read, reported) = hyphens(value);
+            assert_eq!(read, None, "{value}");
+            let keys: Vec<_> = reported
+                .iter()
+                .map(|key| (key.key.as_str(), key.place.line, key.why.is_none()))
+                .collect();
+            assert_eq!(keys, [("base_hyphens", 2, true)], "{value}");
+        }
+    }
+
+    #[test]
+    fn a_language_the_engine_cannot_divide_is_accepted_and_reported_once() {
+        for value in ["eu", "ga", "hsb", "ia", "id", "ms"] {
+            let (read, reported) = hyphens(value);
+            assert_eq!(read, None, "{value}");
+            assert_eq!(reported.len(), 1, "{value}");
+            let why = reported[0].why.as_deref().unwrap_or_default();
+            assert!(why.contains("words are not divided"), "{value}: {why}");
+        }
     }
 }

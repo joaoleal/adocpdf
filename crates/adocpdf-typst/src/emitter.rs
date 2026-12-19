@@ -986,7 +986,8 @@ impl Emitter<'_> {
     /// No face but those named is ever used for a character, words are divided
     /// only in a language the theme names, and letters are never drawn as one:
     /// the reference does none of these, and the first would let a document
-    /// look different where other fonts are at hand.
+    /// look different where other fonts are at hand. The engine takes a
+    /// language and its region apart, so `en-us` is `en` in `US`.
     ///
     /// `linebreaks: "simple"` fills each line in turn, as the reference does,
     /// justified or not. It is asked for explicitly: left to itself, the
@@ -1006,10 +1007,14 @@ impl Emitter<'_> {
              costs: (orphan: {avoidance}%, widow: {avoidance}%))",
             listed(&self.styles.arguments(&typography.text, false)),
             language.is_some(),
-            language.map_or_else(String::new, |tag| format!(
-                ", lang: {}",
-                string_literal(tag.as_str())
-            )),
+            language.map_or_else(String::new, |tag| match tag.as_str().split_once('-') {
+                Some((lang, region)) => format!(
+                    ", lang: {}, region: {}",
+                    string_literal(lang),
+                    string_literal(&region.to_ascii_uppercase())
+                ),
+                None => format!(", lang: {}", string_literal(tag.as_str())),
+            }),
         );
         let _ = writeln!(
             self.out,

@@ -595,6 +595,41 @@ base:
   `a_value_that_means_nothing_is_named_and_the_theme_keeps_its_own`,
   `what_an_author_s_theme_asks_for_in_vain_is_reported_with_its_place`
 
+### A language the reference does not know
+
+```yaml
+extends: default
+base:
+  hyphens: en-GB
+```
+
+- **Asciidoctor PDF:** stops with `cannot load such file --
+  text/hyphen/language/en_gb` and writes no PDF. So do `pt_BR` and `xx`.
+- **Ours:** the key is reported with its file and line, the value inherited
+  is kept, which in the default theme divides no word, and the PDF is
+  written
+- **Why:** as for any other value that means nothing: a mistake in a theme
+  should be reported, and the rest of the document still printed.
+- **Approved:** 2026-12-19. **Test:**
+  `a_language_the_reference_does_not_know_is_reported_and_the_pdf_written`,
+  `a_language_the_reference_does_not_know_is_reported_and_the_inherited_kept`
+
+### Six languages are not divided
+
+```yaml
+extends: default
+base:
+  hyphens: id
+```
+
+- **Asciidoctor PDF:** divides words in `eu`, `ga`, `hsb`, `ia`, `id` and
+  `ms`
+- **Ours:** divides no word in them, and reports it once
+- **Why:** the layout engine has no rules for dividing words in these six.
+- **Approved:** 2026-12-19. **Test:**
+  `a_language_whose_words_are_not_divided_here_is_reported_once`,
+  `a_language_the_engine_cannot_divide_is_accepted_and_reported_once`
+
 ### Helvetica, Times and Courier are embedded stand-ins
 
 ```yaml
@@ -1051,6 +1086,11 @@ missing content of lists and captions.
 | `fix-callouts-and-list-markers` | callouts print as plain digits, and their list has bullets; numerals and bullets do not change with depth; numeral styles, negative and reversed counts; `[ordered]` and `[unordered]` description lists; text that runs off the page; a verse line that begins with formatting is joined to the one before, and indents and tabs of a verse are lost |
 | `fix-captions-titles-and-outline` | captions and their numbers; the lead paragraph of a preamble; formatting in the titles of the preface and the contents; the outline's title, depth and open entries; how the PDF opens |
 | `theme-running-content` | what headers and footers say; `noheader`, `pdf-folio-placement`; columns, side margins, indented sections, breaks before parts and chapters |
+
+### Where words are divided
+
+The points at which words are divided have not been compared with Asciidoctor
+PDF's, which uses other rules for each language.
 
 ### Theme keys that wait for a construct
 
