@@ -12,9 +12,13 @@
 
 ## 2. The footer
 
-- [ ] 2.1 Place the footer's text as the reference does, for each alignment
+- [x] 2.1 Place the footer's text as the reference does, for each alignment
       (design D2). Verified by the base theme's footer in the reference
       corpus, and by a centred footer of the default theme.
+      The reference document `stand-ins` keeps its footer now, and
+      `page_numbers.rs` holds a centred and a bottom footer of the default
+      theme to 833.44 and 839.26 points, read from the reference. The
+      default theme's own footer is set exactly as before.
 
 ## 3. Middle dots
 

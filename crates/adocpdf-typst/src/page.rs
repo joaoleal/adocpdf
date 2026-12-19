@@ -9,7 +9,7 @@ use adocpdf_core::theme::Theme;
 use adocpdf_domain::document_plan::{PageMark, PageStart, Pagination};
 
 use crate::markup::string_literal;
-use crate::style::{Styles, color, half_leading, listed, points, strokes_across};
+use crate::style::{Arguments, Styles, color, half_leading, listed, points, strokes_across};
 
 /// What stands between the dots of the contents and a page number: a space a
 /// quarter as large as the dots. No key of a theme changes it, in Asciidoctor
@@ -93,30 +93,59 @@ const DIVISIONS: &str = "\
 }
 ";
 
+/// The room the footer's text has, of the `height` below its rule, and how
+/// its letters are set. The room is measured once, as Asciidoctor PDF
+/// measures it: with the base font at the base size and the footer's line
+/// height, the leading and the font's gap above a line are taken off. The line
+/// is as tall as its letters reach, without that gap.
+fn footer_text(
+    look: &FooterLook,
+    around: &TextStyle,
+    styles: &Styles<'_>,
+    height: f64,
+) -> (f64, Arguments) {
+    let style = around.changed(&look.text);
+    let base = TextStyle {
+        line_height: style.line_height,
+        ..around.clone()
+    };
+    let room = styles
+        .reach(around)
+        .line_gap
+        .mul_add(around.size.points(), base.leading());
+    let inside = height - look.padding.top.points() - look.padding.bottom.points() - room;
+    let reach = styles.reach(&style);
+    let size = style.size.points();
+    let mut letters = styles.arguments(&style, false);
+    for (name, value) in &mut letters {
+        match *name {
+            "top-edge" => *value = points(reach.ascent * size),
+            "bottom-edge" => *value = points(-reach.descent * size),
+            _ => {}
+        }
+    }
+    (inside, letters)
+}
+
 /// The foot of a page, as an expression that draws it in the margin below the
 /// text, measured from the foot of the page upwards.
 ///
-/// The rule lies along the top edge, half of it on either side.
+/// The rule lies along the top edge, half of it on either side. The text is
+/// placed as Asciidoctor PDF places it: in a box below the padding and half the
+/// rule, as tall as the footer less those and less the room a line of the
+/// document's base text takes above and below itself at the footer's line
+/// height. In the box the line is as tall as its letters reach, without the
+/// gap its font asks for between lines, and stands at the top, in the middle
+/// or at the bottom.
 fn foot(look: &FooterLook, start: PageStart, around: &TextStyle, styles: &Styles<'_>) -> String {
-    let style = around.changed(&look.text);
     let border = look.border.map_or(0.0, |rule| rule.width.points()) / 2.0;
-    let half = half_leading(&style);
     let padding = look.padding;
     let height = look.height.points();
-    let taken = padding.top.points() + padding.bottom.points() + border + half + half;
-    let inside = height - taken;
-    let reach = styles.reach(&style);
-    // One line, whose leading is in the place it has and not in the line.
-    let alone = TextStyle {
-        line_height: Factor::ONE,
-        ..style.clone()
-    };
-    let (vertical, shift) = match look.alignment {
-        VerticalAlignment::Top => ("top", 0.0),
-        // The reference lowers what it centres by half of what reaches below
-        // the line.
-        VerticalAlignment::Middle => ("horizon", reach.descent * style.size.points() / 2.0),
-        VerticalAlignment::Bottom => ("bottom", 0.0),
+    let (inside, letters) = footer_text(look, around, styles, height - border);
+    let vertical = match look.alignment {
+        VerticalAlignment::Top => "top",
+        VerticalAlignment::Middle => "horizon",
+        VerticalAlignment::Bottom => "bottom",
     };
     // With a background both it and the rule span the page, and not only the
     // text.
@@ -154,10 +183,10 @@ fn foot(look: &FooterLook, start: PageStart, around: &TextStyle, styles: &Styles
         first_page(start, PageMark::Footer),
         points(height),
         points(padding.left.points()),
-        points(padding.top.points() + border + half + shift),
+        points(padding.top.points() + border),
         points(padding.left.points() + padding.right.points()),
         points(inside),
-        listed(&styles.arguments(&alone, false)),
+        listed(&letters),
     )
 }
 

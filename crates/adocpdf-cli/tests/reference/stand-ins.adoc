@@ -1,7 +1,6 @@
 = Helvetica and Courier
 :pdf-theme: base
-// The base theme's footer is centred, which is an open problem of its own.
-:nofooter:
+// The base theme centres its footer, in Helvetica.
 
 // Set in the stand-ins, which must be as wide as Adobe's metrics say and kern
 // each pair as they do: a run of pairs makes a small error a large one.

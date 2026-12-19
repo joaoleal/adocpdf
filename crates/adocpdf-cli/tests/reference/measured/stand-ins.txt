@@ -11,3 +11,5 @@ text 1 36.00 313.82 35.35 12.00 Helvetica 000000 "Code: "
 text 1 71.35 313.82 194.40 12.00 Courier 000000 "AVAVAVAVAV ToToToToTo ±µ·÷¯"
 text 1 265.75 313.82 47.84 12.00 Helvetica 000000 " in a line."
 text 1 36.00 341.50 388.91 12.00 Helvetica 000000 "An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk."
+shape 1 36.00 811.89 523.28 0.00 stroke 000000 0.50
+text 1 553.72 827.28 5.56 10.00 Helvetica 000000 "1"
