@@ -17,7 +17,7 @@ code delivers is worse than no document, so the promise is tested.
 
 | Column | Meaning |
 |---|---|
-| **Parser** | Whether `asciidoc-parser` 0.29.19 supports it. It supports nearly everything: its conformance suite mirrors the official language documentation with 1133 verified claims across all sixteen chapters. A gap below is almost always a *rendering* gap. |
+| **Parser** | Whether `asciidoc-parser` 0.32.0 supports it. It supports nearly everything: its conformance suite mirrors the official language documentation across all sixteen chapters. A gap below is almost always a *rendering* gap. |
 | **Status** | `honoured` — rendered. `partial` — rendered incompletely, with what is missing named. `scheduled` — reported as skipped, and planned. `never` — reported as skipped, and not planned, with a reason. |
 | **Tier** | Which change honours it. Tiers 1 and 2 are done. |
 | **Sample** | Minimal source proving the claim, with `\n` for a line break. Required for `honoured` and `partial`; `—` otherwise. |
@@ -112,11 +112,11 @@ included (`+++&lt;+++` prints `&lt;`), but a passthrough that names its own
 substitutions, as in `pass:q[*x*]`, does not have them applied. Its text is set
 as written and it is reported. Tier 3 revisits it.
 
-**A reference in an attribution cannot be escaped.** In a quote's attribution
-or citation title, and in a title set with `:doctitle:`, `\&#167;` prints `§`,
-and so does a reference inside a passthrough. The parser hands those over as
-finished strings, in which an escaped reference and a real one look the same.
-In body text an escape works.
+**A reference in a title set with `:doctitle:` cannot be escaped.** There,
+`\&#167;` prints `§`, and so does a reference inside a passthrough. The parser
+hands that title over as a finished string, in which an escaped reference and a
+real one look the same. In body text, and in a quote's attribution and citation
+title, which are read from the parser's tree, an escape works.
 
 **A reference in an attribute's value is the character it names**, whether the
 attribute is predefined, as `{nbsp}` is, or the document's own, as `:co:
@@ -357,8 +357,9 @@ yet (`front-cover-image`, `title-logo-image`, `page-background-image`,
 **Section numbering** follows Asciidoctor PDF rather than the parser. A special
 section, meaning one with a style such as `[preface]` or `[glossary]`, takes no
 number and uses none up unless the document says `:sectnums: all`; a manual
-page's name and synopsis sections are treated the same way. The parser numbers
-special sections like any other, so the numbers are counted here.
+page's name and synopsis sections are treated the same way. The parser agrees
+about special sections, but not about a manual page, a part, or a section
+under an unnumbered one, so the numbers are counted here.
 
 Letters of appendices run through the whole document, so a subsection of an
 appendix in a chapter is `A.1.`. A numbered section inside an unnumbered one, or
@@ -444,12 +445,17 @@ footnote bodies properly.
 **Inline anchor** is not honoured yet, and it prints nothing: it marks a place.
 In body text the report names it by its id, so the id is not lost.
 
-**Inside an attribution nothing is reported.** In a quote's attribution or
-citation title, and in a title set with `:doctitle:`, an anchor disappears
-without a report. So do a role or an id on a span, where a link points, an
-image and a footnote's body; the text a reader would see is kept, unstyled. The
-parser hands those over as finished strings, with nothing left to say what was
-there.
+**A quote's attribution and citation title are read as body text is.** Their
+formatting reaches the page, and an anchor, a role or an id on a span, a link,
+an image or a footnote in them is reported, with the text a reader would see
+kept. An unquoted value in the block's attribute list, as in
+`[quote, *Ann* Lee]`, has no substitutions applied, so it is set as written.
+
+**Inside a title set with `:doctitle:` nothing is reported.** An anchor
+disappears without a report, and so do a role or an id on a span, where a link
+points, an image and a footnote's body; the text a reader would see is kept,
+unstyled. The parser hands that title over as a finished string, with nothing
+left to say what was there.
 
 ## Tables
 
@@ -506,13 +512,12 @@ without being opened, since reading one could wait for ever. The same holds
 for the output, which may otherwise be a regular file or a new one.
 
 Second, a document is refused if the parser fails abruptly while reading it.
-The two cases found by fuzzing `asciidoc-parser` 0.29, an inline `image:`
-macro with no target and a block attribute list combining `%` shorthands, were
-fixed in 0.31.3, and both documents now render. One case is known in 0.31.3,
-and only in a debug build: a document title with non-ASCII text before an
-attribute that is not set, such as `= Café {version}`, trips an internal
-assertion. A debug build refuses that document; the released binary, where the
-assertion is compiled out, renders it and reports the missing attribute. It reads nothing in the source — attribute
+No such case is known. The two found by fuzzing `asciidoc-parser` 0.29, an
+inline `image:` macro with no target and a block attribute list combining `%`
+shorthands, were fixed in 0.31.3. The one found in 0.31.3, in a debug build
+only, a document title with non-ASCII text before an attribute that is not set,
+such as `= Café {version}`, was fixed in 0.32.0. Each of those documents now
+renders. The renderer reads nothing in the source — attribute
 references are substituted before macros, so no rule about the source text
 could predict a failure — and catches it at the parse call instead, reporting
 an ordinary error that names the document and says the parser, not the

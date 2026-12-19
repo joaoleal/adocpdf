@@ -2,16 +2,17 @@
 
 ## 1. Baseline on 0.31.3
 
-- [ ] 1.1 Add to the characterisation corpus, on the unmodified tree, a
+- [x] 1.1 Add to the characterisation corpus, on the unmodified tree, a
       formatted attribution in each spelling (a `--` line, a single-quoted and
       an unquoted value), an escaped reference and an anchor in an
       attribution line, and counters and footnotes in a list (the four rows of
       the open problem "Counted too often by the parser"). *Verified by:* the
       characterisation test passes on 0.31.3 with the new expected files.
+      *Outcome:* added as `formatted-attributions` and `counters-in-lists`.
 
 ## 2. Build on 0.32.0
 
-- [ ] 2.1 Pin `asciidoc-parser = "=0.32.0"` and move `fuzz/Cargo.lock` to it.
+- [x] 2.1 Pin `asciidoc-parser = "=0.32.0"` and move `fuzz/Cargo.lock` to it.
       Migrate `crates/adocpdf-asciidoc` (design §1, §2): the renames, the
       `Document` lifetime, the warning fields, the `PlainTextRenderer`
       signatures and a `render_stem` override, and a wildcard arm on each
@@ -21,10 +22,18 @@
       upstream fix changes it; each such difference is committed on its own
       with its reason, and any that moves away from Asciidoctor PDF is listed
       for the user rather than accepted.
+      *Outcome:* two workarounds failed their tests at the pin and went with
+      it, so 3.2 and 3.3 are done in this commit: `span_roles` reported a
+      quoted role twice once upstream put it in `Styled::roles`, and the
+      known-crash record's sample stopped being refused. The only corpus
+      difference is `counters-in-lists`, which is the #1497 fix, explained in
+      the same commit; keeping the commit green meant not splitting it out.
+      `rpds` 1.2.1, `archery` 1.2.3 and `triomphe` 0.1.17 arrive with
+      0.32.0, licensed `MIT`, `MIT` and `MIT OR Apache-2.0`.
 
 ## 3. Remove the workarounds 0.32.0 makes unnecessary
 
-- [ ] 3.1 Map a quote's attribution and citation title from
+- [x] 3.1 Map a quote's attribution and citation title from
       `attribution_inlines()` and `citetitle_inlines()` through
       `map_attribution` (design §3). Rewrite
       `every_spelling_of_an_attribution_is_plain_text`,
@@ -40,27 +49,39 @@
       tests pass; the corpus difference for attributions is committed with
       this change and its reason; `PROPTEST_CASES=50000 cargo test -p
       adocpdf-asciidoc --lib properties::` passes.
-- [ ] 3.2 Read inline roles from `Styled::roles` (design §5). *Verified by:*
+      *Outcome:* `PlainTextRenderer` could not be deleted: author names and
+      addresses, and `:doctitle:`, still come only as rendered strings. The
+      renderer tests stay, renamed to say so, and a new test reads each
+      construct in an attribution against the same line as a paragraph. The
+      corpus shows formatting kept, the escape literal and the anchor
+      reported. Emphasis in the italic attribution line now sets upright,
+      which is listed under "Not decided yet". Properties pass at 50,000
+      cases in debug and release.
+- [x] 3.2 Read inline roles from `Styled::roles` (design §5). *Verified by:*
       `a_role_is_read_however_the_author_spells_it` and the other role tests
       pass unchanged (`git diff` shows no change to them), and the roles
       corpus is byte-identical.
-- [ ] 3.3 Delete `[span_slice_debug_assertion]` from
+- [x] 3.3 Delete `[span_slice_debug_assertion]` from
       `fuzz/known-crashes.toml` and expect zero entries in `known_crashes.rs`.
       Rewrite `a_title_that_trips_a_debug_assertion_upstream_does_not_escape`
       to assert that each sample renders and reports the missing attribute at
       the reference's line and column. Update the doc comment on `contain`.
       *Verified by:* `cargo test -p adocpdf-asciidoc` in the debug profile
       and `cargo test -p adocpdf-asciidoc --release --test parser_refusal`.
-- [ ] 3.4 Add end-to-end tests for counters in description-list terms and in
+- [x] 3.4 Add tests for counters in description-list terms and in
       an attached block's title, and footnotes in an attached block's title
       (design §7). *Verified by:* they pass on 0.32.0 and fail on 0.31.3
       (checked by temporarily reverting the pin, not committed).
-- [ ] 3.5 Restate the reasons in `numbering.rs` and `watch_numbering` (design
+      *Outcome:* written in `adocpdf-asciidoc/tests/item_contents.rs`, beside
+      the other counter tests, against the real parser; the outline there is
+      what reaches the page. On 0.31.3 they print 2 and 6, `T 2`, and `[2]`
+      and `[3]`.
+- [x] 3.5 Restate the reasons in `numbering.rs` and `watch_numbering` (design
       §4). *Verified by:* `tests/section_numbering.rs` passes unchanged.
 
 ## 4. Docs
 
-- [ ] 4.1 Update `docs/asciidoctor-pdf-differences.md`: remove the open
+- [x] 4.1 Update `docs/asciidoctor-pdf-differences.md`: remove the open
       problems that are fixed (escaped reference in an attribution line,
       memory with many attributes), and reduce "Counted too often by the
       parser" to what is left. Update `docs/asciidoc-support.md` (the parser

@@ -160,8 +160,9 @@ naming a known case.
 
 ### 7. Counters and footnotes in lists
 
-No code changes: the parser evaluates each once. End-to-end tests in
-`adocpdf-cli` pin three of the four rows of the open-problem table, at the
+No code changes: the parser evaluates each once. Tests in
+`adocpdf-asciidoc/tests/item_contents.rs`, against the real parser, pin three
+of the four rows of the open-problem table, at the
 values Asciidoctor PDF prints. On 0.31.3 each of them fails.
 
 The fourth row is left open. After a list, `[#id-{counter:n}]` above
