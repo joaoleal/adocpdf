@@ -211,57 +211,32 @@ a backslash before it SHALL appear as written, without the backslash.
 - **WHEN** the attribution line is `-- Ann &#167; & B`
 - **THEN** the page shows `Ann § & B`
 
-### Requirement: A run of marks is text
+### Requirement: A run of marks is read as the parser reads it
 
-Three or more underscores in a row that touch no letter, digit or other
-underscore, and five or more anywhere, SHALL appear as they were typed, every one
-of them, and SHALL begin or end no formatting. The same SHALL hold for `*`, `#`,
-backticks, `^` and `~`. It SHALL hold wherever body text is read, whatever else
-stands in the same paragraph.
+A run of underscores, `*`, backticks or `#` SHALL be read as the parser reads
+it: each pair of marks it finds is a span, and what the pair encloses is the
+span's text. No run SHALL be turned back into text by a later step. Runs of `^`
+and `~` SHALL print as Asciidoctor PDF prints them.
 
-#### Scenario: A blank to fill in
+#### Scenario: Six underscores between words
 
-- **WHEN** a paragraph is `w1 ______ w2`, or has any other number of underscores
-  from three up
-- **THEN** the page shows the same number between the two words
+- **WHEN** a paragraph is `w1 ______ w2`
+- **THEN** the page shows `w1 __ w2`, the first underscore in italics
 
-#### Scenario: Several blanks on a line
+#### Scenario: Six of another mark between words
 
-- **WHEN** a paragraph is `Name: ______, date: ____` or `(______) and ___`
-- **THEN** the page shows it as typed, with nothing in italics
+- **WHEN** a paragraph is `w1 ****** w2`, ``w1 `````` w2`` or `w1 ###### w2`
+- **THEN** the page shows two of the marks between the words
 
-#### Scenario: Formatting is still read
+#### Scenario: Tildes
 
-- **WHEN** a paragraph is `w ______ _a_ and __b__ and *______* t`
-- **THEN** `a` and `b` are in italics, the second run is bold, and both runs are
-  whole
+- **WHEN** a paragraph is `w1 ~~~~~~ w2`
+- **THEN** the page shows `~~` between the words, in a subscript
 
-#### Scenario: A run that touches a letter
+#### Scenario: Marks as typed
 
-- **WHEN** a paragraph is `Signature______ a______b ______c`
-- **THEN** the page shows it as typed
-
-#### Scenario: A short run that touches a letter
-
-- **WHEN** a paragraph is `___a___`
-- **THEN** it is read as markup, and the page shows `a` in italics with one
-  underscore on each side
-
-#### Scenario: Other marks
-
-- **WHEN** six of `*`, `#`, backtick, `^` or `~` stand between two words
-- **THEN** the page shows all six
-
-#### Scenario: One or two underscores
-
-- **WHEN** a paragraph is `__ a __` or `w1 __ w2`
-- **THEN** the first is `a` in italics and the second is shown as typed
-
-#### Scenario: A run with an attribute list
-
-- **WHEN** a paragraph contains `[.red]______`
-- **THEN** the page shows six underscores
-- **AND** the report names the role, which has nothing to apply to
+- **WHEN** a paragraph is `w1 +______+ w2`
+- **THEN** the page shows all six underscores
 
 ### Requirement: A cross-reference in an attribution shows its target
 

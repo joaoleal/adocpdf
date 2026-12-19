@@ -2,15 +2,16 @@
 
 The user compared small cases side by side and decided them, in two rounds. Most
 are to print what Asciidoctor PDF prints, and a few what neither program prints
-today: `w1 ______ w2` loses four of its six underscores here and all six there, and
-a title with an escaped reference shows a backslash here and `&amp;#167;` there.
+today: a title with an escaped reference shows a backslash here and `&amp;#167;` there.
 The second round also showed that a title set with `:doctitle:` has no formatting
 here at all, and that the PDF has no title among its properties.
 
 ## What Changes
 
-- **A run of underscores is text.** All of them are printed, and so are runs of `*`,
-  `#`, backticks, `^` and `~`; five or more also where they touch a letter.
+- **A run of marks stays as the parser reads it.** `w1 ______ w2` prints
+  `w1 __ w2`, the first underscore in italics, where the reference prints none;
+  so for runs of `*`, backticks and `#`. This is kept on purpose. Runs of `^` and
+  `~` already match the reference and are left alone.
 - **A title set with `:doctitle:` is a title like any other**, with formatting, and
   with text between plus signs as typed.
 - **The PDF's properties have the title.**

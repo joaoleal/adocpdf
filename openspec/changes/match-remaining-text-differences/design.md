@@ -12,7 +12,7 @@ printed by a small program around the parser.
 | 11 | the same on a listing, `:d: {deg}`, `:s: pass:[&#167;]` | `&#176; &#167;` | `° §` | here |
 | 12 | `:x: \&hellip;`, `{x}` | `\&hellip;` | `&hellip;` | here |
 | 13 | `[subs=none]`, `NOTE: Written in {cpp}` | `Written in C++` | `Written in {cpp}` | **parser** |
-| 14 | `w1 ______ w2` | 2 underscores | none | here; **decided: 6** |
+| 14 | `w1 ______ w2` | 2 underscores | none | **decided: keep ours** (D3) |
 | 15 | `-- Acme,Inc` | `Acme, Inc` | `Acme,Inc` | **parser** |
 | 16 | `-- Ann \&#167; B` | `Ann § B` | `Ann &#167; B` | here |
 | 17 | `-- <<bio>>` | `bio` | `[bio]` | here |
@@ -88,30 +88,20 @@ but keeps its backslash, which gives `Ann \§ B` as in the reference and leaves
 `[quote, Ann {co}]` at `Ann §`, which the user chose to keep. The parser does not
 say how a value was quoted; the attribute's span does.
 
-**D3. Runs of underscores, on the tree.** The parser reads `______` as `__`, `_`
-in italics, `__` and one more. A span knows its form, so its markers are known and
-nothing has to be looked up in the source.
+**D3. Runs of marks are read as the parser reads them.** Decided on 2026-12-19,
+in place of an earlier decision to print every mark of a run. The parser reads
+`______` as pairs of marks around text, and `w1 ______ w2` prints `w1 __ w2`, the
+first underscore in italics; so for `*`, backticks and `#`. Nothing is done here.
 
-1. Lay the paragraph out flat: each italic span's markers stand before and after
-   its content, marked as belonging to it.
-2. Find the runs, markers included: three or more underscores that touch no letter
-   or digit, and five or more wherever they stand.
-3. A span with a marker in such a run is no span: its markers become text and its
-   content stays where it is.
+Asciidoctor's quote substitutions run the constrained pass over the HTML the
+unconstrained pass already produced, so its pairs overlap and give
+`<em><em></em></em>`, which prints nothing. Asciidoctor's own documentation calls
+overlapping pairs unspecified, and the draft AsciiDoc specification forbids
+overlapping and empty spans. An author who wants the marks as typed writes
+`+______+`.
 
-`Name: ______, date: ____` comes from the parser as an italic `_` followed by an
-italic `, date: ___`. Both lose their markers to text, and the line is as typed.
-No string is scanned for structure: the step only takes structure away. A `pass`
-or an attribute's value is text already and never has a marker.
-
-The same is done for `*`, `#`, backticks, `^` and `~`, each by its own kind of span.
-`^` and `~` have one form, with one mark on each side.
-Five is the limit for runs in a word because markup never needs more than three
-marks in one place, as in `___a___`.
-
-An attribute list on such a span is reported, since its text has no span any more.
-In an attribution, which has no tree, our renderer does the same for a span whose
-content is underscores only.
+Runs of `^` and `~` are read by one pattern in both programs, with no overlap, and
+print the same; they are left alone.
 
 This applies wherever such an attribute is printed by itself: `:toc-title:`,
 `:note-caption:`, `:appendix-caption:`, `:revremark:`, an author's name. The user
@@ -172,7 +162,7 @@ The second also cuts `-- <<bio,Her life>>` in half. The cause is that the line i
 divided at `,` where Asciidoctor divides at `, `. In the
 third, a value's substitutions are special characters and attributes, and take out
 passthroughs as well, which Asciidoctor does only with macros. The fourth is not
-needed for the decided cases, only for the open problem under Risks. #1478 would give an attribution a
+needed: D3 keeps the parser's reading. #1478 would give an attribution a
 tree; with it, D1 is still needed for attributes' values.
 
 Case 22 could be done here by writing `{plus}` for the plus signs of a value before
@@ -333,9 +323,8 @@ place. A conditional that holds is already right in both.
   decoder yields characters, and never looks at one twice. The module `properties`
   in `inline.rs` is extended: no text of such marks loses or gains a character,
   and no reference decodes to structure.
-- **Structure never in-band.** D3 moves markers from the tree to text, never from
-  text to the tree. `&amp;` is not structure; it is how the parser's strings
-  already say "this was typed".
+- **Structure never in-band.** `&amp;` is not structure; it is how the parser's
+  strings already say "this was typed".
 - **Injection.** D9 decodes a raw passthrough once and gives characters, never
   markup: `<strong>` stays text, and a decoded `<` or `*` is a character. D10 puts
   a tree in the place of text, and that tree is the mapped title, so nothing is
@@ -347,13 +336,6 @@ place. A conditional that holds is already right in both.
 
 - [Every reader of an attribute's value is touched by D1] → the type makes a
   forgotten one fail to compile.
-- [Italics beside a run can be lost: in `Name: ______, (_full_), date ____` the
-  parser takes `, (_full` as one span, so after D3 `_full_` is plain text with its
-  underscores] → no underscore is lost. The reference does put `full` in italics,
-  because it reads six underscores as two spans with nothing in them and leaves
-  none over. The parser leaves one over, which is the last line of "For the
-  parser". D3 works with either reading. The user accepts it as an open problem
-  until the parser is fixed.
 - [A title line in place of `:doctitle:` might change more than the title, such as
   where the header ends or what an author line is] → tests compare whole documents
   in both spellings, with and without a title line, an author and a blank line.
@@ -370,12 +352,11 @@ and liked the `§` removes the backslash.
 On 2026-12-17, in two rounds. Cases 9 to 13, 15 to 18 and 21 to 23 print what the
 reference prints. These differ from it:
 
-- **All underscores of `w1 ______ w2` are printed.** The reference prints none of
-  six, and two of eight. So for `*`, `#`, backticks, `^` and `~`: `w1 ****** w2`
-  prints nothing between the words there.
-- **Five or more in a row are text also where they touch a letter.** Example:
-  `Signature______` prints six here and none there; `a______b` six here and two
-  there. Three and four that touch a letter are read as there: `___a___`.
+- **Runs of marks: withdrawn on 2026-12-19.** The first round approved printing
+  every underscore of `w1 ______ w2`, and every mark of runs of `*`, `#`,
+  backticks, `^` and `~`, also five or more that touch a letter. The user
+  replaced that with D3: the parser's reading is kept, which differs from the
+  reference for `_`, `*`, backticks and `#`, and matches it for `^` and `~`.
 - **An escaped reference in a title set by `:doctitle:` is printed as typed.**
   `:doctitle: Ann \&#167; Bob` and `:doctitle: Ann +&#167;+ Bob` both print
   `Ann &#167; Bob`. The reference prints `Ann &amp;#167; Bob`, its double escape.
@@ -424,11 +405,8 @@ For `docs/asciidoctor-pdf-differences.md`, when this change lands.
 - **Out of "Open problems" or "Not decided yet":** cases 9 to 23, and italics or
   bold in a title set by `:doctitle:`; those that wait for the parser only when it
   is fixed.
-- **Into "Kept on purpose":** the four approved above.
-- **Into "Open problems":** formatting beside a run on the same line.
-  `Name: ______, (_full_), date ____` prints both blanks and `(_full_)` as typed;
-  the reference prints *full* in italics, and the first blank not at all. It waits
-  for the parser.
+- **Into "Kept on purpose":** the two approved above. Six underscores and runs
+  of other marks are there already, since 2026-12-19 (D3).
 - **Into "Kept on purpose":** those of the third and fourth rounds above, but the
   last.
 - **Into "Open problems":** `{doctitle}` by way of another attribute.

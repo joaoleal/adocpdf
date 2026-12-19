@@ -21,18 +21,10 @@
 
 ## 2. Runs of marks
 
-- [ ] 2.1 Print every run of underscores that stands alone, or is of five or more
-      (design D3). Verified by a table of every run of 1 to 24 underscores alone,
-      touching a letter on either side or both, between words, in brackets, in
-      bold, in code, in a title, a list item, a link's text and an attribution,
-      and by the lines with several runs in the spec.
-- [ ] 2.2 Do the same for `*`, `#`, backticks, `^` and `~`. Verified by the same table
-      for each, and by `___a___`, `**a**`, `##a##`, ``` ``a`` ```, `^a^` and `~a~` being
-      what they are today.
-- [ ] 2.3 State it as a property: for text of words, spaces, punctuation and runs
-      of each mark that stand alone, the page has the text as typed; and for any
-      text, the step leaves every character that is not a marker. Verified as in
-      1.5.
+- [x] 2.1 Keep the parser's reading of a run of marks (design D3). Verified by
+      `runs_of_marks.rs`: six underscores print two, the first in italics; six
+      `*`, backticks and `#` print two; six `~` print as the reference does; and
+      `+______+` prints all six.
 
 ## 3. The title
 
@@ -112,12 +104,12 @@ Each starts when a release of `asciidoc-parser` has the fix (design D8).
 
 - [ ] 7.1 Update `docs/asciidoc-support.md`: take out the limit on escapes in an
       attribution and the cases of `subs=attributes` that no longer differ; add
-      the run of underscores and `&nbsp;`; say that a code in `+++…+++` or
+      `&nbsp;`; say that a code in `+++…+++` or
       `pass:[…]` gives its character, where it now says `+++&lt;+++` prints
       `&lt;`. Verified by `support_inventory.rs`.
 - [ ] 7.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
-      differences and the user's answers. The four approved ones go into "Kept on
-      purpose", formatting beside a run into "Open problems". Verified by
+      differences and the user's answers. The two approved ones go into "Kept on
+      purpose". Verified by
       rendering each of the fifteen cases and of the third round's in both programs and finding what the
       file says, and by nothing under "Open problems" that this change fixes.
 - [ ] 7.3 Compare every expected file that changed with the reference's output.
