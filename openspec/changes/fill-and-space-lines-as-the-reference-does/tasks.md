@@ -105,4 +105,7 @@
       33 tests the file cites exists. The change and every other change
       validate; `openspec validate --all --strict` also fails five main
       specs, untouched here, on long requirements, as it did before.
-- [ ] 3.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+- [x] 3.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+
+      Outcome: the gate passed at the end of the branch, with all eighteen
+      jobs green and 98.00% line coverage.

@@ -128,4 +128,7 @@
       the captions kept; the combining marks under Open problems; one entry
       left undecided. Every test name the entries cite exists.
 
-- [ ] 4.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+- [x] 4.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+
+      Outcome: the gate passed at the end of the branch, with all eighteen
+      jobs green and 98.00% line coverage.

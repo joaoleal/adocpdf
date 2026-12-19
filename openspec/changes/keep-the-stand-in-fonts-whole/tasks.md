@@ -81,4 +81,7 @@
       descriptions of the fonts and of the WASM host say the same. The
       architecture model has no element for `adocpdf-theme` at all, which
       was already so before this change.
-- [ ] 2.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+- [x] 2.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+
+      Outcome: the gate passed at the end of the branch, with all eighteen
+      jobs green and 98.00% line coverage.

@@ -492,9 +492,9 @@ Words and words [.big]#bigger words# and more words, over several lines.
   points further from the one above, `big` text moves the top or the next
   paragraph by about 0.5 points, and a first line with bold Helvetica on it
   is 0.40 points lower, bold reaching higher with its line gap; its second
-  and later lines are not moved. A paragraph
-  in the face of the text around it, and inline code within a line of
-  prose under the default theme, are not moved.
+  and later lines are not moved (approved separately on 2026-12-19). A
+  paragraph in the face of the text around it, and inline code within a
+  line of prose under the default theme, are not moved.
 - **Why:** placing those two edges exactly needs a second pass of layout.
   The user chose one pass: "We don't need to follow prawn". The
   measurements are in design D3 of `fill-and-space-lines-as-the-reference-does`.

@@ -171,7 +171,10 @@ minus the reference, in points):
   paragraph bold or a word of it. Adobe's metrics give bold Helvetica a
   taller box than regular, so Prawn sets lines of it further apart, and so
   does this rule; but Prawn places a first line by the ascender alone,
-  which the two share.
+  which the two share. Only the first line moves: every later line is as
+  far from the one above as in the reference. The user approved this on
+  2026-12-19, and the reference comparison asserts it exactly in
+  `stand-ins.adoc`.
 
 A paragraph whose text is all in the face around it does not move, under
 either theme, and its markup is as before. Two things the prototype did not
