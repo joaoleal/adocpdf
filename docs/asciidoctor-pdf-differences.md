@@ -523,6 +523,43 @@ Words and words [.big]#bigger words# and more words, over several lines.
   number and the title are where the reference puts them.
 - **Approved:** 2026-12-17. **Test:** none
 
+### An admonition four deep has its label above its text
+
+```asciidoc
+[NOTE]
+====
+Level 1.
+
+[NOTE]
+=====
+Level 2.
+
+[NOTE]
+======
+Level 3.
+
+[NOTE]
+=======
+Level 4.
+=======
+======
+=====
+====
+```
+
+- **Asciidoctor PDF:** keeps the label in its column beside the text at
+  every level it can set. Past six levels on A4 it stops with
+  `Prawn::Errors::CannotFit` and writes no PDF
+- **Ours:** the outer three admonitions have the label column. From the
+  fourth in, the label is a line above the text, and the text is as wide
+  as the box. Ours renders at any depth
+- **Why:** the engine lays out nothing more than 64 elements deep, and the
+  emitter keeps a budget of 30 for boxes inside one another
+  (`DEEPEST` in `crates/adocpdf-typst/src/boxes.rs`). A box takes 5 and a
+  label column 4 more, so a fourth labelled admonition does not fit in it
+- **Approved:** 2026-12-19. **Test:**
+  `the_fourth_admonition_inside_one_another_has_its_label_above_its_text`
+
 ### A box in a box, divided by a page
 
 ```asciidoc

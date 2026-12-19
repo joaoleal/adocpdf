@@ -195,13 +195,24 @@ The user decided these on 2026-12-19 (design D11).
       failed without it and passes with it. No test or packaging step
       covered the licence files before; nothing packages a release yet,
       and `LICENSING.md`'s list for releases names the new file.
-- [ ] 4.3 Rewrite `blocks_nested_beyond_what_can_be_boxed_still_have_their_text`
+- [x] 4.3 Rewrite `blocks_nested_beyond_what_can_be_boxed_still_have_their_text`
       to nest blocks a document could hold: examples, sidebars, quotations
       and lists, deep enough to pass what can be boxed. Its innermost text
       fits its line. Verified by the assertion holding on whole lines of
       the page, and by the nesting passing the boxing budget.
-- [ ] 4.4 Record as approved that ours keeps an admonition's label column
+- [x] 4.4 Record as approved that ours keeps an admonition's label column
       for the outer three admonitions only, and pin it at depth four.
       Verified by a test that the fourth admonition's label is above its
       text, and the third's beside its text.
+
+      Outcome, 2026-12-19:
+      - The nested test now holds an example, a sidebar, a list, a
+        quotation, an example, a sidebar, a note and a quotation. Five of
+        the eight are boxed. Each level's text and "Innermost." are whole
+        lines of the page. Asciidoctor PDF renders the same document.
+      - The old fixture never fitted: "innermost." is 54.5 pt, and the
+        place it was in is 48.74 pt. It passed only because `Page::text`
+        joins runs with nothing between them.
+      - The depth-four test pins the label column of the outer three
+        admonitions and the label above the fourth's text.
 - [ ] 4.5 Run the gate. Verified by `scripts/ci/gate.sh` passing.

@@ -452,21 +452,107 @@ fn a_theme_sets_the_markers_of_lists_and_not_their_text() {
     assert!(y("Two") - y("One") > 50.0, "the items are further apart");
 }
 
+/// Blocks inside one another as a long guide might hold them: an example
+/// with a sidebar, a list in it, a quotation in an item, and so on down to a
+/// note, eight levels in all. The engine can box only so many inside one
+/// another, and this is more than that.
+const NESTED: &str = "\
+====
+Level 1.
+
+****
+Level 2.
+
+* Level 3.
++
+____
+Level 4.
+
+=====
+Level 5.
+
+*****
+Level 6.
+
+[NOTE]
+======
+Level 7.
+
+______
+Level 8.
+
+Innermost.
+______
+======
+*****
+=====
+____
+****
+====
+";
+
 #[test]
 fn blocks_nested_beyond_what_can_be_boxed_still_have_their_text() {
-    // One word: the innermost place is narrower than two, and a line ends
-    // at the space between them, which the page's text then does not hold.
-    let mut source = "Innermost.".to_owned();
-    for depth in 1..=12 {
-        let fence = "=".repeat(4 + depth);
-        source = format!("[NOTE]\n{fence}\nLevel {depth}.\n\n{source}\n{fence}");
-    }
-    let pages = layout::render(&source);
-    let text: String = pages.iter().map(Page::text).collect();
+    let nested = 8;
+    let markup = layout::markup(NESTED);
+    let boxed = markup.matches("grid(columns: (100%,), ").count();
+    assert!(
+        boxed < nested,
+        "{boxed} of {nested} are boxed; the fixture no longer goes past what can be"
+    );
 
-    assert!(text.contains("Innermost."));
-    for depth in 1..=12 {
-        assert!(text.contains(&format!("Level {depth}.")), "{depth}");
+    let pages = layout::render(NESTED);
+    let lines: Vec<String> = pages
+        .iter()
+        .flat_map(Page::line_texts)
+        .map(|line| line.trim().to_owned())
+        .collect();
+
+    assert!(lines.iter().any(|line| line == "Innermost."), "{lines:?}");
+    for depth in 1..=8 {
+        let text = format!("Level {depth}.");
+        assert!(
+            lines.iter().any(|line| line.ends_with(&text)),
+            "{text} in {lines:?}"
+        );
     }
-    assert_eq!(text.matches("NOTE").count(), 12);
+    assert_eq!(
+        lines.iter().filter(|line| line.contains("NOTE")).count(),
+        1,
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn the_fourth_admonition_inside_one_another_has_its_label_above_its_text() {
+    let mut source = "Level 4.".to_owned();
+    for depth in (1..=3).rev() {
+        let fence = "=".repeat(4 + depth);
+        source = format!("Level {depth}.\n\n[NOTE]\n{fence}\n{source}\n{fence}");
+    }
+    let source = format!("[NOTE]\n====\n{source}\n====\n");
+    let pages = layout::render(&source);
+    let page = &pages[0];
+    let labels: Vec<_> = page
+        .runs
+        .iter()
+        .filter(|run| run.text.contains("NOTE"))
+        .collect();
+    let text = |depth: u8| layout::run_containing(page, &format!("Level {depth}."));
+
+    assert_eq!(labels.len(), 4, "{labels:?}");
+    for depth in 1..=3 {
+        let beside = labels
+            .iter()
+            .filter(|label| label.right() < text(depth).x)
+            .count();
+        assert!(beside >= usize::from(depth), "level {depth}: {labels:?}");
+    }
+    let fourth = text(4);
+    assert!(
+        labels
+            .iter()
+            .any(|label| (label.x - fourth.x).abs() < 0.01 && label.y < fourth.y),
+        "{labels:?} {fourth:?}"
+    );
 }
