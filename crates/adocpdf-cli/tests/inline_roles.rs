@@ -20,7 +20,12 @@ use adocpdf_domain::ports::{Date, DocumentParser};
 /// What rendering `source` reported as skipped.
 fn skipped(source: &str) -> Vec<String> {
     AsciidocParser
-        .parse(source, "roles.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            source,
+            "roles.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses")
         .skipped
         .into_iter()

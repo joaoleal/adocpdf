@@ -18,7 +18,12 @@ use adocpdf_domain::ports::{Date, DocumentParser};
 /// The text of every paragraph of `source`, in order.
 fn printed(source: &str) -> Vec<String> {
     let outcome = AsciidocParser::new()
-        .parse(source, "doc.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "doc.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses");
     let mut found = Vec::new();
     collect(outcome.document.body(), &mut found);

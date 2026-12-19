@@ -66,7 +66,12 @@ fn documents() -> Vec<(String, Document)> {
         .map(|path| {
             let source = fs::read_to_string(&path).unwrap();
             let outcome = AsciidocParser
-                .parse(&source, "corpus.adoc", today())
+                .parse(
+                    &source,
+                    "corpus.adoc",
+                    today(),
+                    &adocpdf_domain::limits::DocumentLimits::default(),
+                )
                 .unwrap();
             (path.display().to_string(), outcome.document)
         })
@@ -101,7 +106,16 @@ fn themes_with(key: &str, value: &str) -> Option<ThemeSet> {
         ..ThemeRequest::default()
     };
     let file = Theme(format!("extends: default\n{key}: {value}\n"));
-    Some(ShippedThemes::new().load(&request, &file).ok()?.themes)
+    Some(
+        ShippedThemes::new()
+            .load(
+                &request,
+                &file,
+                &adocpdf_domain::limits::ThemeLimits::default(),
+            )
+            .ok()?
+            .themes,
+    )
 }
 
 /// Values of the kind a key's name asks for, the likeliest first.
@@ -161,7 +175,11 @@ fn every_key_called_honoured_changes_what_is_set() {
     );
     let documents = documents();
     let defaults = ShippedThemes::new()
-        .load(&ThemeRequest::default(), &NoThemeFiles)
+        .load(
+            &ThemeRequest::default(),
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .unwrap()
         .themes;
     let before: Vec<Option<String>> = documents

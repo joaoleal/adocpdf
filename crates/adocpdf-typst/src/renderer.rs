@@ -5,6 +5,7 @@ use std::str::FromStr as _;
 
 use adocpdf_domain::document_plan::{LayoutPlan, PageMark, PageStart};
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::RenderLimits;
 use adocpdf_domain::ports::{Date, DocumentRenderer, Rendered};
 use typst::diag::{EcoVec, SourceDiagnostic};
 use typst::foundations::Label;
@@ -45,6 +46,7 @@ impl DocumentRenderer for TypstRenderer {
         plan: &LayoutPlan,
         origin: &str,
         today: Date,
+        limits: &RenderLimits,
     ) -> Result<Rendered, DomainError> {
         let failed = |reason| DomainError::LayoutFailed {
             path: origin.to_owned(),
@@ -53,7 +55,7 @@ impl DocumentRenderer for TypstRenderer {
         let fonts = Fonts::load(plan.fonts());
         let emitted = emit(plan, &fonts);
         ensure_faces(&emitted, &fonts, plan.fonts()).map_err(failed)?;
-        let document = compiled(plan, emitted, fonts, today).map_err(failed)?;
+        let document = compiled(plan, emitted, fonts, today, limits.faces).map_err(failed)?;
         let mut missing = BTreeSet::new();
         for page in document.pages() {
             unprinted(&page.frame, &mut missing);
@@ -74,13 +76,15 @@ impl DocumentRenderer for TypstRenderer {
 /// # Errors
 ///
 /// Returns [`DomainError::LayoutFailed`], naming `origin`, where the engine
-/// cannot lay the plan out.
+/// cannot lay the plan out within the default limits.
 pub fn lay_out(plan: &LayoutPlan, origin: &str, today: Date) -> Result<PagedDocument, DomainError> {
     let fonts = Fonts::load(plan.fonts());
     let emitted = emit(plan, &fonts);
-    compiled(plan, emitted, fonts, today).map_err(|reason| DomainError::LayoutFailed {
-        path: origin.to_owned(),
-        reason,
+    compiled(plan, emitted, fonts, today, RenderLimits::default().faces).map_err(|reason| {
+        DomainError::LayoutFailed {
+            path: origin.to_owned(),
+            reason,
+        }
     })
 }
 
@@ -90,8 +94,9 @@ fn compiled(
     emitted: Emitted,
     fonts: Fonts,
     today: Date,
+    most_faces: usize,
 ) -> Result<PagedDocument, String> {
-    let fonts = fonts.for_faces(&emitted.faces, plan.fonts().fallbacks())?;
+    let fonts = fonts.for_faces(&emitted.faces, plan.fonts().fallbacks(), most_faces)?;
     let world = InMemoryWorld::new(emitted.markup, fonts, today);
     // Warnings are discarded rather than reported. Every one would be about
     // markup this crate generated, not about anything the author wrote, so
@@ -256,7 +261,12 @@ mod tests {
             ))));
 
         let bytes = TypstRenderer::new()
-            .render(&plan_of(&document), "book.adoc", a_date())
+            .render(
+                &plan_of(&document),
+                "book.adoc",
+                a_date(),
+                &RenderLimits::default(),
+            )
             .expect("a plain document lays out")
             .pdf;
 
@@ -276,10 +286,20 @@ mod tests {
         let renderer = TypstRenderer::new();
 
         let first = renderer
-            .render(&plan_of(&document), "book.adoc", a_date())
+            .render(
+                &plan_of(&document),
+                "book.adoc",
+                a_date(),
+                &RenderLimits::default(),
+            )
             .unwrap();
         let second = renderer
-            .render(&plan_of(&document), "book.adoc", a_date())
+            .render(
+                &plan_of(&document),
+                "book.adoc",
+                a_date(),
+                &RenderLimits::default(),
+            )
             .unwrap();
 
         assert_eq!(
@@ -291,7 +311,12 @@ mod tests {
     #[test]
     fn an_empty_document_still_renders() {
         let bytes = TypstRenderer::new()
-            .render(&plan_of(&Document::new()), "empty.adoc", a_date())
+            .render(
+                &plan_of(&Document::new()),
+                "empty.adoc",
+                a_date(),
+                &RenderLimits::default(),
+            )
             .expect("an empty document is not an error")
             .pdf;
 
@@ -305,7 +330,12 @@ mod tests {
         )));
 
         let rendered = TypstRenderer::new()
-            .render(&plan_of(&document), "hostile.adoc", a_date())
+            .render(
+                &plan_of(&document),
+                "hostile.adoc",
+                a_date(),
+                &RenderLimits::default(),
+            )
             .expect("content that looks like markup must still render");
 
         assert!(rendered.pdf.starts_with(b"%PDF-"));
@@ -319,7 +349,12 @@ mod tests {
         )));
 
         let rendered = TypstRenderer::new()
-            .render(&plan_of(&document), "book.adoc", a_date())
+            .render(
+                &plan_of(&document),
+                "book.adoc",
+                a_date(),
+                &RenderLimits::default(),
+            )
             .unwrap();
 
         assert_eq!(rendered.missing, ['日', '本']);
@@ -327,6 +362,11 @@ mod tests {
 
     /// What rendering a bold word says in a theme whose family has `faces`.
     fn refusal(faces: &[(&str, FontStyle)]) -> String {
+        refusal_within(faces, RenderLimits::default())
+    }
+
+    /// The same, within `limits`.
+    fn refusal_within(faces: &[(&str, FontStyle)], limits: RenderLimits) -> String {
         let face = FontFace {
             file: "some.ttf".to_owned(),
             data: FontData::new(crate::fonts::LAST_RESORT),
@@ -350,8 +390,20 @@ mod tests {
         let plan = plan_document(&document, &ThemeSet::new(theme).with_fonts(fonts)).unwrap();
 
         TypstRenderer::new()
-            .render(&plan, "book.adoc", a_date())
+            .render(&plan, "book.adoc", a_date(), &limits)
             .map_or_else(|error| error.to_string(), |_| "nothing".to_owned())
+    }
+
+    #[test]
+    fn a_plan_past_the_faces_it_is_given_stops_the_render() {
+        // The themes count faces when they are loaded; this is the backstop,
+        // reached only by a plan handed over directly.
+        let faces = [("Brand", FontStyle::Normal), ("Brand", FontStyle::Bold)];
+
+        let refused = refusal_within(&faces, RenderLimits { faces: 1 });
+
+        assert!(refused.ends_with("raise the limit font-faces"), "{refused}");
+        assert_eq!(refusal_within(&faces, RenderLimits { faces: 2 }), "nothing");
     }
 
     #[test]

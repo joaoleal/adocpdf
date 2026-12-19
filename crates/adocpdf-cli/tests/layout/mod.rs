@@ -164,7 +164,12 @@ pub struct Page {
 pub fn markup(source: &str) -> String {
     let today = a_date();
     let outcome = AsciidocParser
-        .parse(source, "layout.adoc", today)
+        .parse(
+            source,
+            "layout.adoc",
+            today,
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses");
     let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
 
@@ -184,10 +189,19 @@ pub fn fonts_of(plan: &LayoutPlan) -> Fonts {
 /// Panics if the document does not parse, plan or compile.
 pub fn render(source: &str) -> Vec<Page> {
     let outcome = AsciidocParser
-        .parse(source, "layout.adoc", a_date())
+        .parse(
+            source,
+            "layout.adoc",
+            a_date(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses");
     let loaded = ShippedThemes::new()
-        .load(&outcome.theme, &NoThemeFiles)
+        .load(
+            &outcome.theme,
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .expect("the built-in themes load");
 
     laid_out(&outcome.document, &loaded.themes)
@@ -203,7 +217,11 @@ fn a_date() -> Date {
 /// section theme has to be rendered against these instead.
 pub fn built_in_themes() -> ThemeSet {
     ShippedThemes::new()
-        .load(&ThemeRequest::default(), &NoThemeFiles)
+        .load(
+            &ThemeRequest::default(),
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .expect("the built-in themes load")
         .themes
 }
@@ -225,7 +243,12 @@ pub fn changed(change: impl FnOnce(&mut Look)) -> ThemeSet {
 /// assert about a page has no use for a `Result` it would only unwrap.
 pub fn render_with(source: &str, themes: &ThemeSet) -> Vec<Page> {
     let outcome = AsciidocParser
-        .parse(source, "layout.adoc", a_date())
+        .parse(
+            source,
+            "layout.adoc",
+            a_date(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses");
     laid_out(&outcome.document, themes)
 }
@@ -281,12 +304,22 @@ fn laid_out(document: &Document, themes: &ThemeSet) -> Vec<Page> {
 pub fn pdf(source: &str) -> Vec<u8> {
     let today = a_date();
     let outcome = AsciidocParser
-        .parse(source, "layout.adoc", today)
+        .parse(
+            source,
+            "layout.adoc",
+            today,
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses");
     let plan = plan_document(&outcome.document, &built_in_themes()).expect("the fixture plans");
 
     TypstRenderer::new()
-        .render(&plan, "layout.adoc", today)
+        .render(
+            &plan,
+            "layout.adoc",
+            today,
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("the fixture renders")
         .pdf
 }

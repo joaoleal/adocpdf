@@ -56,9 +56,10 @@ a limit is replaced" says, the report naming the file and the line.
 
 #### Scenario: A limit lowered from the command line
 
-- **WHEN** a theme file of 2 KB is used with `--limit theme-file-text=1KiB`
-- **THEN** it is reported with the limit of 1024 bytes, and the default theme
-  is used
+- **WHEN** a theme file that stands for 20 KB of text is used with
+  `--limit theme-file-text=16KiB`, which the default theme's file is within
+- **THEN** it is reported with the limit of 16384 bytes, and the default
+  theme is used
 
 ### Requirement: Applying themes is bounded in work
 
@@ -140,8 +141,9 @@ laid out.
 #### Scenario: Too many faces in the document's theme
 
 - **WHEN** the document's theme sets its text in families that, with its
-  fallbacks, come to more faces than `--limit font-faces=8`
-- **THEN** it is reported, naming the limit of 8, and the document is set in
+  fallbacks, come to more faces than `--limit font-faces=12`, which the
+  default theme's 9 are within
+- **THEN** it is reported, naming the limit of 12, and the document is set in
   the default theme
 
 #### Scenario: Too many families in a section theme

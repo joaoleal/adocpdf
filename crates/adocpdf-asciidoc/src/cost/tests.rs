@@ -4,6 +4,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::parser::{baseline_value, new_parser};
+use adocpdf_domain::limits::DocumentLimits;
 use adocpdf_domain::ports::Date;
 
 fn parser() -> Parser {
@@ -154,10 +155,17 @@ fn entries_are_counted_up_to_the_limit() {
     let source = ":a: b\n".repeat(MOST_ENTRIES + 1);
     let none = |_: &str| None;
     assert_eq!(
-        judge(&source, &none),
+        judge(&source, &none, DocumentLimits::default().reference_estimate),
         Err(TooCostly::Entries(MOST_ENTRIES + 1))
     );
-    assert_eq!(judge(&":a: b\n".repeat(MOST_ENTRIES), &none), Ok(()));
+    assert_eq!(
+        judge(
+            &":a: b\n".repeat(MOST_ENTRIES),
+            &none,
+            DocumentLimits::default().reference_estimate
+        ),
+        Ok(())
+    );
 }
 
 #[test]

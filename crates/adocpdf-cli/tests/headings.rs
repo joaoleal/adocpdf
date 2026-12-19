@@ -24,7 +24,12 @@ const WITH_A_DISCRETE_HEADING: &str = "== One\n\n\
 
 fn body_of(source: &str) -> Vec<Block> {
     AsciidocParser
-        .parse(source, "headings.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            source,
+            "headings.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses")
         .document
         .body()

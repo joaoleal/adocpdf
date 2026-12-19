@@ -96,32 +96,58 @@ what of them is not honoured.
 
 Theme and font files are read only from inside the project root, judged by
 where a path resolves; an escaping path stops the render and names what asked
-for it. A theme file may be 1 MiB, a theme 32 files and 64 levels deep, and
-100,000 values once aliases are expanded. A font may be 32 MiB, and all of a
-render's 128 MiB. A URL is never fetched. Only regular files are read.
+for it. A URL is never fetched. Only regular files are read.
 
-Each file is read once per render, however many themes name it. Applying one
-counts each time, though: a render applies at most 256 theme files, and at most
-8 MiB of theme text, counting a file once for every `!important` and every
-section theme that applies it. A document theme that goes over is reported and
-the default theme is used; a section theme that goes over stops the render.
-A file may stand for 4 MiB of text once what its aliases name is repeated,
-which a file without aliases always does. The work of applying themes is
-counted too, for every theme of a render: at most 200,000 values applied,
-200,000 terms worked out and 16 MiB of keys and values stored. The largest
-theme measured, the RISC-V theme, takes 578 values, 269 terms and 22 KB. The
-limit passed is reported with the file and the line, as above.
-Every theme that ships comes to 14 KiB together. `toc_dot_leader_content` may
-be 100 characters; a longer value is reported and the shipped one kept.
+Each file is read once per render, however many themes name it, and a font
+file is parsed once, however many families name it. Applying a file counts
+each time, though: once for every `!important` and every section theme that
+applies it. What a render may cost is bounded by the limits below, each set
+with `--limit NAME=VALUE`, which can be repeated. A count is digits; a size
+is digits, optionally followed by `KiB` or `MiB`. No document and no theme
+can change a limit.
 
-The catalogs of a render, section themes included, may name 1,024 families
-and 256 font files, and a document may set text in, or fall back on, 256
-faces. A document theme past the families or the files is reported, naming
-the limit, and the default theme is used; a section theme past them, or a
-document past the faces, stops the render. A theme may fall back on 16
-families: more are reported and the first 16 used. A font file is read and
-parsed once, however many families name it. These limits are differences from the reference, put to the user in
-[asciidoctor-pdf-differences.md](asciidoctor-pdf-differences.md#not-decided-yet).
+| Name | Default | What it bounds |
+|---|---|---|
+| `reference-growth` | 1 MiB | text a document's attribute references add to it |
+| `reference-estimate` | 16 MiB | text they could stand for, judged before parsing |
+| `conditional-rounds` | 16 | times a document's conditionals are settled |
+| `theme-applications` | 256 | theme files a render applies |
+| `theme-text` | 8 MiB | text of the theme files a render applies |
+| `theme-file-text` | 4 MiB | text one theme file stands for once its aliases are repeated |
+| `theme-values` | 200,000 | values a render's themes apply |
+| `theme-terms` | 200,000 | terms of their expressions worked out |
+| `theme-stored` | 16 MiB | keys and values stored |
+| `theme-file-size` | 1 MiB | size of one theme file |
+| `theme-files` | 32 | files of one theme, with those it extends |
+| `theme-depth` | 64 | levels one theme file is nested |
+| `theme-events` | 100,000 | pieces of one theme file |
+| `theme-expression` | 1,000 | characters of one expression worked out |
+| `font-families` | 1,024 | families the catalogs of a render name |
+| `font-files` | 256 | font files a render reads |
+| `font-faces` | 256 | faces the themes of a render may set text in |
+| `font-fallbacks` | 16 | families a theme falls back on |
+| `font-file-size` | 32 MiB | size of one font file |
+| `font-total-size` | 128 MiB | size of every font file a render reads |
+| `toc-leader` | 100 | characters of `toc_dot_leader_content` |
+
+A theme past a limit is reported, naming the theme, the limit and the option
+that raises it, and is replaced: the document's theme by the default theme,
+and a section's theme by the theme the document is set in. What a refused
+section theme spent stays counted, so that many section themes cannot each
+spend a whole limit. A limit the default theme itself passes stops the
+render. Three limits replace a value and not a theme: an expression past
+`theme-expression` is reported and the value inherited kept, a leader past
+`toc-leader` is reported and the shipped one kept, and fallbacks past
+`font-fallbacks` are reported and the first used.
+
+`font-faces` counts, when the themes are loaded, the four styles of every
+family a key sets text in or a theme falls back on, and the last resort. The
+default theme needs 9. The largest theme measured, the RISC-V theme, takes
+578 values, 269 terms and 22 KB, and every theme that ships comes to 14 KiB
+together.
+
+These limits are differences from the reference, approved in
+[asciidoctor-pdf-differences.md](asciidoctor-pdf-differences.md#a-renders-limits-can-be-configured).
 
 ## Every key
 

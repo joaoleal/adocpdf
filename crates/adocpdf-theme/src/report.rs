@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use adocpdf_domain::error::SourceLocation;
+use adocpdf_domain::limits::raise;
 use adocpdf_domain::ports::SkippedConstruct;
 
 use crate::keys;
@@ -15,19 +16,32 @@ use crate::settings::{Place, Settings};
 
 /// Everything to report of `settings`, given what reading it made nothing of
 /// and which keys were asked for.
+///
+/// A value longer than `longest` characters is not worked out at all, so
+/// its report names the limit `theme-expression` rather than the value.
 pub(crate) fn of(
     settings: &Settings,
     meaningless: &[Meaningless],
     asked: &BTreeSet<String>,
+    longest: usize,
 ) -> Vec<SkippedConstruct> {
     let mut reports = Vec::new();
     for value in meaningless {
         let construct = value.why.as_ref().map_or_else(
             || {
-                format!(
-                    "theme key {:?} with value {:?}, which means nothing to it",
-                    value.key, value.value
-                )
+                if value.value.len() > longest {
+                    format!(
+                        "theme key {:?}, whose value is not worked out, being longer than \
+                         {longest} characters; {}",
+                        value.key,
+                        raise("theme-expression")
+                    )
+                } else {
+                    format!(
+                        "theme key {:?} with value {:?}, which means nothing to it",
+                        value.key, value.value
+                    )
+                }
             },
             |why| format!("theme key {:?}, which is {why}", value.key),
         );

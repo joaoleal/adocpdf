@@ -23,10 +23,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// after a block: 2,000 take about 400 MB.
 pub(crate) const MOST_ENTRIES: usize = 2_000;
 
-/// How many bytes of text a document's attribute references may add, judged
-/// before parsing. The parser holds about three bytes for each.
-pub(crate) const MOST_REFERRED: usize = 16 << 20;
-
 /// The longest value the parser gives an attribute from an entry in its secure
 /// mode, as Asciidoctor does: `max-attribute-value-size`.
 const LONGEST_VALUE: usize = 4_096;
@@ -63,7 +59,7 @@ const HEADER_NAMES: [&str; 11] = [
 pub(crate) enum TooCostly {
     /// More than [`MOST_ENTRIES`] attribute entries.
     Entries(usize),
-    /// Its references could add more than [`MOST_REFERRED`] bytes.
+    /// Its references could add more than the limit `reference-estimate`.
     Referred,
 }
 
@@ -85,12 +81,18 @@ pub(crate) type Baseline<'b> = &'b dyn Fn(&str) -> Option<usize>;
 ///
 /// # Errors
 ///
-/// [`TooCostly`] naming the first limit the document passes.
-pub(crate) fn judge(source: &str, baseline: Baseline<'_>) -> Result<(), TooCostly> {
+/// [`TooCostly`] naming the first limit the document passes: the fixed one
+/// of entries, or `most_referred`, the bytes of text references may add,
+/// which the parser holds about three bytes for each.
+pub(crate) fn judge(
+    source: &str,
+    baseline: Baseline<'_>,
+    most_referred: usize,
+) -> Result<(), TooCostly> {
     let count = count(source, baseline);
     if count.entries > MOST_ENTRIES {
         Err(TooCostly::Entries(count.entries))
-    } else if count.referred > MOST_REFERRED {
+    } else if count.referred > most_referred {
         Err(TooCostly::Referred)
     } else {
         Ok(())

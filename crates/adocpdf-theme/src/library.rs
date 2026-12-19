@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::{RAISE, ThemeLimits, raise};
 use adocpdf_domain::ports::ThemeFiles;
 
 use crate::budget::{Budget, Spent};
@@ -18,20 +19,6 @@ const IMPORTANT: &str = " !important";
 
 /// The theme the reference reads word by word.
 const BASE: &str = "base";
-
-/// How many files one theme may be made of.
-pub(crate) const MAX_FILES: usize = 32;
-
-/// How large one theme file may be.
-pub(crate) const THEME_LIMIT: u64 = 1 << 20;
-
-/// How many times one render may apply a theme file, counting every theme of
-/// its sections: eight themes of the most files one may have.
-pub(crate) const MAX_APPLIED: usize = 256;
-
-/// How much theme text one render may apply, counting every theme of its
-/// sections: eight files of the most one may hold.
-pub(crate) const MAX_APPLIED_BYTES: u64 = 8 << 20;
 
 /// Where a theme is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -102,6 +89,9 @@ pub(crate) enum Failure {
     /// The theme is broken, or something it extends is missing or broken: why,
     /// naming the file.
     Unusable(String),
+    /// The theme takes the render past one of its limits: why, naming the
+    /// file and the limit. Its theme is replaced, and the render goes on.
+    Over(String),
 }
 
 impl Failure {
@@ -109,7 +99,7 @@ impl Failure {
     pub(crate) fn reason(self) -> Result<String, DomainError> {
         match self {
             Self::Stop(error) => Err(error),
-            Self::Missing(reason) | Self::Unusable(reason) => Ok(reason),
+            Self::Missing(reason) | Self::Unusable(reason) | Self::Over(reason) => Ok(reason),
         }
     }
 }
@@ -125,7 +115,10 @@ pub(crate) fn settings(name: &str) -> Result<Settings, DomainError> {
     load(
         &Origin::Shipped(name.to_owned()),
         None,
-        &mut Shelf::new(&adocpdf_domain::ports::NoThemeFiles),
+        &mut Shelf::new(
+            &adocpdf_domain::ports::NoThemeFiles,
+            &ThemeLimits::default(),
+        ),
         "a test",
     )
     .map(|found| found.settings)
@@ -137,9 +130,14 @@ pub(crate) fn settings(name: &str) -> Result<Settings, DomainError> {
 
 /// The files of the themes of one render: each read and parsed once,
 /// whatever extends it and however many themes name it, and what the render
-/// has applied of them.
+/// has applied of them, within its limits: how large one file may be
+/// (`theme-file-size`), how many files one theme may be made of
+/// (`theme-files`), and how many times, and how much text, the render may
+/// apply, counting every theme of its sections (`theme-applications` and
+/// `theme-text`).
 pub(crate) struct Shelf<'a> {
     files: &'a dyn ThemeFiles,
+    limits: ThemeLimits,
     read: BTreeMap<Origin, Result<Rc<Parsed>, Failure>>,
     applied: usize,
     bytes: u64,
@@ -163,13 +161,14 @@ struct Parsed {
 
 impl<'a> Shelf<'a> {
     /// A shelf with nothing on it, whose authors' files are in `files`.
-    pub(crate) fn new(files: &'a dyn ThemeFiles) -> Self {
+    pub(crate) fn new(files: &'a dyn ThemeFiles, limits: &ThemeLimits) -> Self {
         Self {
             files,
+            limits: *limits,
             read: BTreeMap::new(),
             applied: 0,
             bytes: 0,
-            budget: Budget::default(),
+            budget: Budget::new(limits),
         }
     }
 
@@ -178,7 +177,7 @@ impl<'a> Shelf<'a> {
     pub(crate) fn forget_applied(&mut self) {
         self.applied = 0;
         self.bytes = 0;
-        self.budget = Budget::default();
+        self.budget = Budget::new(&self.limits);
     }
 
     /// The file at `origin`, read and parsed the first time it is asked for.
@@ -192,9 +191,14 @@ impl<'a> Shelf<'a> {
     }
 
     fn parse(&self, origin: &Origin, name: &str) -> Result<Parsed, Failure> {
-        let (text, file, own_dir) = text(self.files, origin, name)?;
-        let root = yaml::read(&text).map_err(|error| {
-            Failure::Unusable(format!("{name} line {}: {}", error.line, error.reason))
+        let (text, file, own_dir) = text(self.files, origin, name, self.limits.file_size)?;
+        let root = yaml::read_within(&text, &self.limits).map_err(|error| {
+            let reason = format!("{name} line {}: {}", error.line, error.reason);
+            if error.reason.contains(RAISE) {
+                Failure::Over(reason)
+            } else {
+                Failure::Unusable(reason)
+            }
         })?;
         let mut root = root;
         let extends = root.as_mut().map(take_extends).unwrap_or_default();
@@ -211,15 +215,18 @@ impl<'a> Shelf<'a> {
     fn apply(&mut self, parsed: &Parsed, name: &str) -> Result<(), Failure> {
         self.applied += 1;
         self.bytes = self.bytes.saturating_add(parsed.size);
-        if self.applied > MAX_APPLIED {
-            return Err(Failure::Unusable(format!(
-                "{name} makes the theme files this document applies more than {MAX_APPLIED}"
+        if self.applied > self.limits.applications {
+            return Err(Failure::Over(format!(
+                "{name} makes the theme files this document applies more than {}; {}",
+                self.limits.applications,
+                raise("theme-applications")
             )));
         }
-        if self.bytes > MAX_APPLIED_BYTES {
-            return Err(Failure::Unusable(format!(
-                "{name} makes the theme text this document applies more than \
-                 {MAX_APPLIED_BYTES} bytes"
+        if self.bytes > self.limits.text {
+            return Err(Failure::Over(format!(
+                "{name} makes the theme text this document applies more than {} bytes; {}",
+                self.limits.text,
+                raise("theme-text")
             )));
         }
         Ok(())
@@ -231,9 +238,9 @@ impl<'a> Shelf<'a> {
 ///
 /// # Errors
 ///
-/// Returns [`Failure::Stop`] for a file that may not be read, and
-/// [`Failure::Unusable`] for one that is missing or broken, or that takes
-/// the render past what it may apply.
+/// Returns [`Failure::Stop`] for a file that may not be read,
+/// [`Failure::Unusable`] for one that is missing or broken, and
+/// [`Failure::Over`] for one that takes the render past a limit.
 pub(crate) fn load(
     origin: &Origin,
     dir: Option<&Path>,
@@ -301,9 +308,11 @@ impl Library<'_, '_> {
     fn load(&mut self, origin: &Origin, dir: Option<&Path>, asker: &str) -> Result<(), Failure> {
         let name = origin.file_name();
         self.count += 1;
-        if self.count > MAX_FILES {
-            return Err(Failure::Unusable(format!(
-                "{name} makes the theme more than {MAX_FILES} files"
+        let most = self.shelf.limits.files_per_theme;
+        if self.count > most {
+            return Err(Failure::Over(format!(
+                "{name} makes the theme more than {most} files; {}",
+                raise("theme-files")
             )));
         }
         self.loaded.insert(origin.clone());
@@ -352,9 +361,12 @@ impl Library<'_, '_> {
 /// Why the file `name` cannot be applied, where applying it passed a limit
 /// of the render's budget.
 fn spent_on(name: &str, spent: &Spent) -> Failure {
-    Failure::Unusable(format!(
-        "{name} line {}: applying it takes the themes of this document past {} {}",
-        spent.line, spent.limit, spent.what
+    Failure::Over(format!(
+        "{name} line {}: applying it takes the themes of this document past {} {}; {}",
+        spent.line,
+        spent.limit,
+        spent.what,
+        raise(spent.name)
     ))
 }
 
@@ -364,6 +376,7 @@ fn text(
     files: &dyn ThemeFiles,
     origin: &Origin,
     name: &str,
+    largest: u64,
 ) -> Result<(String, File, Option<PathBuf>), Failure> {
     Ok(match origin {
         Origin::Shipped(shipped_name) => {
@@ -379,7 +392,7 @@ fn text(
         }
         Origin::Authored(path) => {
             let bytes = files
-                .read(path, THEME_LIMIT)
+                .read(path, largest)
                 .map_err(|error| failure(name, error))?;
             let text = String::from_utf8(bytes)
                 .map_err(|_| Failure::Unusable(format!("{name} is not UTF-8 text")))?;
@@ -401,6 +414,12 @@ fn failure(name: &str, error: DomainError) -> Failure {
         DomainError::InputUnreadable { reason, .. } => {
             Failure::Unusable(format!("{name} cannot be read: {reason}"))
         }
+        // A file past the size of one is past a limit of the theme, like the
+        // others: the theme is replaced, and the render goes on.
+        DomainError::TooLarge { limit, .. } => Failure::Over(format!(
+            "{name} is larger than {limit} bytes; {}",
+            raise("theme-file-size")
+        )),
         other => Failure::Stop(other),
     }
 }
@@ -578,7 +597,12 @@ mod tests {
     fn found(files: &Files, name: &str, dir: Option<&str>) -> Result<Found, Failure> {
         let dir = dir.map(PathBuf::from);
         let (origin, dir) = Origin::find(name, dir.as_deref());
-        load(&origin, dir.as_deref(), &mut Shelf::new(files), "a test")
+        load(
+            &origin,
+            dir.as_deref(),
+            &mut Shelf::new(files, &ThemeLimits::default()),
+            "a test",
+        )
     }
 
     fn number(found: &Found, key: &str) -> Option<f64> {
@@ -678,7 +702,7 @@ mod tests {
             .with("one.yml", "extends: ./common.yml\n")
             .with("two.yml", "extends: ./common.yml\n")
             .with("common.yml", "x: 1\n");
-        let mut shelf = Shelf::new(&files);
+        let mut shelf = Shelf::new(&files, &ThemeLimits::default());
 
         for name in ["one.yml", "two.yml", "one.yml"] {
             let (origin, dir) = Origin::find(name, None);
@@ -690,7 +714,7 @@ mod tests {
 
     /// Loads `name` on `shelf` `times` times, and says why the last failed.
     fn last_failure(files: &Files, name: &str, times: usize) -> Option<String> {
-        let mut shelf = Shelf::new(files);
+        let mut shelf = Shelf::new(files, &ThemeLimits::default());
         let (origin, dir) = Origin::find(name, None);
         let mut last = None;
         for _ in 0..times {
@@ -728,7 +752,7 @@ mod tests {
     fn work(files: &Files, name: &str, dir: Option<&str>) -> (usize, usize, usize) {
         let dir = dir.map(PathBuf::from);
         let (origin, dir) = Origin::find(name, dir.as_deref());
-        let mut shelf = Shelf::new(files);
+        let mut shelf = Shelf::new(files, &ThemeLimits::default());
         load(&origin, dir.as_deref(), &mut shelf, "a test").unwrap();
         shelf.budget.done()
     }
@@ -739,9 +763,18 @@ mod tests {
         for name in shipped::theme_names() {
             let (values, terms, bytes) = work(&files, name, None);
 
-            assert!(values * 100 < crate::budget::MAX_VALUES, "{name}: {values}");
-            assert!(terms * 100 < crate::budget::MAX_TERMS, "{name}: {terms}");
-            assert!(bytes * 100 < crate::budget::MAX_BYTES, "{name}: {bytes}");
+            assert!(
+                values * 100 < ThemeLimits::default().values,
+                "{name}: {values}"
+            );
+            assert!(
+                terms * 100 < ThemeLimits::default().terms,
+                "{name}: {terms}"
+            );
+            assert!(
+                bytes * 100 < ThemeLimits::default().stored,
+                "{name}: {bytes}"
+            );
         }
     }
 
@@ -773,7 +806,8 @@ mod tests {
         let reason = insisting_five_times_on(&repeated("1", 160));
 
         assert!(
-            reason.starts_with("a.yml line ") && reason.ends_with("past 200000 values applied"),
+            reason.starts_with("a.yml line ")
+                && reason.ends_with("past 200000 values applied; raise the limit theme-values"),
             "{reason}"
         );
     }
@@ -788,7 +822,10 @@ mod tests {
 
         let reason = insisting_five_times_on(&text);
 
-        assert!(reason.ends_with("past 200000 terms worked out"), "{reason}");
+        assert!(
+            reason.ends_with("past 200000 terms worked out; raise the limit theme-terms"),
+            "{reason}"
+        );
     }
 
     #[test]
@@ -798,7 +835,8 @@ mod tests {
         let reason = insisting_five_times_on(&text);
 
         assert!(
-            reason.ends_with("past 16777216 bytes of keys and values"),
+            reason
+                .ends_with("past 16777216 bytes of keys and values; raise the limit theme-stored"),
             "{reason}"
         );
     }
@@ -807,13 +845,14 @@ mod tests {
     fn a_theme_that_insists_on_itself_ends_at_the_limit() {
         let files = Files::default().with("a.yml", "extends: ./a.yml !important\n");
 
-        let Err(Failure::Unusable(reason) | Failure::Missing(reason)) =
-            found(&files, "a.yml", None)
-        else {
-            panic!("a theme without end is unusable");
+        let Err(Failure::Over(reason)) = found(&files, "a.yml", None) else {
+            panic!("a theme without end is past a limit");
         };
 
-        assert!(reason.contains("more than 32 files"), "{reason}");
+        assert!(
+            reason.ends_with("more than 32 files; raise the limit theme-files"),
+            "{reason}"
+        );
     }
 
     #[test]
@@ -848,19 +887,25 @@ mod tests {
     }
 
     #[test]
-    fn a_file_outside_the_root_or_too_large_stops() {
-        let files = Files::default()
-            .with("me.yml", "extends: /outside/x.yml\n")
-            .with("big.yml", &"a: 1\n".repeat(300_000));
+    fn a_file_outside_the_root_stops() {
+        let files = Files::default().with("me.yml", "extends: /outside/x.yml\n");
 
         assert!(matches!(
             found(&files, "me.yml", None),
             Err(Failure::Stop(DomainError::PathOutsideRoot { .. }))
         ));
-        assert!(matches!(
-            found(&files, "big.yml", None),
-            Err(Failure::Stop(DomainError::TooLarge { .. }))
-        ));
+    }
+
+    #[test]
+    fn a_file_too_large_is_past_a_limit_of_its_theme() {
+        let files = Files::default().with("big.yml", &"a: 1\n".repeat(300_000));
+
+        assert_eq!(
+            found(&files, "big.yml", None).unwrap_err(),
+            Failure::Over(
+                "big.yml is larger than 1048576 bytes; raise the limit theme-file-size".to_owned()
+            )
+        );
     }
 
     #[test]

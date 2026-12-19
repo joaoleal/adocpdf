@@ -11,6 +11,7 @@ use adocpdf_core::theme::ThemeSet;
 
 use crate::document_plan::LayoutPlan;
 use crate::error::{DomainError, SourceLocation};
+use crate::limits::{DocumentLimits, RenderLimits, ThemeLimits};
 use crate::sandbox::SandboxedPath;
 use crate::supplied_fonts::SuppliedFonts;
 
@@ -233,20 +234,26 @@ pub trait DocumentParser {
     ///
     /// `origin` names the document for diagnostics. `today` is the date the
     /// parser should use when resolving any date-dependent attribute, so that
-    /// parsing is reproducible.
+    /// parsing is reproducible. `limits` bound what the document may cost.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::ParseFailed`] when the source is not valid
     /// AsciiDoc, or [`DomainError::ReferenceOutsideRoot`] when the document
     /// refers to a file outside the project root.
-    fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError>;
+    fn parse(
+        &self,
+        source: &str,
+        origin: &str,
+        today: Date,
+        limits: &DocumentLimits,
+    ) -> Result<ParseOutcome, DomainError>;
 }
 
 /// Supplies the themes a document may use.
 pub trait ThemeRepository {
     /// Loads the available themes, the document's own as `request` asks for it,
-    /// reading what files it needs from `files`.
+    /// reading what files it needs from `files`, within `limits`.
     ///
     /// # Errors
     ///
@@ -257,6 +264,7 @@ pub trait ThemeRepository {
         &self,
         request: &ThemeRequest,
         files: &dyn ThemeFiles,
+        limits: &ThemeLimits,
     ) -> Result<LoadedThemes, DomainError>;
 }
 
@@ -276,14 +284,19 @@ pub struct Rendered {
 /// set: deciding which theme applies where is a business rule, already settled
 /// before this port is called. What is left here is typesetting.
 pub trait DocumentRenderer {
-    /// Renders the plan to PDF bytes.
+    /// Renders the plan to PDF bytes, within `limits`.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::LayoutFailed`] when the document cannot be laid
     /// out.
-    fn render(&self, plan: &LayoutPlan, origin: &str, today: Date)
-    -> Result<Rendered, DomainError>;
+    fn render(
+        &self,
+        plan: &LayoutPlan,
+        origin: &str,
+        today: Date,
+        limits: &RenderLimits,
+    ) -> Result<Rendered, DomainError>;
 }
 
 #[cfg(test)]

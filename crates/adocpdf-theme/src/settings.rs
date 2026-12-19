@@ -442,14 +442,15 @@ impl Settings {
     /// What `expression` comes to, worked out once for each text: the
     /// arithmetic is a function of the text alone.
     fn worked_out(&mut self, expression: String, budget: &mut Budget) -> Result<Value, Spent> {
-        if expression.len() > arithmetic::MAX_EXPRESSION {
-            return Ok(arithmetic::evaluate(&expression));
+        let longest = budget.longest_expression();
+        if expression.len() > longest {
+            return Ok(arithmetic::evaluate(&expression, longest));
         }
         if let Some(value) = self.kept.worked_out.get(&expression) {
             return Ok(value.clone());
         }
         budget.terms(expression.split_whitespace().count())?;
-        let value = arithmetic::evaluate(&expression);
+        let value = arithmetic::evaluate(&expression, longest);
         self.kept.worked_out.insert(expression, value.clone());
         Ok(value)
     }

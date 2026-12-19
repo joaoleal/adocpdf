@@ -74,7 +74,12 @@ fn render(source: &str, origin: &str) -> String {
     let today = Date::new(2026, 8, 20).expect("a real date");
     let mut out = String::new();
 
-    let outcome = match AsciidocParser.parse(source, origin, today) {
+    let outcome = match AsciidocParser.parse(
+        source,
+        origin,
+        today,
+        &adocpdf_domain::limits::DocumentLimits::default(),
+    ) {
         Ok(outcome) => outcome,
         Err(error) => {
             let _ = writeln!(out, "--- parse error ---\n{error}");
@@ -85,7 +90,11 @@ fn render(source: &str, origin: &str) -> String {
     // The themes the binary ships, so a document naming one plans as it would
     // for a user rather than failing on an unknown theme.
     let themes = ShippedThemes::new()
-        .load(&outcome.theme, &NoThemeFiles)
+        .load(
+            &outcome.theme,
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .expect("the built-in themes load")
         .themes;
     match plan_document(&outcome.document, &themes) {

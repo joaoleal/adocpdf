@@ -152,7 +152,11 @@ mod tests {
         InMemoryWorld::new(
             markup.to_owned(),
             Fonts::load(&FontCatalog::new())
-                .for_faces(&std::collections::BTreeSet::new(), &[])
+                .for_faces(
+                    &std::collections::BTreeSet::new(),
+                    &[],
+                    adocpdf_domain::limits::RenderLimits::default().faces,
+                )
                 .unwrap(),
             Date::new(2026, 8, 16).unwrap(),
         )

@@ -22,11 +22,12 @@ use std::fmt::Write as _;
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{Block, InlineNode};
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::DocumentLimits;
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 fn parse(source: &str) -> Result<ParseOutcome, DomainError> {
     let today = Date::new(2026, 8, 16).expect("a real date");
-    AsciidocParser.parse(source, "boundary.adoc", today)
+    AsciidocParser.parse(source, "boundary.adoc", today, &DocumentLimits::default())
 }
 
 /// Every paragraph's text in a parsed document, joined.
@@ -823,4 +824,105 @@ fn entry_lines_that_are_not_entries_are_not_counted() {
     }
     source.push_str("endif::[]\n");
     renders(&source);
+}
+
+fn parse_within(source: &str, limits: &DocumentLimits) -> Result<ParseOutcome, DomainError> {
+    let today = Date::new(2026, 8, 16).expect("a real date");
+    AsciidocParser.parse(source, "boundary.adoc", today, limits)
+}
+
+fn growth_of_at_most(bytes: usize) -> DocumentLimits {
+    DocumentLimits {
+        reference_growth: bytes,
+        ..DocumentLimits::default()
+    }
+}
+
+fn estimate_of_at_most(bytes: usize) -> DocumentLimits {
+    DocumentLimits {
+        reference_estimate: bytes,
+        ..DocumentLimits::default()
+    }
+}
+
+fn refusal_within(source: &str, limits: &DocumentLimits) -> String {
+    match parse_within(source, limits) {
+        Err(DomainError::ParseFailed { reason, .. }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_growth_lowered_refuses_a_document_the_default_parses() {
+    let source = referring(10);
+    assert!(parse(&source).is_ok());
+
+    let reason = refusal_within(&source, &growth_of_at_most(1024));
+
+    assert!(reason.contains("more than 1024 bytes longer"), "{reason}");
+    assert!(
+        reason.ends_with("raise the limit reference-growth"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn the_growth_raised_parses_a_document_the_default_refuses() {
+    let source = referring(300);
+    assert!(parse(&source).is_err());
+
+    assert!(parse_within(&source, &growth_of_at_most(2 << 20)).is_ok());
+}
+
+#[test]
+fn no_growth_at_all_may_be_asked_for() {
+    assert!(parse_within("plain\n\ntext\n", &growth_of_at_most(0)).is_ok());
+    assert!(parse_within(&referring(1), &growth_of_at_most(0)).is_err());
+}
+
+#[test]
+fn the_estimate_lowered_refuses_a_document_the_default_parses() {
+    let source = referring(10);
+    assert!(parse(&source).is_ok());
+
+    let reason = refusal_within(&source, &estimate_of_at_most(16 << 10));
+
+    assert!(
+        reason.contains("could stand for more than 16384 bytes"),
+        "{reason}"
+    );
+    assert!(
+        reason.ends_with("raise the limit reference-estimate"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn the_estimate_raised_parses_a_document_the_default_refuses() {
+    // The references are not replaced, but the estimate cannot know that.
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let source = format!(
+        "= T\n:a: {value}\n\n[subs=none]\n{}\n\nend\n",
+        "{a}".repeat(4_200)
+    );
+    assert!(refusal_of(&source).contains("16 MiB"));
+
+    assert!(parse_within(&source, &estimate_of_at_most(32 << 20)).is_ok());
+}
+
+#[test]
+fn a_document_cannot_raise_a_limit() {
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let mut source = format!(
+        "= T\n:a: {value}\n:reference-growth: 4MiB\n:limit-reference-growth: 4MiB\n\
+         :adocpdf-limits: reference-growth=4MiB\n:reference-estimate: 64MiB\n\n"
+    );
+    for _ in 0..26 {
+        source.push_str(&"{a}".repeat(20));
+        source.push_str("\n\n");
+    }
+
+    let reason = refusal_of(&source);
+
+    assert!(reason.contains("more than 1 MiB longer"), "{reason}");
 }

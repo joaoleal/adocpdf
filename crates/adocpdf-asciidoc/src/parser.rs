@@ -38,6 +38,7 @@ use adocpdf_core::settings::Setting;
 use adocpdf_core::theme::ThemeId;
 use adocpdf_core::title::Title;
 use adocpdf_domain::error::{DomainError, SourceLocation};
+use adocpdf_domain::limits::{DocumentLimits, raise, size};
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct};
 use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
 use asciidoc_parser::blocks::FindBlocks;
@@ -91,19 +92,6 @@ const ABSTRACT_STYLE: &str = "abstract";
 /// What some editors put at the start of a file to say that it is Unicode.
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
-/// How many times a document's conditionals are settled at most. Each time after
-/// the first, at least one more of them is right for good, and one time more is
-/// enough for all but a few documents.
-const MOST_ROUNDS: usize = 16;
-
-/// How many bytes the text of a document may have beyond those of its source.
-///
-/// An attribute reference stands for up to 4,096 bytes, and laying text out
-/// costs some 270 bytes of memory for each, so a short document referring
-/// many times to a long attribute could stand for gigabytes. A document's own
-/// text costs what it costs; this bounds only what references add.
-const MOST_GROWTH: usize = 1 << 20;
-
 /// Parses AsciiDoc with the upstream parser.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AsciidocParser;
@@ -117,11 +105,30 @@ impl AsciidocParser {
 }
 
 impl DocumentParser for AsciidocParser {
-    fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
+    /// `limits` bound what references add to the text, before parsing as
+    /// estimated and after it as counted, and how many times conditionals are
+    /// settled: each time after the first, at least one more of them is right
+    /// for good. An attribute reference stands for up to 4,096 bytes, and
+    /// laying text out costs some 270 bytes of memory for each, so a short
+    /// document referring many times to a long attribute could stand for
+    /// gigabytes. A document's own text costs what it costs.
+    fn parse(
+        &self,
+        source: &str,
+        origin: &str,
+        today: Date,
+        limits: &DocumentLimits,
+    ) -> Result<ParseOutcome, DomainError> {
         let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        refuse_costly(source, origin, today)?;
+        refuse_costly(source, origin, today, limits.reference_estimate)?;
         let doctype = doctype_of(source, origin, today)?;
-        let resolved = Resolved::of(source, origin, today, doctype.as_deref())?;
+        let resolved = Resolved::of(
+            source,
+            origin,
+            today,
+            doctype.as_deref(),
+            limits.conditional_rounds,
+        )?;
         let reading = Reading::of(&resolved.text);
         let mut parser = new_parser(origin, today, doctype.as_deref());
         if let Some(mark) = reading.mark() {
@@ -131,7 +138,7 @@ impl DocumentParser for AsciidocParser {
 
         let mut mapper = Mapper::new(&parsed, &reading);
         let document = mapper.document(&parsed);
-        mapper.refuse_grown(source, origin)?;
+        mapper.refuse_grown(source, origin, limits.reference_growth)?;
 
         mapper.report_warnings(&parsed);
 
@@ -177,6 +184,7 @@ impl<'src> Resolved<'src> {
         origin: &str,
         today: Date,
         doctype: Option<&str>,
+        most_rounds: usize,
     ) -> Result<Self, DomainError> {
         let resolves = |line: &str| is_directive(line.strip_prefix('\\').unwrap_or(line));
         if !source.lines().any(resolves) {
@@ -187,7 +195,7 @@ impl<'src> Resolved<'src> {
         }
         let mut commented = Commented::of(source, None);
         let mut lines = Self::settle(&commented, origin, today, doctype)?;
-        for _ in 1..MOST_ROUNDS {
+        for _ in 1..most_rounds {
             // What is left out decides where blocks end, and that decides what
             // else is left out further down.
             let settled: Settled = lines.iter().cloned().collect();
@@ -371,18 +379,25 @@ pub(crate) fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Pa
 ///
 /// Returns [`DomainError::ParseFailed`] when `operation` panics.
 /// Refuses a document that would cost too much to parse, before it is.
-fn refuse_costly(source: &str, origin: &str, today: Date) -> Result<(), DomainError> {
+fn refuse_costly(
+    source: &str,
+    origin: &str,
+    today: Date,
+    most_referred: usize,
+) -> Result<(), DomainError> {
     let parser = new_parser(origin, today, None);
     let baseline = |name: &str| baseline_value(&parser, name);
-    let reason = match cost::judge(source, &baseline) {
+    let reason = match cost::judge(source, &baseline, most_referred) {
         Ok(()) => return Ok(()),
         Err(TooCostly::Entries(entries)) => format!(
             "it has more than {} attribute entries ({entries})",
             cost::MOST_ENTRIES
         ),
-        Err(TooCostly::Referred) => {
-            "its attribute references could stand for more than 16 MiB of text".to_owned()
-        }
+        Err(TooCostly::Referred) => format!(
+            "its attribute references could stand for more than {} of text; {}",
+            size(u64::try_from(most_referred).unwrap_or(u64::MAX)),
+            raise("reference-estimate")
+        ),
     };
     Err(refused(origin, reason))
 }
@@ -564,14 +579,22 @@ impl<'r> Mapper<'r> {
     }
 
     /// Refuses a document whose text has outgrown its source by more than
-    /// [`MOST_GROWTH`].
-    fn refuse_grown(&self, source: &str, origin: &str) -> Result<(), DomainError> {
-        if self.text > source.len().saturating_add(MOST_GROWTH) {
+    /// `most_growth` bytes.
+    fn refuse_grown(
+        &self,
+        source: &str,
+        origin: &str,
+        most_growth: usize,
+    ) -> Result<(), DomainError> {
+        if self.text > source.len().saturating_add(most_growth) {
             return Err(refused(
                 origin,
-                "its attribute references make its text more than 1 MiB longer than \
-                 its source"
-                    .to_owned(),
+                format!(
+                    "its attribute references make its text more than {} longer than its \
+                     source; {}",
+                    size(u64::try_from(most_growth).unwrap_or(u64::MAX)),
+                    raise("reference-growth")
+                ),
             ));
         }
         Ok(())

@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use adocpdf_core::fonts::FontCatalog;
 use adocpdf_core::style::FontStyle;
 use adocpdf_core::typography::FontFamily;
+use adocpdf_domain::limits::raise;
 use typst::foundations::Bytes;
 use typst::layout::Abs;
 use typst::text::{
@@ -54,13 +55,6 @@ impl Reach {
         self.ascent + self.line_gap
     }
 }
-
-/// How many records the engine's font book may have in one render.
-///
-/// That is 64 families in four styles, which the document sets text in or
-/// falls back on. Each record holds what its face covers, which for a face of many
-/// characters is about a hundred kilobytes, however many records share it.
-pub const MAX_FACES: usize = 256;
 
 /// The fonts available to a render, and the index the engine looks them up by.
 ///
@@ -133,11 +127,16 @@ impl Fonts {
     ///
     /// # Errors
     ///
-    /// Returns why, where that is more than [`MAX_FACES`] faces.
+    /// Returns why, where that is more than `most_faces` faces: the limit
+    /// `font-faces`. Each record holds what its face covers, which for a face
+    /// of many characters is about a hundred kilobytes, however many records
+    /// share it. The themes are held to the same limit when they are loaded,
+    /// so this is a backstop.
     pub fn for_faces(
         mut self,
         used: &BTreeSet<(FontFamily, FontStyle)>,
         fallbacks: &[FontFamily],
+        most_faces: usize,
     ) -> Result<Self, String> {
         let needed: BTreeSet<&FontFamily> = used
             .iter()
@@ -146,15 +145,23 @@ impl Fonts {
             .collect();
         let mut book = FontBook::new();
         let mut loaded = Vec::new();
+        // The last resort is not one the document asked for, so it is not
+        // counted, wherever it falls in the order.
+        let mut counted = 0_usize;
         for (family, style, index) in &self.names {
             let last = family.as_str() == LAST_RESORT_FAMILY;
             if !(last || needed.contains(family)) {
                 continue;
             }
-            if !last && loaded.len() >= MAX_FACES {
-                return Err(format!(
-                    "the document sets text in, or falls back on, more than {MAX_FACES} faces"
-                ));
+            if !last {
+                if counted >= most_faces {
+                    return Err(format!(
+                        "the document sets text in, or falls back on, more than {most_faces} \
+                         faces; {}",
+                        raise("font-faces")
+                    ));
+                }
+                counted += 1;
             }
             let Some(font) = self.parsed.get(*index) else {
                 continue;
@@ -336,6 +343,7 @@ fn thousandths(share: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use adocpdf_core::fonts::{FontData, FontFace};
+    use adocpdf_domain::limits::RenderLimits;
 
     use super::*;
 
@@ -356,7 +364,9 @@ mod tests {
             .faces()
             .map(|(family, style, _)| (family.clone(), style))
             .collect();
-        Fonts::load(catalog).for_faces(&used, &[]).unwrap()
+        Fonts::load(catalog)
+            .for_faces(&used, &[], RenderLimits::default().faces)
+            .unwrap()
     }
 
     #[test]
@@ -441,7 +451,7 @@ mod tests {
         let used = BTreeSet::from([(family("F7"), FontStyle::Bold)]);
 
         let fonts = Fonts::load(&of_one_file(1_000))
-            .for_faces(&used, &[family("F9")])
+            .for_faces(&used, &[family("F9")], RenderLimits::default().faces)
             .unwrap();
 
         assert_eq!(
@@ -459,19 +469,40 @@ mod tests {
             .collect();
 
         let refused = Fonts::load(&of_one_file(65))
-            .for_faces(&used, &[])
+            .for_faces(&used, &[], RenderLimits::default().faces)
             .unwrap_err();
 
         assert!(refused.contains("more than 256 faces"), "{refused}");
+        assert!(refused.ends_with("raise the limit font-faces"), "{refused}");
         let fewer = (0..64)
             .map(|number| (family(&format!("F{number}")), FontStyle::Normal))
             .collect();
         assert_eq!(
             Fonts::load(&of_one_file(64))
-                .for_faces(&fewer, &[])
+                .for_faces(&fewer, &[], RenderLimits::default().faces)
                 .map(|fonts| fonts.len()),
             Ok(257),
             "64 families in four styles, and the last resort"
+        );
+    }
+
+    #[test]
+    fn the_faces_a_document_may_need_are_the_limit_it_is_given() {
+        // Three families in four styles each: twelve faces.
+        let used = (0..3)
+            .map(|number| (family(&format!("F{number}")), FontStyle::Normal))
+            .collect();
+
+        let refused = Fonts::load(&of_one_file(3))
+            .for_faces(&used, &[], 11)
+            .unwrap_err();
+        let allowed = Fonts::load(&of_one_file(3)).for_faces(&used, &[], 12);
+
+        assert!(refused.contains("more than 11 faces"), "{refused}");
+        assert_eq!(
+            allowed.map(|fonts| fonts.len()),
+            Ok(13),
+            "the twelve, and the last resort"
         );
     }
 

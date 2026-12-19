@@ -2,6 +2,7 @@
 
 use adocpdf_core::theme::Theme;
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::ThemeLimits;
 use adocpdf_domain::ports::{Asked, SkippedConstruct, ThemeRequest};
 
 use crate::model::{self, Page};
@@ -21,8 +22,9 @@ pub(crate) fn theme(
     settings: &Settings,
     name: &str,
     request: &ThemeRequest,
+    limits: &ThemeLimits,
 ) -> Result<(Theme, Vec<SkippedConstruct>), DomainError> {
-    let reader = Reader::new(settings);
+    let reader = Reader::new(settings).within(limits);
     let plain = model::theme(&reader, &Page::default()).map_err(|error| invalid(name, &error))?;
 
     let (page, mut refused) = read(request);
@@ -52,7 +54,12 @@ pub(crate) fn theme(
         }
     };
     let (meaningless, asked) = reader.finish();
-    refused.extend(report::of(settings, &meaningless, &asked));
+    refused.extend(report::of(
+        settings,
+        &meaningless,
+        &asked,
+        limits.expression,
+    ));
     Ok((theme, refused))
 }
 
@@ -136,7 +143,7 @@ mod tests {
 
     fn set(request: &ThemeRequest) -> (Theme, Vec<SkippedConstruct>) {
         let settings = crate::library::settings(crate::DEFAULT).unwrap();
-        theme(&settings, crate::DEFAULT, request).unwrap()
+        theme(&settings, crate::DEFAULT, request, &ThemeLimits::default()).unwrap()
     }
 
     fn size(theme: &Theme) -> (f64, f64) {

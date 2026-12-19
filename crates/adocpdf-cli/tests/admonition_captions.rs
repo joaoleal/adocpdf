@@ -49,7 +49,12 @@ fn the_default_theme_prints_each_caption_in_capitals() {
 #[test]
 fn a_caption_is_not_reported_as_an_attribute_nothing_acts_on() {
     let outcome = AsciidocParser
-        .parse(CAPTIONS, "captions.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            CAPTIONS,
+            "captions.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .unwrap();
 
     assert!(

@@ -475,11 +475,6 @@ fn thematic_break(reader: &Reader<'_>) -> Option<RuleStyle> {
 /// for.
 const HAIRLINE: f64 = 0.5;
 
-/// The most characters the leader of a table of contents may be. The
-/// reference has no limit; a leader is repeated along every entry, and one of
-/// hundreds of thousands of characters takes minutes and gigabytes to set.
-const MAX_LEADER: usize = 100;
-
 fn contents(reader: &Reader<'_>) -> ContentsLook {
     let mut leader = LeaderLook {
         text: reader.change(&["toc_dot_leader"]),
@@ -489,7 +484,11 @@ fn contents(reader: &Reader<'_>) -> ContentsLook {
     // The dots are upright unless a key says otherwise, whatever the entries
     // are.
     leader.text.style = leader.text.style.or(Some(FontStyle::Normal));
-    if let Some(content) = reader.text_of_at_most("toc_dot_leader_content", MAX_LEADER) {
+    // The reference has no limit; a leader is repeated along every entry, and
+    // one of hundreds of thousands of characters takes minutes and gigabytes
+    // to set.
+    let most = reader.limits().leader;
+    if let Some(content) = reader.text_of_at_most("toc_dot_leader_content", most, "toc-leader") {
         leader.content = content;
     }
     ContentsLook {

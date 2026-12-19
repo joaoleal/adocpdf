@@ -33,7 +33,12 @@ const OTHER: &str = "Meanwhile the slow grey badger ambles past the sleeping \
 /// The first paragraph of a parsed document.
 fn first_paragraph(source: &str) -> Paragraph {
     let outcome = AsciidocParser
-        .parse(source, "paragraphs.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            source,
+            "paragraphs.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses");
 
     match outcome.document.body().first() {

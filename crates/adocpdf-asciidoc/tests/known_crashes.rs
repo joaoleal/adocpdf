@@ -118,7 +118,12 @@ fn refuses(input: &[u8]) -> bool {
     let today = Date::new(2026, 8, 22).expect("a real date");
 
     AsciidocParser
-        .parse(source, "known-crash.adoc", today)
+        .parse(
+            source,
+            "known-crash.adoc",
+            today,
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .is_err()
 }
 

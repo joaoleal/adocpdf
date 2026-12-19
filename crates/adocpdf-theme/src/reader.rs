@@ -12,6 +12,7 @@ use adocpdf_core::style::{
     InlineLook, LetterCase, LineStyle, Place as Position, RuleStyle, Size, TextChange,
 };
 use adocpdf_core::typography::FontFamily;
+use adocpdf_domain::limits::{ThemeLimits, raise};
 
 use crate::arithmetic::points;
 use crate::page::four;
@@ -53,15 +54,29 @@ pub(crate) struct Reader<'a> {
     /// Every key asked for, whether it had anything or not: the keys that are
     /// honoured.
     asked: RefCell<BTreeSet<String>>,
+    /// The limits of the render.
+    limits: ThemeLimits,
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) const fn new(settings: &'a Settings) -> Self {
+    pub(crate) fn new(settings: &'a Settings) -> Self {
         Self {
             settings,
             meaningless: RefCell::new(Vec::new()),
             asked: RefCell::new(BTreeSet::new()),
+            limits: ThemeLimits::default(),
         }
+    }
+
+    /// The same, within `limits`.
+    pub(crate) const fn within(mut self, limits: &ThemeLimits) -> Self {
+        self.limits = *limits;
+        self
+    }
+
+    /// The limits it reads within.
+    pub(crate) const fn limits(&self) -> &ThemeLimits {
+        &self.limits
     }
 
     /// What nothing could be made of, and every key that was asked for.
@@ -105,10 +120,10 @@ impl<'a> Reader<'a> {
         setting.shipped.as_ref().and_then(read)
     }
 
-    /// The text `key` has, where it is at most `most` characters long. Longer
-    /// text is reported by its length, and what the files that ship give
-    /// counts in its place.
-    pub(crate) fn text_of_at_most(&self, key: &str, most: usize) -> Option<String> {
+    /// The text `key` has, where it is at most `most` characters long, the
+    /// limit called `limit`. Longer text is reported by its length, and what
+    /// the files that ship give counts in its place.
+    pub(crate) fn text_of_at_most(&self, key: &str, most: usize, limit: &str) -> Option<String> {
         let text = self.text(key)?;
         let length = text.chars().count();
         if length <= most {
@@ -121,7 +136,8 @@ impl<'a> Reader<'a> {
             key: key.to_owned(),
             value: String::new(),
             why: Some(format!(
-                "{length} characters long, more than the {most} it may be"
+                "{length} characters long, more than the {most} it may be; {}",
+                raise(limit)
             )),
             place: setting.place.clone(),
         });

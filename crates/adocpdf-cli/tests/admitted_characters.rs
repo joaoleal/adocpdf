@@ -37,13 +37,22 @@ fn render(text: &str) -> Rendered {
         text.to_owned(),
     ))));
     let themes = ShippedThemes::new()
-        .load(&ThemeRequest::default(), &NoThemeFiles)
+        .load(
+            &ThemeRequest::default(),
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .expect("the built-in themes load")
         .themes;
     let plan = plan_document(&document, &themes).expect("a one-paragraph document plans");
 
     let pdf = TypstRenderer::new()
-        .render(&plan, "admitted.adoc", Date::new(2026, 8, 20).unwrap())
+        .render(
+            &plan,
+            "admitted.adoc",
+            Date::new(2026, 8, 20).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("the engine compiles a paragraph holding these characters");
 
     Rendered {

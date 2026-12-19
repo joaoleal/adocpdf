@@ -10,20 +10,12 @@ use std::rc::Rc;
 
 use saphyr_parser::{Event, Parser, ScalarStyle};
 
+use adocpdf_domain::limits::{ThemeLimits, raise};
+
 use crate::value::Value;
-
-/// How many events a file may be, counting what an alias repeats.
-const MAX_EVENTS: usize = 100_000;
-
-/// How much text, of scalars and keys, a file may stand for, counting what
-/// an alias repeats: four times what a file without aliases may be.
-pub(crate) const MAX_TEXT: usize = 4 << 20;
 
 /// The key that merges a map into the one it is in.
 const MERGE: &str = "<<";
-
-/// How deep a file may be nested.
-const MAX_DEPTH: usize = 64;
 
 /// A part of a theme file, and the line it begins on.
 ///
@@ -80,8 +72,18 @@ pub(crate) struct Unreadable {
 ///
 /// Returns [`Unreadable`] when the text is not YAML, or is larger or deeper
 /// than a theme has any use for.
-pub(crate) fn read(text: &str) -> Result<Option<Node>, Unreadable> {
-    let mut reader = Reader::default();
+///
+/// `limits` say how many events a file may be and how much text, of scalars
+/// and keys, it may stand for, each counting what an alias repeats, and how
+/// deep it may be nested.
+pub(crate) fn read_within(text: &str, limits: &ThemeLimits) -> Result<Option<Node>, Unreadable> {
+    let mut reader = Reader {
+        open: Vec::new(),
+        anchors: HashMap::new(),
+        size: Size::default(),
+        root: None,
+        limits: *limits,
+    };
     for event in Parser::new_from_str(text) {
         let (event, span) = event.map_err(|error| Unreadable {
             line: error.marker().line(),
@@ -93,6 +95,12 @@ pub(crate) fn read(text: &str) -> Result<Option<Node>, Unreadable> {
         }
     }
     Ok(reader.root)
+}
+
+/// [`read_within`] the default limits.
+#[cfg(test)]
+pub(crate) fn read(text: &str) -> Result<Option<Node>, Unreadable> {
+    read_within(text, &ThemeLimits::default())
 }
 
 /// A list or a map whose end has not been read yet.
@@ -205,6 +213,7 @@ struct Reader {
     anchors: HashMap<usize, (Node, Size)>,
     size: Size,
     root: Option<Node>,
+    limits: ThemeLimits,
 }
 
 impl Reader {
@@ -245,18 +254,24 @@ impl Reader {
     /// that stands for billions of parts, or of bytes, is stopped.
     fn count(&mut self, size: Size, line: usize) -> Result<(), Unreadable> {
         self.size.add(size);
-        if self.size.events > MAX_EVENTS {
-            return Err(Unreadable {
-                line,
-                reason: format!("it has more than {MAX_EVENTS} parts"),
-            });
-        }
-        if self.size.text > MAX_TEXT {
+        if self.size.events > self.limits.events {
             return Err(Unreadable {
                 line,
                 reason: format!(
-                    "it stands for more than {MAX_TEXT} bytes of text once what its aliases \
-                     name is repeated"
+                    "it has more than {} parts; {}",
+                    self.limits.events,
+                    raise("theme-events")
+                ),
+            });
+        }
+        if self.size.text > self.limits.file_text {
+            return Err(Unreadable {
+                line,
+                reason: format!(
+                    "it stands for more than {} bytes of text once what its aliases name is \
+                     repeated; {}",
+                    self.limits.file_text,
+                    raise("theme-file-text")
                 ),
             });
         }
@@ -265,10 +280,14 @@ impl Reader {
 
     fn begin(&mut self, content: Content, anchor: usize, line: usize) -> Result<(), Unreadable> {
         self.count(Size::of_text(0), line)?;
-        if self.open.len() >= MAX_DEPTH {
+        if self.open.len() >= self.limits.depth {
             return Err(Unreadable {
                 line,
-                reason: format!("it is nested more than {MAX_DEPTH} levels deep"),
+                reason: format!(
+                    "it is nested more than {} levels deep; {}",
+                    self.limits.depth,
+                    raise("theme-depth")
+                ),
             });
         }
         if self.expects_key() {

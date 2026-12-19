@@ -57,6 +57,7 @@ fn themes(key: &str, text: &str) -> ThemeSet {
         .load(
             &request,
             &Theme(format!("extends: default\n{key}: '{quoted}'\n")),
+            &adocpdf_domain::limits::ThemeLimits::default(),
         )
         .expect("a theme with one odd value still loads")
         .themes
@@ -102,9 +103,19 @@ proptest! {
 /// The document rendered under `themes`, or why it could not be.
 fn rendered(themes: &ThemeSet) -> Result<Vec<u8>, DomainError> {
     let today = Date::new(2026, 8, 16).unwrap();
-    let outcome = AsciidocParser.parse(DOCUMENT, "hostile.adoc", today)?;
+    let outcome = AsciidocParser.parse(
+        DOCUMENT,
+        "hostile.adoc",
+        today,
+        &adocpdf_domain::limits::DocumentLimits::default(),
+    )?;
     let plan = plan_document(&outcome.document, themes)?;
     Ok(TypstRenderer::new()
-        .render(&plan, "hostile.adoc", today)?
+        .render(
+            &plan,
+            "hostile.adoc",
+            today,
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )?
         .pdf)
 }

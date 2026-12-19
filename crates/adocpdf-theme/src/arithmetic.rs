@@ -17,17 +17,15 @@ const UNITS: [(&str, f64); 6] = [
     ("pc", 12.0),
 ];
 
-/// How long an expression may be. Working one out reads it many times over, and
-/// nothing a theme has to say about a size is anywhere near as long.
-pub(crate) const MAX_EXPRESSION: usize = 1_000;
-
 /// What `expression` comes to: a number where there is something to work out,
 /// and the text itself where there is not.
 ///
 /// What comes to no finite number, as a division by zero does, stays text, and
-/// so is no measurement to whoever reads it.
-pub(crate) fn evaluate(expression: &str) -> Value {
-    if expression.len() > MAX_EXPRESSION {
+/// so is no measurement to whoever reads it. Nor is an expression longer than
+/// `longest` worked out: working one out reads it many times over, and nothing
+/// a theme has to say about a size is anywhere near as long.
+pub(crate) fn evaluate(expression: &str, longest: usize) -> Value {
+    if expression.len() > longest {
         return Value::Text(expression.to_owned());
     }
     let mut text = with_measurements(expression);
@@ -174,8 +172,11 @@ fn leading_number(text: &str) -> f64 {
 mod tests {
     use super::*;
 
+    /// The longest expression worked out by default.
+    const LONGEST: usize = 1_000;
+
     fn comes_to(expression: &str, expected: f64) {
-        let Value::Number(value) = evaluate(expression) else {
+        let Value::Number(value) = evaluate(expression, LONGEST) else {
             panic!("{expression} is not a number");
         };
         assert!(
@@ -221,21 +222,31 @@ mod tests {
             "3*4",
             "a - b",
         ] {
-            assert_eq!(evaluate(text), Value::Text(text.to_owned()), "{text}");
+            assert_eq!(
+                evaluate(text, LONGEST),
+                Value::Text(text.to_owned()),
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn what_comes_to_no_number_is_left_as_written() {
         for text in ["1 / 0", "0 / 0", "10 ^ 400"] {
-            assert_eq!(evaluate(text), Value::Text(text.to_owned()), "{text}");
+            assert_eq!(
+                evaluate(text, LONGEST),
+                Value::Text(text.to_owned()),
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn an_endless_expression_is_not_worked_out() {
-        let long = format!("1 + {}", "9".repeat(MAX_EXPRESSION));
-        assert_eq!(evaluate(&long), Value::Text(long.clone()));
+        let long = format!("1 + {}", "9".repeat(LONGEST));
+        assert_eq!(evaluate(&long, LONGEST), Value::Text(long.clone()));
+        assert_eq!(evaluate("1 + 2", 4), Value::Text("1 + 2".to_owned()));
+        assert_eq!(evaluate("1 + 2", 5), Value::Number(3.0));
     }
 
     #[test]

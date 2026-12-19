@@ -96,7 +96,12 @@ fn render_paragraph(text: &str) -> String {
         .with_block(Block::Paragraph(Paragraph::new(InlineText::new(text))));
     let plan = plan_document(&document, &themes()).expect("a paragraph plans");
     let bytes = TypstRenderer::new()
-        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "property.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("a paragraph renders");
 
     text_of(&bytes.pdf)
@@ -152,7 +157,12 @@ fn render_styled(style: InlineStyle, text: &str) -> String {
         .with_block(Block::Paragraph(Paragraph::new(content)));
     let plan = plan_document(&document, &themes()).expect("a paragraph plans");
     let bytes = TypstRenderer::new()
-        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "property.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("a styled paragraph renders");
 
     text_of(&bytes.pdf)
@@ -208,7 +218,12 @@ use adocpdf_core::title::Title;
 fn render_squeezed(document: &Document) -> String {
     let plan = plan_document(document, &themes()).expect("the document plans");
     let bytes = TypstRenderer::new()
-        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "property.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("the document renders");
 
     squeeze(&text_of(&bytes.pdf))

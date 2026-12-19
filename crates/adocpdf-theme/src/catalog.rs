@@ -7,18 +7,13 @@ use adocpdf_core::fonts::{FontCatalog, FontData, FontFace};
 use adocpdf_core::style::FontStyle;
 use adocpdf_core::typography::FontFamily;
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::{ThemeLimits, raise};
 use adocpdf_domain::ports::ThemeFiles;
 use adocpdf_domain::supplied_fonts::SuppliedFonts;
 
 use crate::settings::Settings;
 use crate::shipped;
 use crate::value::Value;
-
-/// How large one font file may be.
-pub(crate) const FONT_LIMIT: u64 = 32 << 20;
-
-/// How many bytes of fonts all themes together may read.
-pub(crate) const TOTAL_LIMIT: u64 = 128 << 20;
 
 /// A place fonts are looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,24 +233,15 @@ const fn style_word(style: FontStyle) -> &'static str {
     }
 }
 
-/// How many families a theme may fall back on. Each is named in every list
-/// of typefaces the document sets text in, and every style of each is given
-/// to the engine.
-pub(crate) const MAX_FALLBACKS: usize = 16;
-
-/// How many font files the catalogs of one render may name.
-pub(crate) const MAX_FONT_FILES: usize = 256;
-
-/// How many families the catalogs of one render may name, counting a family
-/// each time a theme names it.
-pub(crate) const MAX_FAMILIES: usize = 1_024;
-
 /// The families `settings` falls back on that `fonts` has, set as its
 /// fallbacks, the names of those it does not have, and how many it named
-/// where that is more than [`MAX_FALLBACKS`], of which the first are kept.
+/// where that is more than `most`, `font-fallbacks`, of which the first are
+/// kept. Each is named in every list of typefaces the document sets text in,
+/// and every style of each is given to the engine.
 pub(crate) fn with_fallbacks(
     fonts: FontCatalog,
     settings: &Settings,
+    most: usize,
 ) -> (FontCatalog, Vec<String>, Option<usize>) {
     let mut named: Vec<&String> = Vec::new();
     for name in &settings.fallbacks {
@@ -263,8 +249,8 @@ pub(crate) fn with_fallbacks(
             named.push(name);
         }
     }
-    let over = (named.len() > MAX_FALLBACKS).then_some(named.len());
-    named.truncate(MAX_FALLBACKS);
+    let over = (named.len() > most).then_some(named.len());
+    named.truncate(most);
     let (had, missing): (Vec<_>, Vec<_>) = named
         .into_iter()
         .partition(|name| FontFamily::new(name).is_ok_and(|family| fonts.has_family(&family)));
@@ -282,9 +268,10 @@ pub(crate) fn with_fallbacks(
 /// Why a catalog was not added.
 #[derive(Debug)]
 pub(crate) enum Unadded {
-    /// It takes the render past [`MAX_FAMILIES`] families or
-    /// [`MAX_FONT_FILES`] files: what it passed. A document theme that does
-    /// is reported and the default used, as for the other limits of themes.
+    /// It takes the render past a limit of fonts: what it passed. A document
+    /// theme that does is reported and the default used, and a section's
+    /// theme is replaced by the document's, as for the other limits of
+    /// themes.
     Over(String),
     /// Anything else.
     Failed(DomainError),
@@ -309,22 +296,32 @@ impl Unadded {
     }
 }
 
-/// Reads fonts, counting what it read against the limit for all of them.
+/// Reads fonts, counting what it read against the limits of a render: how
+/// large one font file may be (`font-file-size`), how many bytes of fonts all
+/// themes together may read (`font-total-size`), how many files
+/// (`font-files`) and families (`font-families`) their catalogs may name,
+/// counting a family each time a theme names it, and how many faces the
+/// engine may need (`font-faces`).
 pub(crate) struct Fonts<'a> {
     files: &'a dyn ThemeFiles,
+    limits: ThemeLimits,
     read: BTreeMap<PathBuf, FontData>,
     total: u64,
     /// How many families the catalogs added so far name.
     families: usize,
+    /// The families the themes so far set text in or fall back on.
+    faced: BTreeSet<String>,
 }
 
 impl<'a> Fonts<'a> {
-    pub(crate) fn new(files: &'a dyn ThemeFiles) -> Self {
+    pub(crate) fn new(files: &'a dyn ThemeFiles, limits: &ThemeLimits) -> Self {
         Self {
             files,
+            limits: *limits,
             read: BTreeMap::new(),
             total: 0,
             families: 0,
+            faced: BTreeSet::new(),
         }
     }
 
@@ -333,6 +330,35 @@ impl<'a> Fonts<'a> {
         self.read.clear();
         self.total = 0;
         self.families = 0;
+        self.faced.clear();
+    }
+
+    /// Counts the faces the theme `settings` describe may need: the four styles of each family a key sets text in or the
+    /// theme falls back on, with those of the themes before it, and the last
+    /// resort. The faces a document needs are some of these, so the renderer
+    /// never needs more than are counted here.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unadded::Over`] where they are more than `font-faces`.
+    pub(crate) fn count_faces(&mut self, settings: &Settings) -> Result<(), Unadded> {
+        let named = settings.iter().filter_map(|(key, setting)| {
+            key.ends_with("font_family")
+                .then(|| crate::reader::family(&setting.value))
+                .flatten()
+                .map(|family| family.as_str().to_owned())
+        });
+        self.faced.extend(named);
+        self.faced.extend(settings.fallbacks.iter().cloned());
+        let faces = self.faced.len().saturating_mul(4).saturating_add(1);
+        if faces > self.limits.faces {
+            return Err(Unadded::Over(format!(
+                "its fonts take the faces this document may need to {faces}, past {}; {}",
+                self.limits.faces,
+                raise("font-faces")
+            )));
+        }
+        Ok(())
     }
 
     /// Adds the faces of the catalog of `settings`, the theme called
@@ -357,9 +383,11 @@ impl<'a> Fonts<'a> {
             reason,
         };
         self.families = self.families.saturating_add(settings.catalog.len());
-        if self.families > MAX_FAMILIES {
+        if self.families > self.limits.families {
             return Err(Unadded::Over(format!(
-                "its font catalog takes the families of this document past {MAX_FAMILIES}"
+                "its font catalog takes the families of this document past {}; {}",
+                self.limits.families,
+                raise("font-families")
             )));
         }
         for (name, faces) in &settings.catalog {
@@ -368,20 +396,31 @@ impl<'a> Fonts<'a> {
                 let Some(style) = crate::reader::style(&Value::Text(style.clone())) else {
                     continue;
                 };
-                let found = self.find(path, dirs).map_err(|error| {
-                    let asker = format!("the font catalog of theme {theme} for {name} {style}");
-                    match error {
-                        // Not the input: a font, and its theme is at fault.
-                        DomainError::InputUnreadable { path, reason } => invalid(format!(
+                let asker = format!("the font catalog of theme {theme} for {name} {style}");
+                let found = self.find(path, dirs).map_err(|unadded| match unadded {
+                    // Past a limit of the fonts, like the others: the theme is
+                    // replaced, and the render goes on.
+                    Unadded::Over(reason) => Unadded::Over(reason.replacen(
+                        " is past",
+                        &format!(", which {asker} names, is past"),
+                        1,
+                    )),
+                    // Not the input: a font, and its theme is at fault.
+                    Unadded::Failed(DomainError::InputUnreadable { path, reason }) => {
+                        Unadded::Failed(invalid(format!(
                             "font file {path}, which {asker} names, cannot be read: {reason}"
-                        )),
-                        other => crate::library::asked_by(other, &asker),
+                        )))
+                    }
+                    Unadded::Failed(other) => {
+                        Unadded::Failed(crate::library::asked_by(other, &asker))
                     }
                 })?;
-                if self.read.len() > MAX_FONT_FILES {
+                if self.read.len() > self.limits.files {
                     return Err(Unadded::Over(format!(
                         "{path}, which the font catalog of theme {theme} for {name} {style} \
-                         names, takes the font files of this document past {MAX_FONT_FILES}"
+                         names, takes the font files of this document past {}; {}",
+                        self.limits.files,
+                        raise("font-files")
                     )));
                 }
                 let Some((file, data)) = found else {
@@ -408,7 +447,7 @@ impl<'a> Fonts<'a> {
         &mut self,
         path: &str,
         dirs: &[FontDir],
-    ) -> Result<Option<(String, FontData)>, DomainError> {
+    ) -> Result<Option<(String, FontData)>, Unadded> {
         if let Some(rest) = path
             .strip_prefix(shipped::FONTS_DIR)
             .and_then(|rest| rest.strip_prefix(['/', '\\']))
@@ -437,17 +476,26 @@ impl<'a> Fonts<'a> {
     /// fonts a theme reads; or why it is refused.
     pub(crate) fn supplied(&mut self, name: &str, bytes: &[u8]) -> Result<FontData, String> {
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if size > FONT_LIMIT {
-            return Err(format!("is larger than {FONT_LIMIT} bytes"));
-        }
-        if self.total.saturating_add(size) > TOTAL_LIMIT {
+        let limits = self.limits;
+        if size > limits.font_file_size {
             return Err(format!(
-                "takes the fonts of this document past {TOTAL_LIMIT} bytes"
+                "is larger than {} bytes; {}",
+                limits.font_file_size,
+                raise("font-file-size")
             ));
         }
-        if self.read.len() >= MAX_FONT_FILES {
+        if self.total.saturating_add(size) > limits.font_total_size {
             return Err(format!(
-                "takes the font files of this document past {MAX_FONT_FILES}"
+                "takes the fonts of this document past {} bytes; {}",
+                limits.font_total_size,
+                raise("font-total-size")
+            ));
+        }
+        if self.read.len() >= limits.files {
+            return Err(format!(
+                "takes the font files of this document past {}; {}",
+                limits.files,
+                raise("font-files")
             ));
         }
         if !looks_like_a_font(bytes) {
@@ -461,21 +509,34 @@ impl<'a> Fonts<'a> {
     }
 
     /// The bytes at `at`, read once however many faces name them.
-    fn read_at(&mut self, at: &Path) -> Result<Option<FontData>, DomainError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unadded::Over`] for a file past `font-file-size`, or one
+    /// that takes the fonts read past `font-total-size`, and the errors of
+    /// [`ThemeFiles::read`] other than a missing file.
+    fn read_at(&mut self, at: &Path) -> Result<Option<FontData>, Unadded> {
         if let Some(data) = self.read.get(at) {
             return Ok(Some(data.clone()));
         }
-        let left = TOTAL_LIMIT.saturating_sub(self.total);
-        let bytes = match self.files.read(at, FONT_LIMIT.min(left)) {
+        let (largest, total) = (self.limits.font_file_size, self.limits.font_total_size);
+        let left = total.saturating_sub(self.total);
+        let bytes = match self.files.read(at, largest.min(left)) {
             Ok(bytes) => bytes,
             Err(DomainError::InputNotFound { .. }) => return Ok(None),
-            Err(DomainError::TooLarge { path, .. }) if left < FONT_LIMIT => {
-                return Err(DomainError::TooLarge {
-                    path: format!("{path}, with the fonts read before it,"),
-                    limit: TOTAL_LIMIT,
-                });
+            Err(DomainError::TooLarge { path, .. }) if left < largest => {
+                return Err(Unadded::Over(format!(
+                    "font file {path} is past {total} bytes with the fonts read before it; {}",
+                    raise("font-total-size")
+                )));
             }
-            Err(other) => return Err(other),
+            Err(DomainError::TooLarge { path, limit }) => {
+                return Err(Unadded::Over(format!(
+                    "font file {path} is past {limit} bytes; {}",
+                    raise("font-file-size")
+                )));
+            }
+            Err(other) => return Err(Unadded::Failed(other)),
         };
         self.total += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let data = FontData::new(bytes);
@@ -555,7 +616,7 @@ mod tests {
         let dirs = dirs_named("fonts;GEM_FONTS_DIR", |dir| PathBuf::from(dir));
         let settings = catalog("font:\n  catalog:\n    Brand: brand.ttf\n");
 
-        let fonts = Fonts::new(&files)
+        let fonts = Fonts::new(&files, &ThemeLimits::default())
             .add(FontCatalog::new(), &settings, "me", &dirs)
             .unwrap();
 
@@ -573,7 +634,7 @@ mod tests {
              B: GEM_FONTS_DIR/mplus1mn-regular-subset.ttf\n",
         );
 
-        let fonts = Fonts::new(&files)
+        let fonts = Fonts::new(&files, &ThemeLimits::default())
             .add(
                 FontCatalog::new(),
                 &settings,
@@ -590,7 +651,7 @@ mod tests {
         let files = files(&[]);
         let settings = catalog("font:\n  catalog:\n    Brand:\n      bold: b.ttf\n");
 
-        let error = Fonts::new(&files)
+        let error = Fonts::new(&files, &ThemeLimits::default())
             .add(
                 FontCatalog::new(),
                 &settings,
@@ -606,53 +667,102 @@ mod tests {
         );
     }
 
+    /// Why adding the catalog of `text`, its files in `t`, is refused within
+    /// `limits`, with `before` bytes of fonts read already.
+    fn over(files: &Files, text: &str, limits: &ThemeLimits, before: u64) -> String {
+        let mut fonts = Fonts::new(files, limits);
+        fonts.total = before;
+        match fonts.add(
+            FontCatalog::new(),
+            &catalog(text),
+            "me",
+            &dirs_of(Some(Path::new("t"))),
+        ) {
+            Err(Unadded::Over(reason)) => reason,
+            other => panic!("not over a limit: {other:?}"),
+        }
+    }
+
     #[test]
-    fn fonts_over_the_limit_stop() {
-        let files = files(&[("t/big.ttf", usize::try_from(FONT_LIMIT).unwrap() + 1)]);
-        let settings = catalog("font:\n  catalog:\n    Brand: big.ttf\n");
+    fn a_font_over_its_size_takes_its_theme_past_a_limit() {
+        let largest = ThemeLimits::default().font_file_size;
+        let files = files(&[("t/big.ttf", usize::try_from(largest).unwrap() + 1)]);
 
-        let error = Fonts::new(&files)
-            .add(
-                FontCatalog::new(),
-                &settings,
-                "me",
-                &dirs_of(Some(Path::new("t"))),
+        let reason = over(
+            &files,
+            "font:\n  catalog:\n    Brand: big.ttf\n",
+            &ThemeLimits::default(),
+            0,
+        );
+
+        assert_eq!(
+            reason,
+            format!(
+                "font file t/big.ttf, which the font catalog of theme me for Brand bold names, \
+                 is past {largest} bytes; raise the limit font-file-size"
             )
-            .unwrap_err()
-            .into_error("me");
-
-        assert!(matches!(error, DomainError::TooLarge { .. }), "{error}");
+        );
     }
 
     #[test]
     fn all_fonts_together_have_a_limit() {
+        let total = ThemeLimits::default().font_total_size;
         let files = files(&[("t/a.ttf", 2)]);
-        let mut fonts = Fonts::new(&files);
-        fonts.total = TOTAL_LIMIT - 1;
-        let settings = catalog("font:\n  catalog:\n    A: a.ttf\n");
 
-        let error = fonts
-            .add(
-                FontCatalog::new(),
-                &settings,
-                "me",
-                &dirs_of(Some(Path::new("t"))),
-            )
-            .unwrap_err()
-            .into_error("me");
+        let reason = over(
+            &files,
+            "font:\n  catalog:\n    A: a.ttf\n",
+            &ThemeLimits::default(),
+            total - 1,
+        );
 
         assert_eq!(
-            error,
-            DomainError::TooLarge {
-                path: "t/a.ttf, with the fonts read before it,".to_owned(),
-                limit: TOTAL_LIMIT,
-            }
+            reason,
+            format!(
+                "font file t/a.ttf, which the font catalog of theme me for A bold names, is \
+                 past {total} bytes with the fonts read before it; raise the limit \
+                 font-total-size"
+            )
         );
+    }
+
+    #[test]
+    fn the_sizes_of_fonts_are_the_limits_they_are_given() {
+        let files = files(&[("t/a.ttf", 10), ("t/b.ttf", 10)]);
+        let text = "font:\n  catalog:\n    A: a.ttf\n    B: b.ttf\n";
+        let fits = |limits: &ThemeLimits| {
+            Fonts::new(&files, limits)
+                .add(
+                    FontCatalog::new(),
+                    &catalog(text),
+                    "me",
+                    &dirs_of(Some(Path::new("t"))),
+                )
+                .is_ok()
+        };
+
+        let small = ThemeLimits {
+            font_file_size: 9,
+            ..ThemeLimits::default()
+        };
+        let little = ThemeLimits {
+            font_total_size: 19,
+            ..ThemeLimits::default()
+        };
+        assert!(!fits(&small));
+        assert!(!fits(&little));
+        assert!(fits(&ThemeLimits {
+            font_file_size: 10,
+            font_total_size: 20,
+            ..ThemeLimits::default()
+        }));
+        assert!(over(&files, text, &small, 0).ends_with("raise the limit font-file-size"));
+        assert!(over(&files, text, &little, 0).ends_with("raise the limit font-total-size"));
     }
 
     /// Adds the catalog of `text` to nothing, finding its files in `t`.
     fn added(files: &Files, text: &str) -> Result<FontCatalog, DomainError> {
-        Fonts::new(files)
+        Fonts::new(files, &ThemeLimits::default())
             .add(
                 FontCatalog::new(),
                 &catalog(text),
@@ -706,7 +816,8 @@ mod tests {
         let files = files(&[("t/a.ttf", 2)]);
         let fonts = added(&files, &text).unwrap();
 
-        let (fonts, missing, over) = with_fallbacks(fonts, &catalog(&text));
+        let (fonts, missing, over) =
+            with_fallbacks(fonts, &catalog(&text), ThemeLimits::default().fallbacks);
 
         assert_eq!(over, Some(20), "named twice is named once");
         assert!(missing.is_empty());

@@ -15,6 +15,7 @@ use std::path::Path;
 
 use adocpdf_core::fonts::FontCatalog;
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::ThemeLimits;
 use adocpdf_domain::ports::{ThemeFiles, ThemeRepository, ThemeRequest};
 use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::fonts::Fonts;
@@ -45,7 +46,8 @@ fuzz_target!(|data: &[u8]| {
         command_line: Some("fuzz-theme.yml".to_owned()),
         ..ThemeRequest::default()
     };
-    let Ok(loaded) = ShippedThemes::new().load(&request, &Files(data)) else {
+    let Ok(loaded) = ShippedThemes::new().load(&request, &Files(data), &ThemeLimits::default())
+    else {
         return;
     };
     let catalog: &FontCatalog = loaded.themes.fonts();

@@ -84,7 +84,13 @@ adocpdf book.adoc book.pdf
 
 ```
 adocpdf <INPUT> <OUTPUT> [--project-root DIR] [--date YYYY-MM-DD]
+        [--theme NAME|FILE] [--limit NAME=VALUE]...
 ```
+
+`--limit` sets one of the limits on what a render may cost, such as
+`--limit reference-growth=2MiB`; `adocpdf --help` lists them all with their
+defaults, and [`docs/theming.md`](docs/theming.md#limits) says what each
+bounds. A refusal or report of a limit names the option that raises it.
 
 ## What does not work yet
 

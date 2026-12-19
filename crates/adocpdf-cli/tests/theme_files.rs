@@ -833,7 +833,7 @@ fn a_problem_two_section_themes_share_is_reported_once() {
 }
 
 #[test]
-fn section_themes_that_apply_too_many_files_stop_the_render_naming_the_limit() {
+fn section_themes_that_apply_too_many_files_are_replaced_naming_the_limit() {
     let names = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
     let mut project = Project::new();
     let mut source = format!("= Title\n{IN_THEMES}\n");
@@ -845,9 +845,23 @@ fn section_themes_that_apply_too_many_files_stop_the_render_naming_the_limit() {
 
     let rendered = project.render(&[]);
 
-    rendered.failed_with(DATA_ERROR);
+    rendered.succeeded();
+    let replaced: Vec<&str> = rendered
+        .skipped()
+        .into_iter()
+        .filter(|line| line.contains("the document's theme is used"))
+        .collect();
+    assert!(!replaced.is_empty(), "{}", rendered.report);
     assert!(
-        rendered.report.contains("more than 256"),
+        replaced.iter().all(|line| line.contains("more than 256")
+            && line.contains("raise it with --limit theme-applications=N")),
+        "{}",
+        rendered.report
+    );
+    // The first themes fit, and what they spent stays spent: the ones after
+    // them are the ones replaced.
+    assert!(
+        !rendered.report.contains("section theme \"s1\""),
         "{}",
         rendered.report
     );
@@ -1085,7 +1099,7 @@ fn a_theme_whose_aliases_stand_for_gigabytes_is_reported_in_moments() {
 }
 
 #[test]
-fn section_themes_insisting_on_many_expressions_stop_the_render_in_moments() {
+fn section_themes_insisting_on_many_expressions_are_replaced_in_moments() {
     let terms = vec!["$v"; 240].join(" + ");
     let project = seven_insisting(&aliased(&format!("v: 1\ne: &e '{terms}'\n"), "*e"));
 
@@ -1093,27 +1107,32 @@ fn section_themes_insisting_on_many_expressions_stop_the_render_in_moments() {
     let rendered = project.render(&[]);
 
     assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
-    rendered.failed_with(DATA_ERROR);
+    rendered.succeeded();
     assert!(
-        rendered.report.contains("ark.yml line "),
+        rendered
+            .skipped()
+            .iter()
+            .any(|line| line.contains("ark.yml line ")
+                && line.contains("the document's theme is used")),
         "{}",
         rendered.report
     );
 }
 
 #[test]
-fn section_themes_insisting_on_many_values_stop_the_render_naming_the_limit() {
+fn section_themes_insisting_on_many_values_are_replaced_naming_the_limit() {
     let project = seven_insisting(&aliased("", "1"));
 
     let started = std::time::Instant::now();
     let rendered = project.render(&[]);
 
     assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
-    rendered.failed_with(DATA_ERROR);
+    rendered.succeeded();
     assert!(
-        rendered
-            .report
-            .contains("ark.yml line 1: applying it takes the themes of this document past 200000 values applied"),
+        rendered.skipped().iter().any(|line| line.contains(
+            "ark.yml line 1: applying it takes the themes of this document past 200000 values \
+             applied; raise it with --limit theme-values=N; the document's theme is used"
+        )),
         "{}",
         rendered.report
     );
@@ -1172,7 +1191,7 @@ fn a_document_theme_past_the_families_a_render_may_name_is_reported() {
 }
 
 #[test]
-fn a_section_theme_past_the_families_a_render_may_name_stops_the_render() {
+fn a_section_theme_past_the_families_a_render_may_name_is_replaced_by_the_documents() {
     let project = Project::new()
         .with("r-theme.yml", &many_families(1_100))
         .with(
@@ -1182,6 +1201,18 @@ fn a_section_theme_past_the_families_a_render_may_name_stops_the_render() {
 
     let rendered = project.render(&[]);
 
-    rendered.failed_with(DATA_ERROR);
-    assert!(rendered.report.contains("past 1024"), "{}", rendered.report);
+    rendered.succeeded();
+    let line = rendered.skipped()[0];
+    assert!(line.contains(r#"section theme "r""#), "{line}");
+    assert!(line.contains("past 1024"), "{line}");
+    assert!(line.contains("--limit font-families=N"), "{line}");
+    assert!(line.contains("the document's theme is used"), "{line}");
+    assert!(
+        rendered
+            .faces()
+            .iter()
+            .all(|face| !face.starts_with("MPLUS1p")),
+        "{:?}",
+        rendered.faces()
+    );
 }

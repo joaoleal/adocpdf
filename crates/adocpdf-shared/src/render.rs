@@ -27,6 +27,11 @@ pub struct RenderRequestDto {
     pub project_root: Option<String>,
     /// The theme to use whatever the document asks for: a name, or a file.
     pub theme: Option<String>,
+    /// The limits to set, as name and value, in the order they were given.
+    ///
+    /// Names and values are read further in; a name given twice is refused
+    /// there rather than the last one winning.
+    pub limits: Vec<(String, String)>,
 }
 
 /// A construct the renderer left out.
@@ -66,6 +71,7 @@ mod tests {
             output: "book.pdf".to_owned(),
             project_root: Some("/project".to_owned()),
             theme: None,
+            limits: Vec::new(),
         };
 
         assert_eq!(request.input, "book.adoc");
@@ -79,6 +85,7 @@ mod tests {
             output: "book.pdf".to_owned(),
             project_root: None,
             theme: None,
+            limits: Vec::new(),
         };
 
         assert!(

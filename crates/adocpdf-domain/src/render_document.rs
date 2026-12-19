@@ -7,6 +7,7 @@ use adocpdf_core::document::Block;
 use crate::document_plan::plan_document;
 use crate::error::DomainError;
 use crate::error::SourceLocation;
+use crate::limits::Limits;
 use crate::ports::{
     Clock, DocumentParser, DocumentRenderer, SkippedConstruct, SourceStore, ThemeRepository,
 };
@@ -29,6 +30,8 @@ pub struct RenderRequest {
     /// The stand-in faces the host hands in. A build that carries them
     /// ignores these.
     pub supplied_fonts: SuppliedFonts,
+    /// What the render may cost. No document and no theme can change them.
+    pub limits: Limits,
 }
 
 /// What happened.
@@ -120,7 +123,12 @@ impl<'a> RenderDocument<'a> {
 
         let today = self.clock.today();
         let source = self.sources.read(&input)?;
-        let outcome = self.parser.parse(&source, input.as_requested(), today)?;
+        let outcome = self.parser.parse(
+            &source,
+            input.as_requested(),
+            today,
+            &request.limits.document,
+        )?;
 
         let mut asked = outcome.theme;
         asked.command_line.clone_from(&request.theme);
@@ -136,11 +144,13 @@ impl<'a> RenderDocument<'a> {
         let files = ConfinedThemeFiles::new(&root, self.resolver, self.sources);
         let loaded = self
             .themes
-            .load(&asked, &files)
+            .load(&asked, &files, &request.limits.theme)
             .map_err(|error| declared_by(error, &declared))?;
         let plan = plan_document(&outcome.document, &loaded.themes)?;
 
-        let rendered = self.renderer.render(&plan, input.as_requested(), today)?;
+        let rendered =
+            self.renderer
+                .render(&plan, input.as_requested(), today, &request.limits.render)?;
         let mut skipped = outcome.skipped;
         skipped.extend(loaded.skipped);
         skipped.extend(
@@ -235,6 +245,7 @@ mod tests {
 
     use super::*;
     use crate::document_plan::LayoutPlan;
+    use crate::limits::{DocumentLimits, RenderLimits, ThemeLimits};
     use crate::ports::{
         Asked, Date, LoadedThemes, ParseOutcome, Rendered, ThemeFiles, ThemeRequest,
     };
@@ -325,6 +336,7 @@ mod tests {
     struct FakeParser {
         outcome: Result<ParseOutcome, DomainError>,
         seen_date: RefCell<Option<Date>>,
+        seen_limits: RefCell<Option<DocumentLimits>>,
     }
 
     impl FakeParser {
@@ -336,6 +348,7 @@ mod tests {
                     skipped,
                 }),
                 seen_date: RefCell::new(None),
+                seen_limits: RefCell::new(None),
             }
         }
 
@@ -343,6 +356,7 @@ mod tests {
             Self {
                 outcome: Err(error),
                 seen_date: RefCell::new(None),
+                seen_limits: RefCell::new(None),
             }
         }
     }
@@ -353,23 +367,31 @@ mod tests {
             _source: &str,
             _origin: &str,
             today: Date,
+            limits: &DocumentLimits,
         ) -> Result<ParseOutcome, DomainError> {
             *self.seen_date.borrow_mut() = Some(today);
+            *self.seen_limits.borrow_mut() = Some(*limits);
             self.outcome.clone()
         }
     }
 
     /// Reports whatever page size it is asked for, and the first line of the
     /// file its theme names.
-    struct FakeThemes(Result<ThemeSet, DomainError>, RefCell<Option<ThemeRequest>>);
+    struct FakeThemes(
+        Result<ThemeSet, DomainError>,
+        RefCell<Option<ThemeRequest>>,
+        RefCell<Option<ThemeLimits>>,
+    );
 
     impl ThemeRepository for FakeThemes {
         fn load(
             &self,
             request: &ThemeRequest,
             files: &dyn ThemeFiles,
+            limits: &ThemeLimits,
         ) -> Result<LoadedThemes, DomainError> {
             *self.1.borrow_mut() = Some(request.clone());
+            *self.2.borrow_mut() = Some(*limits);
             let mut skipped: Vec<SkippedConstruct> = request
                 .page_size
                 .iter()
@@ -393,6 +415,7 @@ mod tests {
     struct FakeRenderer {
         result: Result<Rendered, DomainError>,
         seen_date: RefCell<Option<Date>>,
+        seen_limits: RefCell<Option<RenderLimits>>,
     }
 
     impl FakeRenderer {
@@ -403,6 +426,7 @@ mod tests {
                     missing: Vec::new(),
                 }),
                 seen_date: RefCell::new(None),
+                seen_limits: RefCell::new(None),
             }
         }
 
@@ -410,6 +434,7 @@ mod tests {
             Self {
                 result: Err(error),
                 seen_date: RefCell::new(None),
+                seen_limits: RefCell::new(None),
             }
         }
     }
@@ -420,8 +445,10 @@ mod tests {
             _plan: &LayoutPlan,
             _origin: &str,
             today: Date,
+            limits: &RenderLimits,
         ) -> Result<Rendered, DomainError> {
             *self.seen_date.borrow_mut() = Some(today);
+            *self.seen_limits.borrow_mut() = Some(*limits);
             self.result.clone()
         }
     }
@@ -451,6 +478,7 @@ mod tests {
             project_root: PathBuf::from("/project"),
             theme: None,
             supplied_fonts: SuppliedFonts::new(),
+            limits: Limits::default(),
         }
     }
 
@@ -467,7 +495,11 @@ mod tests {
             Self {
                 store: FakeStore::holding("= Report\n"),
                 parser: FakeParser::producing(a_document(), Vec::new()),
-                themes: FakeThemes(Ok(ThemeSet::default()), RefCell::default()),
+                themes: FakeThemes(
+                    Ok(ThemeSet::default()),
+                    RefCell::default(),
+                    RefCell::default(),
+                ),
                 renderer: FakeRenderer::producing(b"%PDF-1.7 fake"),
                 clock: FixedClock(a_date()),
             }
@@ -525,6 +557,25 @@ mod tests {
     }
 
     #[test]
+    fn each_port_is_handed_the_limits_the_request_carried() {
+        let fixture = Fixture::new();
+        let mut limits = Limits::default();
+        limits.document.reference_growth = 7;
+        limits.theme.values = 11;
+        limits.render.faces = 13;
+        let request = RenderRequest {
+            limits,
+            ..a_request()
+        };
+
+        fixture.run_with(&request).unwrap();
+
+        assert_eq!(*fixture.parser.seen_limits.borrow(), Some(limits.document));
+        assert_eq!(*fixture.themes.2.borrow(), Some(limits.theme));
+        assert_eq!(*fixture.renderer.seen_limits.borrow(), Some(limits.render));
+    }
+
+    #[test]
     fn the_theme_is_handed_the_fonts_the_host_handed_in() {
         let fixture = Fixture::new();
         let supplied = SuppliedFonts::new()
@@ -568,6 +619,7 @@ mod tests {
                 missing: vec!['日', '本', '☃'],
             }),
             seen_date: RefCell::new(None),
+            seen_limits: RefCell::new(None),
         };
 
         let report = fixture.run().unwrap();
@@ -702,6 +754,7 @@ mod tests {
             themes: FakeThemes(
                 Ok(ThemeSet::default().with(ThemeId::new("wide").unwrap(), wide)),
                 RefCell::default(),
+                RefCell::default(),
             ),
             ..Fixture::new()
         };
@@ -752,6 +805,7 @@ mod tests {
                     reason: "margins leave no printable width".to_owned(),
                 }),
                 RefCell::default(),
+                RefCell::default(),
             ),
             ..Fixture::new()
         };
@@ -796,6 +850,7 @@ mod tests {
                     reason: "broken-theme.yml line 2: not YAML".to_owned(),
                 }),
                 RefCell::default(),
+                RefCell::default(),
             ),
             ..Fixture::new()
         };
@@ -824,6 +879,7 @@ mod tests {
                     id: "mine".to_owned(),
                     reason: "unusable".to_owned(),
                 }),
+                RefCell::default(),
                 RefCell::default(),
             ),
             ..Fixture::new()
@@ -875,7 +931,11 @@ mod tests {
     fn an_input_outside_the_project_root_is_refused_before_anything_is_read() {
         let store = FakeStore::holding("= Report\n");
         let parser = FakeParser::producing(a_document(), Vec::new());
-        let themes = FakeThemes(Ok(ThemeSet::default()), RefCell::default());
+        let themes = FakeThemes(
+            Ok(ThemeSet::default()),
+            RefCell::default(),
+            RefCell::default(),
+        );
         let renderer = FakeRenderer::producing(b"%PDF");
         let clock = FixedClock(a_date());
 
@@ -886,6 +946,7 @@ mod tests {
                 project_root: PathBuf::from("/project"),
                 theme: None,
                 supplied_fonts: SuppliedFonts::new(),
+                limits: Limits::default(),
             })
             .unwrap_err();
 
@@ -901,7 +962,11 @@ mod tests {
     fn an_input_that_is_not_a_regular_file_is_refused_before_anything_is_read() {
         let store = FakeStore::holding("= Report\n");
         let parser = FakeParser::producing(a_document(), Vec::new());
-        let themes = FakeThemes(Ok(ThemeSet::default()), RefCell::default());
+        let themes = FakeThemes(
+            Ok(ThemeSet::default()),
+            RefCell::default(),
+            RefCell::default(),
+        );
         let renderer = FakeRenderer::producing(b"%PDF");
         let clock = FixedClock(a_date());
 
@@ -912,6 +977,7 @@ mod tests {
                 project_root: PathBuf::from("/project"),
                 theme: None,
                 supplied_fonts: SuppliedFonts::new(),
+                limits: Limits::default(),
             })
             .unwrap_err();
 
@@ -927,7 +993,11 @@ mod tests {
     fn an_output_that_is_not_a_regular_file_is_refused_before_anything_is_written() {
         let store = FakeStore::holding("= Report\n");
         let parser = FakeParser::producing(a_document(), Vec::new());
-        let themes = FakeThemes(Ok(ThemeSet::default()), RefCell::default());
+        let themes = FakeThemes(
+            Ok(ThemeSet::default()),
+            RefCell::default(),
+            RefCell::default(),
+        );
         let renderer = FakeRenderer::producing(b"%PDF");
         let clock = FixedClock(a_date());
 
@@ -938,6 +1008,7 @@ mod tests {
                 project_root: PathBuf::from("/project"),
                 theme: None,
                 supplied_fonts: SuppliedFonts::new(),
+                limits: Limits::default(),
             })
             .unwrap_err();
 
@@ -966,6 +1037,7 @@ mod tests {
             project_root: PathBuf::from("/project"),
             theme: None,
             supplied_fonts: SuppliedFonts::new(),
+            limits: Limits::default(),
         })
         .unwrap_err();
 
@@ -991,6 +1063,7 @@ mod tests {
             project_root: PathBuf::from("/nowhere"),
             theme: None,
             supplied_fonts: SuppliedFonts::new(),
+            limits: Limits::default(),
         })
         .unwrap_err();
 

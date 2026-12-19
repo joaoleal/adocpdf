@@ -15,7 +15,12 @@ use adocpdf_domain::ports::{Date, DocumentParser};
 /// The line and the levels of each report about the sequence.
 fn reports(source: &str) -> Vec<(u32, String)> {
     AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses")
         .skipped
         .into_iter()

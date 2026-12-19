@@ -14,6 +14,7 @@
 use std::path::Path;
 
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::ThemeLimits;
 use adocpdf_domain::ports::{ThemeFiles, ThemeRepository, ThemeRequest};
 use adocpdf_theme::ShippedThemes;
 use libfuzzer_sys::fuzz_target;
@@ -39,5 +40,5 @@ fuzz_target!(|data: &[u8]| {
         sections: vec!["fuzz".to_owned()],
         ..ThemeRequest::default()
     };
-    let _ = ShippedThemes::new().load(&request, &Fuzzed(data));
+    let _ = ShippedThemes::new().load(&request, &Fuzzed(data), &ThemeLimits::default());
 });

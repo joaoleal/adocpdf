@@ -8,7 +8,12 @@ use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 pub(crate) fn parse(source: &str) -> ParseOutcome {
     AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses")
 }
 

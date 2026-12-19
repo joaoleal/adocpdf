@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 use adocpdf_core::fonts::{FontCatalog, FontData};
 use adocpdf_core::theme::{Theme, ThemeId, ThemeSet};
 use adocpdf_domain::error::{DomainError, SourceLocation};
+use adocpdf_domain::limits::{ThemeLimits, raise};
 use adocpdf_domain::ports::{
     Asked, LoadedThemes, SkippedConstruct, ThemeFiles, ThemeRepository, ThemeRequest,
 };
@@ -76,8 +77,9 @@ impl ThemeRepository for ShippedThemes {
         &self,
         request: &ThemeRequest,
         files: &dyn ThemeFiles,
+        limits: &ThemeLimits,
     ) -> Result<LoadedThemes, DomainError> {
-        Self::load_with(request, files, &shipped::stand_in)
+        Self::load_with(request, files, limits, &shipped::stand_in)
     }
 }
 
@@ -87,51 +89,42 @@ impl ShippedThemes {
     fn load_with(
         request: &ThemeRequest,
         files: &dyn ThemeFiles,
+        limits: &ThemeLimits,
         stand_ins: &dyn Fn(&str) -> Option<FontData>,
     ) -> Result<LoadedThemes, DomainError> {
         let places = Places::of(request);
-        let mut on_shelf = Shelf::new(files);
-        let mut fonts = Fonts::new(files);
+        let mut on_shelf = Shelf::new(files, limits);
+        let mut fonts = Fonts::new(files, limits);
         let (name, found, catalog, mut skipped) =
             document_theme(request, &places, &mut on_shelf, &mut fonts)?;
         let catalog = catalog::with_places_named(catalog, &found.settings);
         let mut named = std::collections::BTreeSet::new();
         catalog::stand_ins_named(&found.settings, &mut named);
-        let (catalog, missing, over) = catalog::with_fallbacks(catalog, &found.settings);
-        skipped.extend(over.map(|named| {
-            SkippedConstruct::in_document(
-                format!(
-                    "theme key \"font_fallbacks\", which names {named} families, more than the {} \
-                     it may (the first {} are used)",
-                    catalog::MAX_FALLBACKS,
-                    catalog::MAX_FALLBACKS
-                ),
-                SourceLocation::START,
-            )
-        }));
-        skipped.extend(missing.iter().map(|family| {
-            SkippedConstruct::in_document(
-                format!("font family {family:?}, which the theme falls back on and this build leaves out"),
-                SourceLocation::START,
-            )
-        }));
-        let (default, refused) = asked::theme(&found.settings, &name, request)?;
+        let (catalog, missing, over) =
+            catalog::with_fallbacks(catalog, &found.settings, limits.fallbacks);
+        skipped.extend(fallback_reports(over, &missing, limits.fallbacks));
+        let (default, refused) = asked::theme(&found.settings, &name, request, limits)?;
         skipped.extend(refused);
-        let mut themes = ThemeSet::new(default);
+        let mut themes = ThemeSet::new(default.clone());
         let mut catalog = catalog;
         for name in sections(request) {
-            let Some((theme, refused)) = section_theme(
-                &name,
-                &places,
-                &mut on_shelf,
-                &mut fonts,
-                &mut catalog,
-                &mut named,
-            )?
-            else {
+            let mut section = Section {
+                places: &places,
+                shelf: &mut on_shelf,
+                fonts: &mut fonts,
+                catalog: &mut catalog,
+                named: &mut named,
+                limits,
+            };
+            let Some((theme, refused)) = section.theme(&name, &default)? else {
                 continue;
             };
-            skipped.extend(refused);
+            // A theme that ships for sections is loaded whether or not a
+            // section names it; what is wrong with one nobody named is not
+            // the author's to hear about.
+            if request.sections.contains(&name) {
+                skipped.extend(refused);
+            }
             let id = ThemeId::new(&name).map_err(|error| invalid(&name, &error))?;
             themes = themes.with(id, theme);
         }
@@ -147,6 +140,34 @@ impl ShippedThemes {
             skipped: once_each(skipped),
         })
     }
+}
+
+/// What to report of the fallbacks of the document's theme: those past the
+/// limit of `most`, where `over` says how many it named, and those `missing`
+/// from this build.
+fn fallback_reports(over: Option<usize>, missing: &[String], most: usize) -> Vec<SkippedConstruct> {
+    let mut skipped = Vec::new();
+    skipped.extend(over.map(|named| {
+        SkippedConstruct::in_document(
+            format!(
+                "theme key \"font_fallbacks\", which names {named} families, more than the {} \
+                 it may (the first {} are used); {}",
+                most,
+                most,
+                raise("font-fallbacks")
+            ),
+            SourceLocation::START,
+        )
+    }));
+    skipped.extend(missing.iter().map(|family| {
+        SkippedConstruct::in_document(
+            format!(
+                "font family {family:?}, which the theme falls back on and this build leaves out"
+            ),
+            SourceLocation::START,
+        )
+    }));
+    skipped
 }
 
 /// `skipped` with each report kept the first time only: themes that share a
@@ -248,7 +269,10 @@ fn document_theme(
     let reason = match library::load(&origin, dir.as_deref(), shelf, &asked.asker()) {
         Ok(found) => {
             let dirs = places.font_dirs(found.dir.as_deref());
-            match fonts.add(FontCatalog::new(), &found.settings, &name, &dirs) {
+            let added = fonts
+                .add(FontCatalog::new(), &found.settings, &name, &dirs)
+                .and_then(|catalog| fonts.count_faces(&found.settings).map(|()| catalog));
+            match added {
                 Ok(catalog) => return Ok((name, found, catalog, Vec::new())),
                 Err(Unadded::Over(reason)) => reason,
                 Err(Unadded::Failed(error)) => return Err(error),
@@ -263,8 +287,11 @@ fn document_theme(
     let found = library::load(&Origin::Shipped(DEFAULT.to_owned()), None, shelf, DEFAULT)
         .map_err(|failure| invalid(DEFAULT, &failure.reason().unwrap_or_else(|e| e.to_string())))?;
     let dirs = places.font_dirs(found.dir.as_deref());
+    // The default theme past a limit has nowhere to fall back to: the
+    // render stops, naming it and the limit.
     let catalog = fonts
         .add(FontCatalog::new(), &found.settings, DEFAULT, &dirs)
+        .and_then(|catalog| fonts.count_faces(&found.settings).map(|()| catalog))
         .map_err(|unadded| unadded.into_error(DEFAULT))?;
     Ok((
         DEFAULT.to_owned(),
@@ -334,41 +361,67 @@ impl Asking<'_> {
     }
 }
 
-/// A theme a section names, and its report, with the fonts it brings added
-/// to `catalog`, which is taken and given back rather than copied; nothing
-/// where there is no such theme, which planning reports with the section.
-fn section_theme(
-    name: &str,
-    places: &Places,
-    shelf: &mut Shelf<'_>,
-    fonts: &mut Fonts<'_>,
-    catalog: &mut FontCatalog,
-    named: &mut std::collections::BTreeSet<&'static str>,
-) -> Result<Option<(Theme, Vec<SkippedConstruct>)>, DomainError> {
-    let (origin, dir) = Origin::find(name, places.themes_dir.as_deref());
-    let asker = format!("section theme {name:?}");
-    let found = match library::load(&origin, dir.as_deref(), shelf, &asker) {
-        Ok(found) => found,
-        Err(library::Failure::Missing(_)) => return Ok(None),
-        Err(failure) => {
-            let reason = failure.reason()?;
-            return Err(invalid(name, &reason));
-        }
-    };
-    let added = fonts
-        .add(
-            std::mem::take(catalog),
-            &found.settings,
-            name,
-            &places.font_dirs(found.dir.as_deref()),
-        )
-        .map_err(|unadded| unadded.into_error(name))?;
-    // A section with a theme of its own has the page of that theme, and not
-    // the one the document asks for.
-    *catalog = catalog::with_places_named(added, &found.settings);
-    catalog::stand_ins_named(&found.settings, named);
-    let (theme, refused) = asked::theme(&found.settings, name, &ThemeRequest::default())?;
-    Ok(Some((theme, refused)))
+/// What loading the theme of a section takes from the render: the files and
+/// fonts read so far, the catalog the themes so far bring, and the stand-ins
+/// they name.
+struct Section<'s, 'f> {
+    places: &'s Places,
+    shelf: &'s mut Shelf<'f>,
+    fonts: &'s mut Fonts<'f>,
+    catalog: &'s mut FontCatalog,
+    named: &'s mut std::collections::BTreeSet<&'static str>,
+    limits: &'s ThemeLimits,
+}
+
+impl Section<'_, '_> {
+    /// The theme a section names, and its report, with the fonts it brings
+    /// added to the catalog; nothing where there is no such theme, which
+    /// planning reports with the section.
+    ///
+    /// A theme past a limit is replaced by `document`, the theme the document
+    /// is set in, and reported; what it spent stays counted, so that many
+    /// themes cannot each spend a whole limit.
+    fn theme(
+        &mut self,
+        name: &str,
+        document: &Theme,
+    ) -> Result<Option<(Theme, Vec<SkippedConstruct>)>, DomainError> {
+        let replaced = |reason: &str| {
+            let report = SkippedConstruct::in_document(
+                format!("section theme {name:?} ({reason}; the document's theme is used)"),
+                SourceLocation::START,
+            );
+            Ok(Some((document.clone(), vec![report])))
+        };
+        let (origin, dir) = Origin::find(name, self.places.themes_dir.as_deref());
+        let asker = format!("section theme {name:?}");
+        let found = match library::load(&origin, dir.as_deref(), self.shelf, &asker) {
+            Ok(found) => found,
+            Err(library::Failure::Missing(_)) => return Ok(None),
+            Err(library::Failure::Over(reason)) => return replaced(&reason),
+            Err(failure) => {
+                let reason = failure.reason()?;
+                return Err(invalid(name, &reason));
+            }
+        };
+        let dirs = self.places.font_dirs(found.dir.as_deref());
+        let added = self
+            .fonts
+            .add(self.catalog.clone(), &found.settings, name, &dirs)
+            .and_then(|catalog| self.fonts.count_faces(&found.settings).map(|()| catalog));
+        let added = match added {
+            Ok(added) => added,
+            Err(Unadded::Over(reason)) => return replaced(&reason),
+            Err(Unadded::Failed(error)) => return Err(error),
+        };
+        // A section with a theme of its own has the page of that theme, and
+        // not the one the document asks for.
+        *self.catalog = catalog::with_places_named(added, &found.settings);
+        catalog::stand_ins_named(&found.settings, self.named);
+        let (theme, refused) =
+            asked::theme(&found.settings, name, &ThemeRequest::default(), self.limits)?;
+        Ok(Some((theme, refused)))
+    }
 }
 
 /// Refuses the theme called `name`.
@@ -496,7 +549,11 @@ mod tests {
 
     fn themes() -> ThemeSet {
         ShippedThemes::new()
-            .load(&ThemeRequest::default(), &NoThemeFiles)
+            .load(
+                &ThemeRequest::default(),
+                &NoThemeFiles,
+                &ThemeLimits::default(),
+            )
             .unwrap()
             .themes
     }
@@ -571,7 +628,7 @@ mod tests {
             ..ThemeRequest::default()
         };
         let asked = ShippedThemes::new()
-            .load(&request, &NoThemeFiles)
+            .load(&request, &NoThemeFiles, &ThemeLimits::default())
             .unwrap()
             .themes;
         let wide = ThemeId::new(WIDE).unwrap();
@@ -658,7 +715,7 @@ mod tests {
                     ..ThemeRequest::default()
                 };
 
-                drop(ShippedThemes::new().load(&request, &Same(lines.join("\n"))));
+                drop(ShippedThemes::new().load(&request, &Same(lines.join("\n")), &ThemeLimits::default()));
             }
 
             #[test]
@@ -668,7 +725,7 @@ mod tests {
                     ..ThemeRequest::default()
                 };
 
-                drop(ShippedThemes::new().load(&request, &Same(text)));
+                drop(ShippedThemes::new().load(&request, &Same(text), &ThemeLimits::default()));
             }
         }
     }
@@ -740,13 +797,15 @@ mod stand_ins {
     use adocpdf_domain::ports::{LoadedThemes, NoThemeFiles, ThemeRequest};
     use adocpdf_domain::supplied_fonts::SuppliedFonts;
 
+    use adocpdf_domain::limits::ThemeLimits;
+
     use crate::ShippedThemes;
-    use crate::catalog;
 
     /// The themes `request` asks for, with `supplied` handed in, in a build
     /// that ships no stand-ins.
     fn without_stand_ins(request: &ThemeRequest) -> LoadedThemes {
-        ShippedThemes::load_with(request, &NoThemeFiles, &|_| None).unwrap()
+        ShippedThemes::load_with(request, &NoThemeFiles, &ThemeLimits::default(), &|_| None)
+            .unwrap()
     }
 
     /// A request for the `base` theme, which names Helvetica and Courier.
@@ -850,9 +909,12 @@ mod stand_ins {
     #[test]
     fn the_stand_ins_handed_in_give_the_fonts_a_build_with_them_has() {
         let handed = without_stand_ins(&base(all_published(|_, bytes| bytes)));
-        let built = ShippedThemes::load_with(&base(SuppliedFonts::new()), &NoThemeFiles, &|name| {
-            Some(FontData::new(published(name)))
-        })
+        let built = ShippedThemes::load_with(
+            &base(SuppliedFonts::new()),
+            &NoThemeFiles,
+            &ThemeLimits::default(),
+            &|name| Some(FontData::new(published(name))),
+        )
         .unwrap();
 
         let stand_ins = |loaded: &LoadedThemes| -> Vec<(String, FontStyle, String)> {
@@ -901,7 +963,10 @@ mod stand_ins {
     fn a_face_handed_in_past_the_size_of_a_font_is_reported_and_its_text_set_in_another() {
         let loaded = without_stand_ins(&base(all_published(|name, mut bytes| {
             if name == "adocpdf-mono-bold.ttf" {
-                bytes.resize(usize::try_from(catalog::FONT_LIMIT).unwrap() + 1, 0);
+                bytes.resize(
+                    usize::try_from(ThemeLimits::default().font_file_size).unwrap() + 1,
+                    0,
+                );
             }
             bytes
         })));
@@ -909,8 +974,9 @@ mod stand_ins {
         let reports = reports(&loaded);
         assert!(
             reports.contains(&format!(
-                "font file \"adocpdf-mono-bold.ttf\", handed in, which is larger than {} bytes",
-                catalog::FONT_LIMIT
+                "font file \"adocpdf-mono-bold.ttf\", handed in, which is larger than {} bytes; \
+                 raise the limit font-file-size",
+                ThemeLimits::default().font_file_size
             )),
             "{reports:#?}"
         );
@@ -953,6 +1019,7 @@ mod stand_ins {
         let loaded = ShippedThemes::load_with(
             &base(all_published(|_, _| b"nothing".to_vec())),
             &NoThemeFiles,
+            &ThemeLimits::default(),
             &|name| Some(FontData::new(published(name))),
         )
         .unwrap();

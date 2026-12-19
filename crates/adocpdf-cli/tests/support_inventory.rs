@@ -89,17 +89,31 @@ fn unescape(sample: &str) -> String {
 /// Renders a sample and returns what was reported as skipped.
 fn skipped_by(sample: &str) -> Vec<String> {
     let outcome = AsciidocParser::new()
-        .parse(sample, "inventory.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            sample,
+            "inventory.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .unwrap_or_else(|error| panic!("the sample {sample:?} must parse: {error}"));
 
     let loaded = ShippedThemes::new()
-        .load(&outcome.theme, &NoThemeFiles)
+        .load(
+            &outcome.theme,
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .expect("the themes that ship load");
     let plan = plan_document(&outcome.document, &loaded.themes)
         .unwrap_or_else(|error| panic!("the sample {sample:?} must plan: {error}"));
 
     TypstRenderer::new()
-        .render(&plan, "inventory.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "inventory.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .unwrap_or_else(|error| panic!("the sample {sample:?} must render: {error}"));
 
     outcome

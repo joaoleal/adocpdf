@@ -135,7 +135,7 @@ model {
         description 'Turns AsciiDoc source into the document model, reporting what it skipped.'
       }
       themeRepositoryPort = port 'ThemeRepository' {
-        description 'Supplies the themes a document may use.'
+        description 'Supplies the themes a document may use, within the limits of the request.'
       }
       rendererPort = port 'DocumentRenderer' {
         summary 'Lays a LayoutPlan out and produces PDF bytes.'
@@ -190,7 +190,12 @@ model {
       '''
 
       dto = module 'dto' {
-        description 'Translates between the boundary shapes and the domain types — the innermost place that can see both.'
+        description '''
+          Translates between the boundary shapes and the domain types — the
+          innermost place that can see both. Reads the limits a request names
+          into the domain's Limits, so every delivery mechanism gives a limit
+          the same name.
+        '''
       }
 
       calendar = module 'calendar' {

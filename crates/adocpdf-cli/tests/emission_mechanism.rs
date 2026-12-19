@@ -32,7 +32,11 @@ use typst_layout::PagedDocument;
 /// The themes that ship, with their fonts.
 fn themes() -> ThemeSet {
     ShippedThemes::new()
-        .load(&ThemeRequest::default(), &NoThemeFiles)
+        .load(
+            &ThemeRequest::default(),
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
         .expect("the themes that ship load")
         .themes
 }
@@ -54,7 +58,11 @@ fn text_runs(markup: &str) -> Vec<(String, FontWeight)> {
         .map(|(family, style, _)| (family.clone(), style))
         .collect();
     let fonts = Fonts::load(catalog)
-        .for_faces(&every_face, catalog.fallbacks())
+        .for_faces(
+            &every_face,
+            catalog.fallbacks(),
+            adocpdf_domain::limits::RenderLimits::default().faces,
+        )
         .expect("the themes that ship need fewer faces than the limit");
     let world = InMemoryWorld::new(markup.to_owned(), fonts, Date::new(2026, 8, 20).unwrap());
 
@@ -231,7 +239,12 @@ fn examples(count: usize) -> String {
 
     let source: String = (0..count).map(|_| "====\nText.\n====\n\n").collect();
     let outcome = AsciidocParser::new()
-        .parse(&source, "examples.adoc", Date::new(2026, 8, 20).unwrap())
+        .parse(
+            &source,
+            "examples.adoc",
+            Date::new(2026, 8, 20).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses");
     emitted(&plan_document(&outcome.document, &themes()).expect("the document plans"))
 }
@@ -251,7 +264,12 @@ fn render_source(source: &str) -> Vec<(String, FontWeight)> {
     use adocpdf_domain::ports::DocumentParser;
 
     let outcome = AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 20).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 20).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses");
     let plan = plan_document(&outcome.document, &themes()).expect("the document plans");
 

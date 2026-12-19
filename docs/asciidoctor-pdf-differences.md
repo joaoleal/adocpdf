@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Eleven at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. One at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -681,24 +681,100 @@ directory above, and run from that directory.
   `a_theme_named_on_the_command_line_outside_the_root_is_refused`,
   `a_font_through_a_link_out_of_the_root_is_refused`
 
-### Theme files and fonts have size limits
+### A render's limits can be configured
 
-A theme file over 1 MiB, or fonts beyond the limits in
-[theming.md](theming.md#limits).
+```yaml
+# my-theme.yml: one file of 1 MiB named nine times, or 24,000 families of
+# one font, or an alias that stands for 4.8 GB of text
+extends: [default, ./a.yml !important, ./a.yml !important, ...]
+```
 
-- **Asciidoctor PDF:** reads them, whatever their size
-- **Ours:** no PDF; the file and the limit are reported
-- **Why:** a document should not be able to make the program read without end.
-- **Approved:** 2026-12-17. **Test:** `a_file_outside_the_root_or_too_large_stops`,
-  `fonts_over_the_limit_stop`, `all_fonts_together_have_a_limit`
-- **Changed, approved 2026-12-19:** a theme file or a font past its size
-  limit no longer stops the render. The document's theme is replaced by
-  the default theme and a section's theme by the document's, and the file
-  and the limit are reported. The render still stops when the default
-  theme itself passes a limit. This takes effect with
-  `configure-the-limits`, which folds this entry into "A render's limits
-  can be configured" and renames the tests; until then the render stops as
-  above.
+- **Asciidoctor PDF:** reads, applies and sets whatever a document and its
+  themes ask for, however large
+- **Ours:** a render has the limits below, each set with `--limit
+  NAME=VALUE` on the command line. A count is digits; a size is digits,
+  optionally followed by `KiB` or `MiB`. No document and no theme can change
+  one. Every refusal and report of one names it and says how to raise it:
+  `raise it with --limit NAME=N`.
+
+  | Name | Default | Past it |
+  |---|---|---|
+  | `reference-growth` | 1 MiB | the document is refused |
+  | `reference-estimate` | 16 MiB | the document is refused unparsed |
+  | `conditional-rounds` | 16 | the conditionals are settled no further |
+  | `theme-applications` | 256 | theme limit |
+  | `theme-text` | 8 MiB | theme limit |
+  | `theme-file-text` | 4 MiB | theme limit |
+  | `theme-values` | 200,000 | theme limit |
+  | `theme-terms` | 200,000 | theme limit |
+  | `theme-stored` | 16 MiB | theme limit |
+  | `theme-file-size` | 1 MiB | theme limit |
+  | `theme-files` | 32 | theme limit |
+  | `theme-depth` | 64 | theme limit |
+  | `theme-events` | 100,000 | theme limit |
+  | `theme-expression` | 1,000 | the value is reported, and the one inherited kept |
+  | `font-families` | 1,024 | theme limit |
+  | `font-files` | 256 | theme limit |
+  | `font-faces` | 256 | theme limit |
+  | `font-fallbacks` | 16 | the first are used, and the rest reported |
+  | `font-file-size` | 32 MiB | theme limit |
+  | `font-total-size` | 128 MiB | theme limit |
+  | `toc-leader` | 100 | the value is reported, and the shipped `'. '` used |
+
+  A theme limit replaces the theme that passes it: the document's theme by
+  the default theme, and a section's theme by the theme the document is set
+  in. Either is reported, naming the theme and the limit. What a refused
+  section theme spent stays counted, so that many section themes cannot
+  each spend a whole limit; what a refused document theme spent is given
+  back. A limit the default theme itself passes stops the render, naming the
+  default theme and the limit.
+
+  `font-faces` counts, when the themes are loaded, the four styles of every
+  family a theme sets text in or falls back on, and the last resort. A theme
+  can be refused for faces its document would not have used.
+
+  One limit cannot be set: a document with more than 2,000 lines of the form
+  of an attribute entry is refused, naming the limit. It guards the memory of
+  asciidoc-parser 0.31.3 (see [Memory with many
+  attributes](#memory-with-many-attributes)), and the upgrade to 0.32.0,
+  which fixes that, removes it.
+- **Why:** without them, a document or a theme of a few kilobytes could
+  make a render take minutes or gigabytes. Measured: 31 `!important` copies
+  of a large file took 56 seconds; a theme file of 100 KB stood for 4.8 GB
+  of text; seven section themes over a file of 5 KB took 502 seconds; a
+  leader of 450 KB took 5 GB; 24,000 families of one file took 2.29 GB; a
+  document of 15 KB took 2.59 GB through its references. The largest theme
+  measured, RISC-V, takes 578 values, 269 terms and 22,577 bytes, and names
+  about ten families. The user approved the limits on condition that they
+  can be changed, and not through a theme.
+- **Approved:** 2026-12-19. This takes in the entry "Theme files and fonts
+  have size limits", approved 2026-12-17, whose effect changed on
+  2026-12-19: a theme file or a font past its size no longer stops the
+  render, and is a theme limit like the others.
+- **Test:** `every_name_sets_a_limit_of_its_own`,
+  `a_document_theme_past_a_limit_is_replaced_by_the_default_naming_the_limit`,
+  `a_section_theme_past_a_limit_is_replaced_by_the_documents_naming_the_limit`,
+  `a_section_under_a_replaced_document_theme_is_set_in_the_default_too`,
+  `a_limit_the_default_theme_passes_stops_the_render_naming_both`,
+  `section_themes_that_apply_too_many_files_are_replaced_naming_the_limit`,
+  `a_document_refused_for_a_limit_is_told_the_option_that_raises_it`,
+  `a_document_cannot_raise_a_limit`,
+  `with_no_limit_given_the_output_is_the_same_as_with_every_default_given`,
+  `a_render_applies_at_most_256_theme_files`,
+  `a_render_applies_at_most_8_mib_of_theme_text`,
+  `a_file_that_stands_for_more_than_4_mib_of_text_is_refused_quickly`,
+  `a_render_applies_at_most_200000_values`,
+  `a_render_works_out_at_most_200000_terms`,
+  `a_render_stores_at_most_16_mib_of_keys_and_values`,
+  `a_leader_of_more_than_100_characters_is_reported_and_the_shipped_one_kept`,
+  `the_catalogs_of_a_render_name_at_most_1024_families`,
+  `the_catalogs_of_a_render_name_at_most_256_font_files`,
+  `a_theme_falls_back_on_at_most_16_families_the_first_it_names`,
+  `a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused`,
+  `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`,
+  `code_of_every_kind_with_braces_renders`,
+  `a_document_with_more_than_2000_attribute_entries_is_refused`,
+  `entry_lines_that_are_not_entries_are_not_counted`
 
 ### The fallback fonts are not in the WASM module
 
@@ -744,6 +820,45 @@ base:
   `a_face_handed_in_past_the_size_of_a_font_is_reported_and_its_text_set_in_another`,
   `a_build_with_the_stand_ins_ignores_what_is_handed_in`
 
+### A caption attribute that is unset
+
+```asciidoc
+= T
+:warning-caption!:
+
+WARNING: one
+```
+
+- **Asciidoctor PDF:** stops with `undefined method 'include?' for nil`, and
+  writes no PDF
+- **Ours:** the label is `WARNING`, as if the attribute had never been set
+- **Approved:** 2026-12-19. **Test:**
+  `an_unset_caption_attribute_leaves_the_default_caption`
+
+### Angle brackets in a caption
+
+```asciidoc
+[NOTE,caption=a <x> b]
+note
+
+[NOTE,caption=a <b>bold</b> c]
+note
+
+:caution-caption: *Bold* & <x>
+
+CAUTION: two
+```
+
+- **Asciidoctor PDF:** the first label is `AB` and the second `A BOLD C`:
+  in a block's `caption`, `<x>` and `<b>` are read as tags and dropped. The
+  third is `*BOLD* & <x>`: in a caption attribute the capitals skip `<x>`, as
+  if it were a tag, but it is printed
+- **Ours:** `A <X> B`, `A <B>BOLD</B> C` and `*BOLD* & <X>`: a caption is
+  text, and no character in it means anything but itself
+- **Why:** reading them as markup would let a caption inject structure,
+  which nothing else from the source may do.
+- **Approved:** 2026-12-19. **Test:** `a_caption_is_text_and_never_markup`
+
 ## Open problems
 
 None of these is an accepted difference. Each is to be fixed, here or in the
@@ -777,7 +892,7 @@ entries take about 400 MB. Entries in the header, or one after another, cost
 little. A document with conditionals is parsed more than once, one after
 another, and can need more for the first. A document with more than 2,000
 lines of the form of an entry is refused; see
-[Not decided yet](#a-document-has-at-most-2000-attribute-entries).
+[A render's limits can be configured](#a-renders-limits-can-be-configured).
 
 ### Deeply nested documents
 
@@ -993,6 +1108,20 @@ a
 - **Ours:** `Ann \§ Bob`
 - **To do:** print `Ann &#167; Bob`. Both programs are wrong here.
 
+### Combining marks are copied twice
+
+```asciidoc
+J̌ and H̱
+```
+
+- **Asciidoctor PDF:** text copied from the PDF is `J̌ and H̱`
+- **Ours:** `J̌ J̌ and H̱H̱`. The typesetting engine draws the mark as a glyph
+  of its own and maps both glyphs to the whole cluster; a letter the font
+  composes into one glyph, such as `é`, is right.
+
+The fault is the engine's (typst-pdf 0.15.1, krilla 0.8.2), not ours. The
+project waits for the engine to fix it; no issue has been filed there yet.
+
 ## Not decided yet
 
 ### A line of nothing but code is as far from the next as any
@@ -1016,216 +1145,3 @@ A plain line after.
   reaches less far. Under the base theme the line of Courier is 1.1 points
   closer in the reference.
 
-### A render applies at most 256 theme files, and 8 MiB of theme text
-
-```yaml
-# my-theme.yml: 300 entries, or one file of 1 MiB named nine times
-extends: [default, ./a.yml !important, ./a.yml !important, ...]
-```
-
-- **Asciidoctor PDF:** applies every file named, however many times and
-  however large together
-- **Ours:** each file is read once per render, but applying it counts every
-  time. Past 256 applications, or past 8 MiB (8388608 bytes) of theme text
-  applied, the theme is reported, naming the file that went over and the
-  limit, and the default theme is used. A section theme that goes over stops
-  the render.
-- **Why:** without a limit, a theme of a few lines could make a render take
-  minutes: 31 `!important` copies of a large file took 56 seconds. Every theme
-  that ships comes to 14 KiB together, so the limits are far beyond real use.
-- **Asked:** whether these limits, and their values, are acceptable. **Test:**
-  `a_render_applies_at_most_256_theme_files`,
-  `a_render_applies_at_most_8_mib_of_theme_text`
-
-### A theme file stands for at most 4 MiB of text
-
-```yaml
-e: &e 'x…'               # 100,000 characters
-m: &m {k0: *e, k1: *e, …} # 300 keys
-x0: *m                    # and so on, 160 times
-```
-
-- **Asciidoctor PDF:** reads it, repeating what each alias names
-- **Ours:** an alias shares what it names, and a file whose scalars and keys
-  come to more than 4 MiB (4194304 bytes) once its aliases are repeated is
-  reported, naming the line and the limit; the default theme is used, or a
-  section theme stops the render
-- **Why:** this file of 100 KB stood for 4.8 GB of text, and the render was
-  killed past 3 GB. A file without aliases is within the limit four times
-  over, since a theme file may be 1 MiB.
-- **Asked:** whether the limit, and its value, are acceptable. **Test:**
-  `a_file_that_stands_for_more_than_4_mib_of_text_is_refused_quickly`,
-  `a_theme_whose_aliases_stand_for_gigabytes_is_reported_in_moments`
-
-### The work of applying a render's themes is bounded
-
-A file of 5 KB that stands, through aliases, for 48,000 expressions, applied
-31 times by each of seven section themes.
-
-- **Asciidoctor PDF:** works them all out
-- **Ours:** a render may apply 200,000 values, work out 200,000 terms and
-  store 16 MiB (16777216 bytes) of keys and values, the themes of sections
-  included; the first limit passed is reported, naming the file, the line,
-  the limit and what passed it. The default theme is then used, or a section
-  theme stops the render. An expression is worked out once per theme while
-  its result cannot differ.
-- **Why:** that case took 502 seconds. The largest theme measured, the RISC-V
-  theme, takes 578 values, 269 terms and 22,577 bytes; the default theme 266,
-  164 and 10,499. So the limits are 346, 743 and 743 times the RISC-V theme.
-- **Asked:** whether the limits, and their values, are acceptable. **Test:**
-  `a_render_applies_at_most_200000_values`,
-  `a_render_works_out_at_most_200000_terms`,
-  `a_render_stores_at_most_16_mib_of_keys_and_values`
-
-### The dots of a contents entry are at most 100 characters
-
-```yaml
-toc:
-  dot-leader-content: '. . . (450 KB of them)'
-```
-
-- **Asciidoctor PDF:** uses the value, whatever its length
-- **Ours:** a value of more than 100 characters is reported, naming the key,
-  its length and the limit, and the shipped `'. '` is used
-- **Why:** a leader of 450 KB took the render past 5 GB of memory. The shipped
-  value is two characters.
-- **Asked:** whether the limit, and its value, are acceptable. **Test:**
-  `a_leader_of_more_than_100_characters_is_reported_and_the_shipped_one_kept`
-
-### The fonts of a render are bounded
-
-```yaml
-# my-theme.yml: one file named by 24,000 families
-font:
-  catalog:
-    F0: &f {normal: f.ttf}
-    F1: *f      # and so on, to F23999
-```
-
-- **Asciidoctor PDF:** registers every family named
-- **Ours:** the catalogs of a render, section themes included, may name
-  1,024 families and 256 font files. A document theme past either is
-  reported, naming the theme and the limit, and the default theme is used;
-  a section theme past either stops the render, as for the other theme
-  limits. A document may set text in, or fall back on, 256
-  faces (64 families in four styles). A theme may fall back on 16 families;
-  more are reported and the first 16 used. Each file is read and parsed once,
-  however many families name it.
-- **Why:** each family was a face of its own, about 95 KB each: that theme
-  took 2.29 GB, and in eight section themes the render was killed past 3 GB.
-  The largest theme measured, RISC-V, names about ten families.
-- **Asked:** whether these limits, and their values, are acceptable.
-  **Test:** `the_catalogs_of_a_render_name_at_most_1024_families`,
-  `the_catalogs_of_a_render_name_at_most_256_font_files`,
-  `a_document_theme_past_the_families_a_render_may_name_is_reported`,
-  `a_section_theme_past_the_families_a_render_may_name_stops_the_render`,
-  `a_document_that_needs_more_than_256_faces_is_refused`,
-  `a_theme_falls_back_on_at_most_16_families_the_first_it_names`
-
-### A document's text may outgrow its source by 1 MiB
-
-```asciidoc
-= T
-:a: Lorem ipsum dolor sit amet consectetur. (4,000 bytes of it)
-
-{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}{a}
-(and so on, 2,000 times)
-```
-
-- **Asciidoctor PDF:** sets all of it
-- **Ours:** a document whose text, once its attribute references are
-  replaced, is more than 1 MiB (1048576 bytes) longer than its source is
-  refused, as is one whose references could, judged from its lines before it
-  is parsed, stand for more than 16 MiB. The message names the limit. That
-  judgement counts a reference only where the parser could replace it, and
-  only by what its name could be set to: a `{name}` nothing sets, or one in
-  a listing, literal, comment or passthrough block whose subs leave
-  attributes alone, or under a conditional that leaves it out, counts
-  nothing, so code full of braces renders as it does in the reference.
-- **Why:** an attribute stands for up to 4,096 bytes, so this document of
-  15 KB took 2.59 GB, and one of 66 KB was killed past 3 GB after 34 s. A
-  document's own text is not limited; only what references add.
-- **Asked:** whether the limits, and their values, are acceptable.
-  **Test:**
-  `a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused`,
-  `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`,
-  `code_of_every_kind_with_braces_renders`,
-  `a_cookbook_of_f_strings_and_url_templates_renders`
-
-### A document has at most 2,000 attribute entries
-
-```asciidoc
-p0
-
-:v0: x
-
-p1
-
-:v1: x
-(and so on)
-```
-
-- **Asciidoctor PDF:** reads them all
-- **Ours:** a document with more than 2,000 lines of the form of an
-  attribute entry is refused, naming the limit. A line in a listing,
-  literal, comment or passthrough block, or under a conditional that leaves
-  it out, is not an entry and is not counted.
-- **Why:** the parser's memory grows with the attributes times the entries
-  after a block (see [Memory with many attributes](#memory-with-many-attributes)):
-  2,000 take 410 MB, 4,000 took 1.58 GB.
-- **Asked:** whether the limit, and its value, are acceptable. **Test:**
-  `a_document_with_more_than_2000_attribute_entries_is_refused`,
-  `entry_lines_that_are_not_entries_are_not_counted`
-
-### Combining marks are copied twice
-
-```asciidoc
-J̌ and H̱
-```
-
-- **Asciidoctor PDF:** text copied from the PDF is `J̌ and H̱`
-- **Ours:** `J̌ J̌ and H̱H̱`. The typesetting engine draws the mark as a glyph
-  of its own and maps both glyphs to the whole cluster; a letter the font
-  composes into one glyph, such as `é`, is right. It is the engine's
-  (typst-pdf 0.15.1, krilla 0.8.2), not ours, and is to be reported there.
-- **Asked:** whether to wait for the engine. This is a difference until it
-  is fixed upstream.
-
-### A caption attribute that is unset
-
-```asciidoc
-= T
-:warning-caption!:
-
-WARNING: one
-```
-
-- **Asciidoctor PDF:** stops with `undefined method 'include?' for nil`, and
-  writes no PDF
-- **Ours:** the label is `WARNING`, as if the attribute had never been set
-- **Asked:** whether to print the default caption, as now, or no label.
-  **Test:** `an_unset_caption_attribute_leaves_the_default_caption`
-
-### Angle brackets in a caption
-
-```asciidoc
-[NOTE,caption=a <x> b]
-note
-
-[NOTE,caption=a <b>bold</b> c]
-note
-
-:caution-caption: *Bold* & <x>
-
-CAUTION: two
-```
-
-- **Asciidoctor PDF:** the first label is `AB` and the second `A BOLD C`:
-  in a block's `caption`, `<x>` and `<b>` are read as tags and dropped. The
-  third is `*BOLD* & <x>`: in a caption attribute the capitals skip `<x>`, as
-  if it were a tag, but it is printed
-- **Ours:** `A <X> B`, `A <B>BOLD</B> C` and `*BOLD* & <X>`: a caption is
-  text, and no character in it means anything but itself
-- **Asked:** whether to keep printing the brackets. Reading them as markup
-  would let a caption inject structure, which nothing else from the source may
-  do. **Test:** `a_caption_is_text_and_never_markup`
