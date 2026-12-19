@@ -6,7 +6,7 @@ use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
 use adocpdf_core::look::Look;
 use adocpdf_core::style::{FontStyle, InlineLook, LetterCase, TextStyle};
 
-use crate::breaks::{self, BEFORE_WIDE, HOLD, OPEN, Piece, State};
+use crate::breaks::{self, BEFORE_WIDE, HOLD, OPEN, Piece, SOFT, State};
 use crate::markup::string_literal;
 use crate::style::{Joins, Paragraph, Styles, half_leading, listed};
 
@@ -292,6 +292,7 @@ impl<'a> Inline<'a> {
                 Piece::Hold => HOLD.to_owned(),
                 Piece::Open => OPEN.to_owned(),
                 Piece::EndLine => BEFORE_WIDE.to_owned(),
+                Piece::SoftHyphen => SOFT.to_owned(),
             })
             .collect();
         match parts.len() {

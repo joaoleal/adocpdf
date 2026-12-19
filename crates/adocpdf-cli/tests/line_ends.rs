@@ -220,3 +220,40 @@ fn the_text_a_reader_copies_holds_no_mark_of_where_a_line_may_end() {
         "{text:?}"
     );
 }
+
+/// The text a reader copies from the PDF of `source`, without the spaces the
+/// extractor puts between runs.
+fn copied(source: &str) -> String {
+    let pdf = layout::pdf(source);
+    pdf_extract::extract_text_from_mem(&pdf)
+        .unwrap()
+        .replace([' ', '\n'], "")
+}
+
+#[test]
+fn a_soft_hyphen_inside_a_line_is_not_copied() {
+    let text = copied("super&#173;cali&#173;fragilistic\n");
+
+    assert!(text.contains("supercalifragilistic"), "{text:?}");
+    assert!(!text.contains('\u{ad}'), "{text:?}");
+}
+
+#[test]
+fn a_line_ending_at_a_soft_hyphen_copies_one() {
+    // The reference ends the first line after `fragilistic`, at x = 543.78,
+    // and copies it with one U+00AD, the hyphen it draws there.
+    let source = format!(
+        "{}super&#173;cali&#173;fragilistic&#173;expialidocious end\n",
+        "x ".repeat(43)
+    );
+    let lines = layout::render(&source)[0].line_texts();
+    assert!(
+        lines[0].ends_with("supercalifragilistic\u{ad}"),
+        "{lines:?}"
+    );
+    assert_eq!(lines[1], "expialidocious end", "{lines:?}");
+
+    let text = copied(&source);
+    assert_eq!(text.matches('\u{ad}').count(), 1, "{text:?}");
+    assert!(text.contains("supercalifragilistic\u{ad}"), "{text:?}");
+}

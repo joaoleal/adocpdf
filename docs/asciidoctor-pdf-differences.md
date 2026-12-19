@@ -1182,17 +1182,6 @@ project waits for the engine to fix it; no issue has been filed there yet.
 - **Asked:** whether to carry each place's width to the emitter, or to
   accept this.
 
-### A soft hyphen or a no-break space in copied text
-
-```asciidoc
-super&#173;cali&#173;fragilistic, ten{nbsp}kilometres
-```
-
-- **Asciidoctor PDF:** the text a reader copies has no soft hyphens, and a
-  space where the no-break space was
-- **Ours:** it keeps both characters; the lines end in the same places
-- **Asked:** whether to copy them as the reference does.
-
 ### A tab in a paragraph
 
 A paragraph whose words are separated by a tab character.

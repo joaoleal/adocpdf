@@ -80,12 +80,22 @@
       - `verbatim_text_keeps_every_space`;
       - `an_attribution_keeps_its_spaces`;
       - the new reference document, each failing first where it can.
-- [ ] 2.2 Write a soft hyphen in a run of its own (design D8). Verified by:
+- [x] 2.2 Write a soft hyphen in a run of its own (design D8). Verified by:
       - `a_soft_hyphen_inside_a_line_is_not_copied`;
       - `a_line_ending_at_a_soft_hyphen_copies_one`, each failing first;
       - the line-end tests unchanged;
       - the inline property tests at `PROPTEST_CASES=50000` if their
         generator changes.
+
+      Outcome:
+      - Both tests failed first. Inside a line, the copied text had a U+00AD
+        at every soft hyphen. At a line's end it had two.
+      - Both pass now: one U+00AD at the line's end, and none elsewhere.
+      - The unit test in `breaks.rs` that said a soft hyphen stays in its
+        text now says it is written apart, with no break added or held.
+      - No line-end test changed, and no generator did.
+      - The undecided entry is removed. Its no-break-space half was wrong:
+        both programs copy U+00A0.
 - [ ] 2.3 Carry each place's width to the inline writer: list items at every
       level, boxes, admonitions and horizontal descriptions. Measure a word
       continued across formatting whole (design D7). Add a reference

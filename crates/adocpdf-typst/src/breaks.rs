@@ -23,6 +23,11 @@ pub(crate) const HOLD: &str = "text(fallback: false, \"\\u{2060}\")";
 /// A zero-width space, in a run of its own.
 pub(crate) const OPEN: &str = "text(fallback: false, \"\\u{200B}\")";
 
+/// A soft hyphen, in a run of its own. The engine still ends a line there
+/// and draws a hyphen, copied as one U+00AD, as the reference draws and
+/// copies one; where no line ends, nothing is drawn and nothing copied.
+pub(crate) const SOFT: &str = "text(fallback: false, \"\\u{AD}\")";
+
 /// The end of a line before a token too wide for any line, justified as the
 /// paragraph is: the reference justifies it as any other line it fills.
 pub(crate) const BEFORE_WIDE: &str = "context linebreak(justify: par.justify)";
@@ -47,6 +52,8 @@ pub(crate) enum Piece {
     Open,
     /// Ends the line here, before a token too wide for one.
     EndLine,
+    /// A soft hyphen.
+    SoftHyphen,
 }
 
 /// Where in a token of the reference the text so far ends.
@@ -154,7 +161,12 @@ pub(crate) fn pieces(
             }
             pieces.push(piece);
         }
-        if !space {
+        if letter == SOFT_HYPHEN {
+            if !run.is_empty() {
+                pieces.push(Piece::Text(std::mem::take(&mut run)));
+            }
+            pieces.push(Piece::SoftHyphen);
+        } else if !space {
             run.push(letter);
         }
         *state = State {
@@ -467,7 +479,12 @@ mod tests {
     }
 
     #[test]
-    fn a_soft_hyphen_ends_lines_in_both_programs() {
-        assert_eq!(divided("a\u{ad}b c", 100.0), [text("a\u{ad}b c")]);
+    fn a_soft_hyphen_ends_lines_in_both_programs_and_is_written_on_its_own() {
+        // No break is added or held: both programs end a line after it. It
+        // is written apart so that it is not copied where no line ends.
+        assert_eq!(
+            divided("a\u{ad}b c", 100.0),
+            [text("a"), Piece::SoftHyphen, text("b c")]
+        );
     }
 }
