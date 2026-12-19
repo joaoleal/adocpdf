@@ -21,6 +21,7 @@ pub mod error;
 pub mod ports;
 pub mod render_document;
 pub mod sandbox;
+pub mod supplied_fonts;
 pub mod theme_files;
 
 pub use document_plan::{LayoutPlan, PlanItem, plan_document};
@@ -32,4 +33,5 @@ pub use ports::{
 };
 pub use render_document::{RenderDocument, RenderReport, RenderRequest};
 pub use sandbox::{PathResolver, ProjectRoot, ResolutionError, SandboxedPath};
+pub use supplied_fonts::{STAND_IN_FACES, SuppliedFonts, UnknownFace};
 pub use theme_files::ConfinedThemeFiles;

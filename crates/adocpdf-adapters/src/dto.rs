@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use adocpdf_domain::render_document::{RenderReport, RenderRequest};
+use adocpdf_domain::supplied_fonts::SuppliedFonts;
 use adocpdf_shared::render::{RenderReportDto, RenderRequestDto};
 
 /// Turns a boundary request into a domain request.
@@ -37,6 +38,8 @@ pub fn to_domain_request(dto: &RenderRequestDto) -> RenderRequest {
         output: PathBuf::from(&dto.output),
         project_root,
         theme: dto.theme.clone(),
+        // The command line's build carries the stand-ins; nothing is handed in.
+        supplied_fonts: SuppliedFonts::new(),
     }
 }
 

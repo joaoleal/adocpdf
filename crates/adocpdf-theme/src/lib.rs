@@ -35,7 +35,7 @@ mod yaml;
 
 use std::path::{Path, PathBuf};
 
-use adocpdf_core::fonts::FontCatalog;
+use adocpdf_core::fonts::{FontCatalog, FontData};
 use adocpdf_core::theme::{Theme, ThemeId, ThemeSet};
 use adocpdf_domain::error::{DomainError, SourceLocation};
 use adocpdf_domain::ports::{
@@ -77,12 +77,26 @@ impl ThemeRepository for ShippedThemes {
         request: &ThemeRequest,
         files: &dyn ThemeFiles,
     ) -> Result<LoadedThemes, DomainError> {
+        Self::load_with(request, files, &shipped::stand_in)
+    }
+}
+
+impl ShippedThemes {
+    /// Loads the themes as [`ThemeRepository::load`] does, with the stand-in
+    /// faces `stand_ins` gives as the ones this build ships.
+    fn load_with(
+        request: &ThemeRequest,
+        files: &dyn ThemeFiles,
+        stand_ins: &dyn Fn(&str) -> Option<FontData>,
+    ) -> Result<LoadedThemes, DomainError> {
         let places = Places::of(request);
         let mut on_shelf = Shelf::new(files);
         let mut fonts = Fonts::new(files);
         let (name, found, catalog, mut skipped) =
             document_theme(request, &places, &mut on_shelf, &mut fonts)?;
         let catalog = catalog::with_places_named(catalog, &found.settings);
+        let mut named = std::collections::BTreeSet::new();
+        catalog::stand_ins_named(&found.settings, &mut named);
         let (catalog, missing, over) = catalog::with_fallbacks(catalog, &found.settings);
         skipped.extend(over.map(|named| {
             SkippedConstruct::in_document(
@@ -106,8 +120,14 @@ impl ThemeRepository for ShippedThemes {
         let mut themes = ThemeSet::new(default);
         let mut catalog = catalog;
         for name in sections(request) {
-            let Some((theme, refused)) =
-                section_theme(&name, &places, &mut on_shelf, &mut fonts, &mut catalog)?
+            let Some((theme, refused)) = section_theme(
+                &name,
+                &places,
+                &mut on_shelf,
+                &mut fonts,
+                &mut catalog,
+                &mut named,
+            )?
             else {
                 continue;
             };
@@ -115,8 +135,15 @@ impl ThemeRepository for ShippedThemes {
             let id = ThemeId::new(&name).map_err(|error| invalid(&name, &error))?;
             themes = themes.with(id, theme);
         }
+        let (catalog, stand_ins) =
+            catalog::with_stand_ins(catalog, &named, &request.supplied, &mut fonts, stand_ins);
+        skipped.extend(
+            stand_ins
+                .into_iter()
+                .map(|report| SkippedConstruct::in_document(report, SourceLocation::START)),
+        );
         Ok(LoadedThemes {
-            themes: themes.with_fonts(catalog::with_stand_ins(catalog)),
+            themes: themes.with_fonts(catalog),
             skipped: once_each(skipped),
         })
     }
@@ -316,6 +343,7 @@ fn section_theme(
     shelf: &mut Shelf<'_>,
     fonts: &mut Fonts<'_>,
     catalog: &mut FontCatalog,
+    named: &mut std::collections::BTreeSet<&'static str>,
 ) -> Result<Option<(Theme, Vec<SkippedConstruct>)>, DomainError> {
     let (origin, dir) = Origin::find(name, places.themes_dir.as_deref());
     let asker = format!("section theme {name:?}");
@@ -338,6 +366,7 @@ fn section_theme(
     // A section with a theme of its own has the page of that theme, and not
     // the one the document asks for.
     *catalog = catalog::with_places_named(added, &found.settings);
+    catalog::stand_ins_named(&found.settings, named);
     let (theme, refused) = asked::theme(&found.settings, name, &ThemeRequest::default())?;
     Ok(Some((theme, refused)))
 }
@@ -697,5 +726,265 @@ mod published {
             .collect();
 
         assert!(wrong.is_empty(), "the page is wrong about: {wrong:#?}");
+    }
+}
+
+/// What a build that leaves the stand-ins out does with a theme that names
+/// them, and with the faces its host hands in.
+#[cfg(test)]
+mod stand_ins {
+    use std::path::Path;
+
+    use adocpdf_core::fonts::FontData;
+    use adocpdf_core::style::FontStyle;
+    use adocpdf_domain::ports::{LoadedThemes, NoThemeFiles, ThemeRequest};
+    use adocpdf_domain::supplied_fonts::SuppliedFonts;
+
+    use crate::ShippedThemes;
+    use crate::catalog;
+
+    /// The themes `request` asks for, with `supplied` handed in, in a build
+    /// that ships no stand-ins.
+    fn without_stand_ins(request: &ThemeRequest) -> LoadedThemes {
+        ShippedThemes::load_with(request, &NoThemeFiles, &|_| None).unwrap()
+    }
+
+    /// A request for the `base` theme, which names Helvetica and Courier.
+    fn base(supplied: SuppliedFonts) -> ThemeRequest {
+        ThemeRequest {
+            command_line: Some("base".to_owned()),
+            supplied,
+            ..ThemeRequest::default()
+        }
+    }
+
+    /// The stand-in face called `name`, as the project publishes it.
+    fn published(name: &str) -> Vec<u8> {
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("assets/fonts")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    /// Every stand-in face, as published, with `change` made to it.
+    fn all_published(change: impl Fn(&str, Vec<u8>) -> Vec<u8>) -> SuppliedFonts {
+        adocpdf_domain::supplied_fonts::STAND_IN_FACES
+            .iter()
+            .fold(SuppliedFonts::new(), |fonts, name| {
+                fonts.with(name, change(name, published(name))).unwrap()
+            })
+    }
+
+    fn face_file(loaded: &LoadedThemes, family: &str, style: FontStyle) -> String {
+        let family = adocpdf_core::typography::FontFamily::new(family).unwrap();
+        loaded
+            .themes
+            .fonts()
+            .face(&family, style)
+            .unwrap()
+            .file
+            .clone()
+    }
+
+    fn reports(loaded: &LoadedThemes) -> Vec<String> {
+        loaded
+            .skipped
+            .iter()
+            .map(|report| report.construct.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_base_theme_without_the_stand_ins_is_reported() {
+        let loaded = without_stand_ins(&base(SuppliedFonts::new()));
+
+        let reports = reports(&loaded);
+        let named = |family: &str| {
+            reports
+                .iter()
+                .filter(|report| report.contains(&format!("font family \"{family}\"")))
+                .count()
+        };
+        assert_eq!(named("Helvetica"), 1, "{reports:#?}");
+        assert_eq!(named("Courier"), 1, "{reports:#?}");
+        assert_eq!(named("Times-Roman"), 0, "{reports:#?}");
+        assert!(
+            reports.iter().any(|report| report
+                == "font family \"Helvetica\", which this build leaves out and was not handed \
+                    in (it is set in Noto Serif)"),
+            "{reports:#?}"
+        );
+        assert_eq!(
+            face_file(&loaded, "Helvetica", FontStyle::Normal),
+            "notoserif-regular-subset.ttf"
+        );
+        assert_eq!(
+            face_file(&loaded, "Courier", FontStyle::Bold),
+            "mplus1mn-bold-subset.ttf"
+        );
+    }
+
+    #[test]
+    fn the_stand_ins_handed_in_are_used_and_nothing_is_reported() {
+        let loaded = without_stand_ins(&base(all_published(|_, bytes| bytes)));
+
+        assert!(
+            reports(&loaded)
+                .iter()
+                .all(|report| !report.contains("font")),
+            "{:#?}",
+            reports(&loaded)
+        );
+        assert_eq!(
+            face_file(&loaded, "Helvetica", FontStyle::BoldItalic),
+            "adocpdf-sans-bold_italic.ttf"
+        );
+        assert_eq!(
+            face_file(&loaded, "Courier", FontStyle::Normal),
+            "adocpdf-mono-regular.ttf"
+        );
+    }
+
+    #[test]
+    fn the_stand_ins_handed_in_give_the_fonts_a_build_with_them_has() {
+        let handed = without_stand_ins(&base(all_published(|_, bytes| bytes)));
+        let built = ShippedThemes::load_with(&base(SuppliedFonts::new()), &NoThemeFiles, &|name| {
+            Some(FontData::new(published(name)))
+        })
+        .unwrap();
+
+        let stand_ins = |loaded: &LoadedThemes| -> Vec<(String, FontStyle, String)> {
+            loaded
+                .themes
+                .fonts()
+                .faces()
+                .filter(|(family, _, _)| ["Helvetica", "Courier"].contains(&family.as_str()))
+                .map(|(family, style, face)| (family.as_str().to_owned(), style, face.file.clone()))
+                .collect()
+        };
+        assert_eq!(stand_ins(&handed), stand_ins(&built));
+        assert_eq!(stand_ins(&handed).len(), 8);
+        assert_eq!(handed.themes.fonts(), built.themes.fonts());
+    }
+
+    #[test]
+    fn a_file_handed_in_that_is_not_a_font_is_reported_and_its_text_set_in_another() {
+        let loaded = without_stand_ins(&base(all_published(|name, bytes| {
+            if name == "adocpdf-sans-regular.ttf" {
+                b"<html>Not found</html>".to_vec()
+            } else {
+                bytes
+            }
+        })));
+
+        let reports = reports(&loaded);
+        assert!(
+            reports.contains(
+                &"font file \"adocpdf-sans-regular.ttf\", handed in, which is not a font"
+                    .to_owned()
+            ),
+            "{reports:#?}"
+        );
+        assert_eq!(
+            face_file(&loaded, "Helvetica", FontStyle::Normal),
+            "notoserif-regular-subset.ttf"
+        );
+        assert_eq!(
+            face_file(&loaded, "Helvetica", FontStyle::Bold),
+            "adocpdf-sans-bold.ttf"
+        );
+    }
+
+    #[test]
+    fn a_face_handed_in_past_the_size_of_a_font_is_reported_and_its_text_set_in_another() {
+        let loaded = without_stand_ins(&base(all_published(|name, mut bytes| {
+            if name == "adocpdf-mono-bold.ttf" {
+                bytes.resize(usize::try_from(catalog::FONT_LIMIT).unwrap() + 1, 0);
+            }
+            bytes
+        })));
+
+        let reports = reports(&loaded);
+        assert!(
+            reports.contains(&format!(
+                "font file \"adocpdf-mono-bold.ttf\", handed in, which is larger than {} bytes",
+                catalog::FONT_LIMIT
+            )),
+            "{reports:#?}"
+        );
+        assert_eq!(
+            face_file(&loaded, "Courier", FontStyle::Bold),
+            "mplus1mn-bold-subset.ttf"
+        );
+    }
+
+    #[test]
+    fn faces_handed_in_past_the_size_of_all_fonts_are_reported_and_their_text_set_in_another() {
+        // Faces of 30 MiB, taken Helvetica first and then Courier, each in
+        // the order regular, bold, italic, bold italic: the fifth takes the
+        // fonts past 128 MiB, and so does every one after it.
+        let large = usize::try_from(30_u64 << 20).unwrap();
+        let loaded = without_stand_ins(&base(all_published(|_, mut bytes| {
+            bytes.resize(large, 0);
+            bytes
+        })));
+
+        let reports = reports(&loaded);
+        let past: Vec<&String> = reports
+            .iter()
+            .filter(|report| report.contains("takes the fonts of this document past"))
+            .collect();
+        assert_eq!(past.len(), 4, "{reports:#?}");
+        assert!(past[0].contains("adocpdf-mono-regular.ttf"), "{reports:#?}");
+        assert_eq!(
+            face_file(&loaded, "Helvetica", FontStyle::BoldItalic),
+            "adocpdf-sans-bold_italic.ttf"
+        );
+        assert_eq!(
+            face_file(&loaded, "Courier", FontStyle::Normal),
+            "mplus1mn-regular-subset.ttf"
+        );
+    }
+
+    #[test]
+    fn a_build_with_the_stand_ins_ignores_what_is_handed_in() {
+        let loaded = ShippedThemes::load_with(
+            &base(all_published(|_, _| b"nothing".to_vec())),
+            &NoThemeFiles,
+            &|name| Some(FontData::new(published(name))),
+        )
+        .unwrap();
+
+        assert!(
+            reports(&loaded)
+                .iter()
+                .all(|report| !report.contains("font")),
+            "{:#?}",
+            reports(&loaded)
+        );
+        assert_eq!(
+            face_file(&loaded, "Helvetica", FontStyle::Normal),
+            "adocpdf-sans-regular.ttf"
+        );
+    }
+
+    #[test]
+    fn a_stand_in_no_theme_names_is_neither_read_nor_reported() {
+        let loaded = without_stand_ins(&ThemeRequest {
+            supplied: all_published(|_, _| b"nothing".to_vec()),
+            ..ThemeRequest::default()
+        });
+
+        assert!(
+            reports(&loaded)
+                .iter()
+                .all(|report| !report.contains("font")),
+            "{:#?}",
+            reports(&loaded)
+        );
+        let helvetica = adocpdf_core::typography::FontFamily::new("Helvetica").unwrap();
+        assert!(!loaded.themes.fonts().has_family(&helvetica));
     }
 }

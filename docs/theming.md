@@ -57,9 +57,19 @@ ship. A family is known by the catalog's name for it, whatever the file calls
 itself. The machine's own fonts are never used.
 
 `Helvetica`, `Times-Roman` and `Courier` need no catalog. Each is set in a face
-that ships with the program, cut from the Liberation fonts and as wide as the
-named one, character for character, with Adobe's kerning and line height. `Symbol` and `ZapfDingbats` are reported
-and the family before them kept, unless a catalog gives them files.
+that ships with the program, made from the whole Liberation fonts and as wide
+as the named one, character for character, with Adobe's kerning and line
+height. Greek, Cyrillic and Hebrew are set in it too. `Symbol` and
+`ZapfDingbats` are reported and the family before them kept, unless a catalog
+gives them files.
+
+A build without the `stand-in-fonts` feature of `adocpdf-theme`, as the WASM
+module is to be, does not carry those faces. Its host hands them in with the
+request, by their file names, when a theme names one of the three; they are
+held to the same limits as the fonts of a catalog. A face not handed in, or
+refused, is reported once per family, and its text is set in the family the
+default theme uses for it: Noto Serif for Helvetica and Times-Roman, M+ 1mn
+for Courier.
 
 The fonts `default-with-font-fallbacks` names ship with the command-line
 program, behind the `fallback-fonts` feature of `adocpdf-theme`. A character

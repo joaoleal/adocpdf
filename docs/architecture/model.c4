@@ -45,7 +45,7 @@ model {
     style {
       color ghost
     }
-    description 'A future embedder of the WASM delivery surface. Nothing calls it yet.'
+    description 'A future embedder of the WASM delivery surface. Nothing calls it yet. It will fetch the stand-in fonts a theme needs and hand them in with the request.'
   }
 
   adocpdf = system 'adocpdf' {
@@ -342,8 +342,8 @@ model {
 
       fonts = module 'fonts' {
         #determinism
-        summary 'The embedded fonts. None is read from the host.'
-        description 'Fonts embedded in the binary rather than read from the host, so output does not vary by machine.'
+        summary 'The embedded fonts. None is read from the machine.'
+        description 'Fonts embedded in the binary, or handed in with the request by a WASM host, and never read from the machine, so output does not vary by machine.'
       }
 
       typstRenderer -> emitter 'emits markup with'
@@ -388,7 +388,9 @@ model {
       description '''
         The WASM/WASI delivery surface. Deliberately empty: it exists so the
         architecture guard constrains it from the first commit rather than
-        having the rules applied retroactively.
+        having the rules applied retroactively. Its contract is settled: the
+        stand-in fonts are not built in, and the host hands them in with the
+        request when a theme names Helvetica, Times or Courier.
       '''
     }
 

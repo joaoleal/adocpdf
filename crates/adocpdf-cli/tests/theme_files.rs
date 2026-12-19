@@ -556,6 +556,29 @@ fn helvetica_needs_no_catalog_and_is_set_in_its_stand_in() {
 }
 
 #[test]
+fn greek_and_cyrillic_in_helvetica_are_set_in_its_stand_in() {
+    let project = Project::new()
+        .with(
+            "themes/plain-theme.yml",
+            "base:\n  font-family: Helvetica\n",
+        )
+        .with(
+            "doc.adoc",
+            &format!("= Doc\n{IN_THEMES}:pdf-theme: plain\n\nαβγ ΑΒΓ Жж\n"),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+    let faces = rendered.faces();
+    assert!(
+        faces.iter().all(|face| face.starts_with("AdocpdfSans")),
+        "{faces:?}"
+    );
+}
+
+#[test]
 fn what_an_author_s_theme_asks_for_in_vain_is_reported_with_its_place() {
     let project = Project::new()
         .with(

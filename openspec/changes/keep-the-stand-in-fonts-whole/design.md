@@ -27,7 +27,10 @@ The twelve uncut files total 4,360,440 bytes.
 
 ## Decisions
 
-**D1. Keep every glyph.** The script no longer subsets. It still drops the
+**D1. Keep every glyph.** The script no longer subsets characters. It keeps
+every glyph a character or a kept feature reaches; about 100 a face that
+nothing reaches are dropped by the subsetter, which is the tool that removes
+Liberation's kerning lookups. It still drops the
 hinting: Typst does not use it, and it is a large part of each file. It
 still drops `FFTM` and keeps the source's timestamps, so that a second run
 writes the same bytes.
@@ -65,10 +68,10 @@ Windows-1252 characters have Adobe widths; every other glyph keeps
 Liberation's. That is the only choice: Adobe's metrics stop at 315
 characters and say nothing of Greek or Cyrillic.
 
-**D4. The size, and the WASM build.** The binary grows by about 4.1 MB:
-4.36 MB of whole faces, less the 233 KB cut ones, before what the hinting
-gives back. Task 1.1 measures the actual growth of the release binary and
-records it here.
+**D4. The size, and the WASM build.** The binary was expected to grow by
+about 4.1 MB, before what the hinting gives back. Measured: without hinting
+the twelve faces are 2.28 MB, and the release binary grew by 2,072,792
+bytes, from 51,278,992 to 53,351,784.
 
 The fonts move behind a new cargo feature of `adocpdf-theme`,
 `stand-in-fonts`. `adocpdf-cli` turns it on, as it turns on
@@ -79,8 +82,10 @@ Without the feature:
 - `shipped.rs` has no stand-ins;
 - a theme that names Helvetica, Times-Roman or Courier without a catalog is
   reported once per family, naming it;
-- the text is set in the family the default theme gives the same text:
-  Noto Serif for body text and headings, M+ 1mn for code.
+- the text is set in the family the default theme gives the same kind of
+  text: Noto Serif for Helvetica and Times-Roman, which themes use for body
+  text and headings, and M+ 1mn for Courier, which they use for code. The
+  family is replaced whole, whatever text a theme sets in it.
 
 The cost of that is visible. A WASM user of the `base` theme gets the
 default theme's fonts, and lines break elsewhere. That is a difference only
@@ -142,8 +147,13 @@ the binding will be written against, not the binding:
   are ignored, as "Fonts cost what a document uses" requires.
 - **A face that fails a check is as good as not handed in.** A face past
   `font-file-size`, the face that takes the total past `font-total-size`
-  and every one after it in name order, and bytes that are not a font are
+  and every one after it (Helvetica, Times-Roman, then Courier, each
+  regular, bold, italic and bold italic), and bytes that are not a font are
   each refused and reported, naming the face and the limit or the fault.
+  Whether bytes are a font is judged by their table directory: a TrueType
+  or OpenType signature, a directory inside the file, and the `cmap`,
+  `head`, `hhea`, `hmtx` and `maxp` tables. Bytes that pass that and still
+  cannot be read stop the render, as a theme's own font does.
   Text that would have used the face is then set as if nothing had been
   handed in: the family is reported and the default theme's fonts are
   used. The render does not stop. That departs from a theme's own font,

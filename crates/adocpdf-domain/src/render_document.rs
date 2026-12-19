@@ -11,6 +11,7 @@ use crate::ports::{
     Clock, DocumentParser, DocumentRenderer, SkippedConstruct, SourceStore, ThemeRepository,
 };
 use crate::sandbox::{PathResolver, ProjectRoot, SandboxedPath};
+use crate::supplied_fonts::SuppliedFonts;
 use crate::theme_files::ConfinedThemeFiles;
 
 /// What the caller asked for.
@@ -25,6 +26,9 @@ pub struct RenderRequest {
     /// The theme to use, whatever the document asks for: a name, or a file
     /// relative to where the program runs.
     pub theme: Option<String>,
+    /// The stand-in faces the host hands in. A build that carries them
+    /// ignores these.
+    pub supplied_fonts: SuppliedFonts,
 }
 
 /// What happened.
@@ -120,6 +124,7 @@ impl<'a> RenderDocument<'a> {
 
         let mut asked = outcome.theme;
         asked.command_line.clone_from(&request.theme);
+        asked.supplied.clone_from(&request.supplied_fonts);
         asked.document_dir = request
             .input
             .parent()
@@ -445,6 +450,7 @@ mod tests {
             output: PathBuf::from("/project/book.pdf"),
             project_root: PathBuf::from("/project"),
             theme: None,
+            supplied_fonts: SuppliedFonts::new(),
         }
     }
 
@@ -516,6 +522,23 @@ mod tests {
             report.skipped[0].file.as_deref(),
             Some("/project/my-theme.yml")
         );
+    }
+
+    #[test]
+    fn the_theme_is_handed_the_fonts_the_host_handed_in() {
+        let fixture = Fixture::new();
+        let supplied = SuppliedFonts::new()
+            .with("adocpdf-sans-regular.ttf", vec![0, 1, 0, 0])
+            .unwrap();
+        let request = RenderRequest {
+            supplied_fonts: supplied.clone(),
+            ..a_request()
+        };
+
+        fixture.run_with(&request).unwrap();
+
+        let asked = fixture.themes.1.borrow().clone().unwrap();
+        assert_eq!(asked.supplied, supplied);
     }
 
     #[test]
@@ -862,6 +885,7 @@ mod tests {
                 output: PathBuf::from("/project/book.pdf"),
                 project_root: PathBuf::from("/project"),
                 theme: None,
+                supplied_fonts: SuppliedFonts::new(),
             })
             .unwrap_err();
 
@@ -887,6 +911,7 @@ mod tests {
                 output: PathBuf::from("/project/book.pdf"),
                 project_root: PathBuf::from("/project"),
                 theme: None,
+                supplied_fonts: SuppliedFonts::new(),
             })
             .unwrap_err();
 
@@ -912,6 +937,7 @@ mod tests {
                 output: PathBuf::from("/project/pipe.adoc"),
                 project_root: PathBuf::from("/project"),
                 theme: None,
+                supplied_fonts: SuppliedFonts::new(),
             })
             .unwrap_err();
 
@@ -939,6 +965,7 @@ mod tests {
             output: PathBuf::from("/elsewhere/book.pdf"),
             project_root: PathBuf::from("/project"),
             theme: None,
+            supplied_fonts: SuppliedFonts::new(),
         })
         .unwrap_err();
 
@@ -963,6 +990,7 @@ mod tests {
             output: PathBuf::from("/nowhere/book.pdf"),
             project_root: PathBuf::from("/nowhere"),
             theme: None,
+            supplied_fonts: SuppliedFonts::new(),
         })
         .unwrap_err();
 

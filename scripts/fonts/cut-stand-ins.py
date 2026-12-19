@@ -1,10 +1,12 @@
-"""Cuts the stand-ins for Helvetica, Times and Courier out of Liberation.
+"""Makes the stand-ins for Helvetica, Times and Courier out of Liberation.
 
 A PDF may name the fourteen fonts every reader has without holding them, and
 Asciidoctor PDF does so for these three. The layout engine cannot: it sets
 only text whose font it holds. Liberation Sans, Serif and Mono have the
-widths of those fonts, so they stand in, cut down to the characters the
-reference can print in them, Windows-1252's 218.
+widths of those fonts, so they stand in, whole: every glyph Liberation has,
+Greek, Cyrillic and Hebrew included, and every layout feature but its own
+kerning, so that accents are composed and placed. Only the hinting goes,
+which the layout engine does not read.
 
 Liberation has the widths of Arial and Times New Roman, which are those of
 Helvetica and Times for all but a few of these characters, found among the
@@ -13,15 +15,15 @@ Each of those is given the width Adobe's metrics give it, its outline narrowed
 to fit or centred in the wider room, so that a line breaks where the reference
 breaks it. The widths are written to
 `crates/adocpdf-theme/reference/stand-in-widths.txt`, which a test holds the
-fonts to. Liberation's kerning is dropped for Adobe's, which the reference
-applies: each pair the metrics kern is kerned by as much, and no other, but
+fonts to. Liberation's kerning, in GPOS and in the legacy table, is dropped
+for Adobe's, which the reference applies, so that the two do not add up: each pair the metrics kern is kerned by as much, and no other, but
 for a pair with a space, which the reference never kerns: it sets each word
 on its own. And a
 line is as tall as Prawn makes one of Adobe's: the ascender and the descender
 are the metrics', and the gap between lines is what the font's bounding box
 holds beyond them.
 
-A cut font is a modified one, and the Open Font License reserves the names
+A modified font, and the Open Font License reserves the names
 Liberation, Arimo, Tinos and Cousine: so each file is renamed, and its
 copyright points at the licence that ships beside it, LICENSE-stand-ins, which
 keeps the original notice.
@@ -44,6 +46,7 @@ from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables import otTables
 
 FAMILIES = {
     "Sans": "Adocpdf Sans",
@@ -129,7 +132,11 @@ def reach(font, ascender, descender, gap):
 
 
 def kern(font, pairs):
-    """Kerns each pair by Adobe's amount, in a feature of its own."""
+    """Kerns each pair by Adobe's amount, as the font's only `kern` feature.
+
+    feaLib builds a GPOS of the feature alone, so it is built that way and its
+    lookups are moved into the font's own GPOS, beside the features that
+    compose and place accents, which are kept."""
     cmap = font.getBestCmap()
     em = font["head"].unitsPerEm
     rules = [
@@ -137,9 +144,44 @@ def kern(font, pairs):
         for (left, right), amount in sorted(pairs.items())
         if left in cmap and right in cmap
     ]
-    if rules:
-        body = "\n".join(rules)
-        addOpenTypeFeaturesFromString(font, f"feature kern {{\n{body}\n}} kern;\n")
+    if not rules:
+        return
+    kept = font["GPOS"] if "GPOS" in font else None
+    body = "\n".join(rules)
+    addOpenTypeFeaturesFromString(
+        font, f"feature kern {{\n{body}\n}} kern;\n", tables={"GPOS"}
+    )
+    if kept is None:
+        return
+    built = font["GPOS"].table
+    table = kept.table
+    lookups = table.LookupList.Lookup
+    first = len(lookups)
+    lookups.extend(built.LookupList.Lookup)
+    table.LookupList.LookupCount = len(lookups)
+    feature = built.FeatureList.FeatureRecord[0].Feature
+    feature.LookupListIndex = [first + index for index in feature.LookupListIndex]
+    feature.LookupCount = len(feature.LookupListIndex)
+    record = otTables.FeatureRecord()
+    record.FeatureTag = "kern"
+    record.Feature = feature
+    # Feature records are kept in order of their tags, as the format asks; the
+    # one added shifts the index of every record after it.
+    records = table.FeatureList.FeatureRecord
+    at = sum(1 for existing in records if existing.FeatureTag < "kern")
+    records.insert(at, record)
+    table.FeatureList.FeatureCount = len(records)
+    for script in table.ScriptList.ScriptRecord:
+        systems = [script.Script.DefaultLangSys] + [
+            language.LangSys for language in script.Script.LangSysRecord
+        ]
+        for system in systems:
+            if system is None:
+                continue
+            indices = [index + (index >= at) for index in system.FeatureIndex]
+            system.FeatureIndex = sorted(indices + [at])
+            system.FeatureCount = len(system.FeatureIndex)
+    font["GPOS"] = kept
 
 
 def fit(font, widths):
@@ -177,18 +219,30 @@ def cut(source, target, family, style, metrics):
     font = TTFont(source, recalcTimestamp=False)
     if "FFTM" in font:
         del font["FFTM"]
+    # Every glyph and every feature is kept but Liberation's kerning; the
+    # subsetter is what drops a feature with the lookups only it uses, and the
+    # hinting.
+    features = sorted(
+        {
+            record.FeatureTag
+            for table in ("GSUB", "GPOS")
+            if table in font
+            for record in font[table].table.FeatureList.FeatureRecord
+        }
+        - {"kern"}
+    )
     options = subset.Options()
-    options.layout_features = []
+    options.layout_features = features
+    options.layout_scripts = ["*"]
     options.legacy_kern = False
     options.hinting = False
     options.name_IDs = []
     options.notdef_outline = True
     subsetter = subset.Subsetter(options)
-    subsetter.populate(unicodes=windows_1252())
+    subsetter.populate(unicodes=font.getBestCmap().keys())
     subsetter.subset(font)
-    for table in ("GPOS", "GSUB", "GDEF", "kern"):
-        if table in font:
-            del font[table]
+    if "kern" in font:
+        del font["kern"]
     fit(font, {letter: widths[letter] for letter in windows_1252() if letter in widths})
     kern(font, pairs)
     reach(font, *vertical)

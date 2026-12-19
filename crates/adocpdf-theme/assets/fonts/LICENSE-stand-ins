@@ -1,9 +1,11 @@
 The files adocpdf-sans-*.ttf, adocpdf-serif-*.ttf and adocpdf-mono-*.ttf are
 Modified Versions of the Liberation Sans, Liberation Serif and Liberation Mono
 fonts 2.1.5, as Debian's fonts-liberation 1:2.1.5 package ships them, made by
-scripts/fonts/cut-stand-ins.py: cut down to the characters of Windows-1252,
-without hinting, and renamed, since the Reserved Font Names below may not be
-used by a Modified Version.
+scripts/fonts/cut-stand-ins.py: with all of Liberation's characters, without
+hinting, without Liberation's own kerning, with the widths of a few
+characters, the kerning and the vertical metrics changed to Adobe's, and
+renamed, since the Reserved Font Names below may not be used by a Modified
+Version.
 
 Their copyright and licence:
 

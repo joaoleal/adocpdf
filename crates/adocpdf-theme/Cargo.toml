@@ -12,6 +12,10 @@ repository.workspace = true
 # Japanese and much else, and Noto Emoji, 1.9 MB together. The command line has
 # them; a build for the browser may leave them out.
 fallback-fonts = [  ]
+# The stand-ins for Helvetica, Times and Courier: whole Liberation fonts with
+# Adobe's numbers, 2.3 MB together. The command line has them; a build for the
+# browser leaves them out, and its host hands them in when a theme needs them.
+stand-in-fonts = [  ]
 
 [dependencies]
 adocpdf-core = { path = "../adocpdf-core", version = "0.1.0" }

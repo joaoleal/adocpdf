@@ -12,6 +12,7 @@ use adocpdf_core::theme::ThemeSet;
 use crate::document_plan::LayoutPlan;
 use crate::error::{DomainError, SourceLocation};
 use crate::sandbox::SandboxedPath;
+use crate::supplied_fonts::SuppliedFonts;
 
 /// A calendar date, with no time and no zone.
 ///
@@ -182,6 +183,9 @@ pub struct ThemeRequest {
     pub document_dir: PathBuf,
     /// The themes its sections name, each once, in the order they are named.
     pub sections: Vec<String>,
+    /// The stand-in faces the host handed in, for a build that leaves them
+    /// out.
+    pub supplied: SuppliedFonts,
 }
 
 /// What loading the themes produced.

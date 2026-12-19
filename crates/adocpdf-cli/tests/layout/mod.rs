@@ -68,6 +68,9 @@ pub struct Run {
     /// How far the run advances without the spaces at its end, in points:
     /// where a line's last word ends.
     pub inked: f64,
+    /// Each glyph the shaper placed: the text it stands for and how far it
+    /// advances, in points, after shaping and kerning.
+    pub advances: Vec<(String, f64)>,
 }
 
 impl Run {
@@ -388,6 +391,16 @@ fn collect(
                 size: text.size.to_pt(),
                 width: text.width().to_pt(),
                 inked: (text.width() - trailing_spaces(text)).to_pt(),
+                advances: text
+                    .glyphs
+                    .iter()
+                    .map(|glyph| {
+                        (
+                            text.text.get(glyph.range()).unwrap_or_default().to_owned(),
+                            glyph.x_advance.at(text.size).to_pt(),
+                        )
+                    })
+                    .collect(),
             }),
             FrameItem::Shape(shape, _) => {
                 if let Geometry::Line(end) = shape.geometry

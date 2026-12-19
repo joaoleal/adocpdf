@@ -1,6 +1,6 @@
 //! Finding the faces a theme's font catalog names.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use adocpdf_core::fonts::{FontCatalog, FontData, FontFace};
@@ -8,6 +8,7 @@ use adocpdf_core::style::FontStyle;
 use adocpdf_core::typography::FontFamily;
 use adocpdf_domain::error::DomainError;
 use adocpdf_domain::ports::ThemeFiles;
+use adocpdf_domain::supplied_fonts::SuppliedFonts;
 
 use crate::settings::Settings;
 use crate::shipped;
@@ -91,25 +92,140 @@ pub(crate) fn with_places_named(mut fonts: FontCatalog, settings: &Settings) -> 
     fonts
 }
 
+/// Adds to `named` each stand-in a `*_font_family` key of `settings` names.
+pub(crate) fn stand_ins_named(settings: &Settings, named: &mut BTreeSet<&'static str>) {
+    for (key, setting) in settings.iter() {
+        if !key.ends_with("font_family") {
+            continue;
+        }
+        let Some(family) = crate::reader::family(&setting.value) else {
+            continue;
+        };
+        if let Some((name, _)) = shipped::STAND_INS
+            .iter()
+            .find(|(name, _)| *name == family.as_str())
+        {
+            named.insert(name);
+        }
+    }
+}
+
 /// `fonts` with the stand-ins for Helvetica, Times and Courier, for each of
-/// them it has no faces for of its own: a catalog that gives one of these
-/// names files wins.
-pub(crate) fn with_stand_ins(mut fonts: FontCatalog) -> FontCatalog {
+/// them `named` has and it has no faces for of its own: a catalog that gives
+/// one of these names files wins. Each face is the one this build ships;
+/// where it ships none, the one the host handed in; and where
+/// there is none of those either, or it is refused, the face of the family
+/// the default theme sets the same kind of text in. Each refusal and each
+/// family set in another is said in the reports given back.
+///
+/// `shipped` gives the faces this build ships, so that a test can ask what a
+/// build without them does.
+pub(crate) fn with_stand_ins(
+    mut fonts: FontCatalog,
+    named: &BTreeSet<&'static str>,
+    supplied: &SuppliedFonts,
+    reads: &mut Fonts<'_>,
+    shipped: &dyn Fn(&str) -> Option<FontData>,
+) -> (FontCatalog, Vec<String>) {
+    let mut reports = Vec::new();
     for (name, file) in shipped::STAND_INS {
         let Ok(family) = FontFamily::new(name) else {
             continue;
         };
-        if fonts.has_family(&family) {
+        // A family no theme names sets no text: it is left out whatever the
+        // build, so that a build that ships it and one handed it give the
+        // engine the same fonts.
+        if fonts.has_family(&family) || !named.contains(name) {
             continue;
         }
+        let mut substituted = false;
         for style in FontStyle::ALL {
             let file = format!("{file}-{}.ttf", style_word(style));
-            if let Some(data) = shipped::font(&file) {
+            if let Some(data) = shipped(&file) {
                 fonts = fonts.with_face(family.clone(), style, FontFace { file, data });
+                continue;
+            }
+            let handed = supplied
+                .face(&file)
+                .map(|bytes| reads.supplied(&file, bytes));
+            let data = match handed {
+                Some(Ok(data)) => Some(data),
+                Some(Err(reason)) => {
+                    reports.push(format!("font file {file:?}, handed in, which {reason}"));
+                    None
+                }
+                None => None,
+            };
+            if let Some(data) = data {
+                fonts = fonts.with_face(family.clone(), style, FontFace { file, data });
+            } else if let Some(face) = substitute(name, style) {
+                substituted = true;
+                fonts = fonts.with_face(family.clone(), style, face);
             }
         }
+        if substituted {
+            let instead = shipped::SUBSTITUTES
+                .iter()
+                .find_map(|(stand_in, written, _, _)| (*stand_in == name).then_some(*written))
+                .unwrap_or_default();
+            reports.push(format!(
+                "font family {name:?}, which this build leaves out and was not handed in \
+                 (it is set in {instead})"
+            ));
+        }
     }
-    fonts
+    (fonts, reports)
+}
+
+/// The face of `style` of the family the default theme sets the same kind of
+/// text in as the stand-in called `name`.
+fn substitute(name: &str, style: FontStyle) -> Option<FontFace> {
+    let (_, _, start, end) = shipped::SUBSTITUTES
+        .iter()
+        .find(|(stand_in, ..)| *stand_in == name)?;
+    let file = format!("{start}-{}{end}.ttf", style_word(style));
+    let data = shipped::font(&file)?;
+    Some(FontFace { file, data })
+}
+
+/// Whether `bytes` begin as a TrueType or OpenType font does, with a table
+/// directory that lies inside them and names the tables a font cannot do
+/// without. Bytes a page could not fetch whole fail it.
+pub(crate) fn looks_like_a_font(bytes: &[u8]) -> bool {
+    let word = |at: usize| -> Option<u32> {
+        let four: [u8; 4] = bytes.get(at..at.checked_add(4)?)?.try_into().ok()?;
+        Some(u32::from_be_bytes(four))
+    };
+    let Some(version) = word(0) else {
+        return false;
+    };
+    if !matches!(version, 0x0001_0000 | 0x4F54_544F | 0x7472_7565) {
+        return false;
+    }
+    let Some(tables) = bytes
+        .get(4..6)
+        .and_then(|two| <[u8; 2]>::try_from(two).ok())
+        .map(|two| usize::from(u16::from_be_bytes(two)))
+    else {
+        return false;
+    };
+    let mut found = BTreeSet::new();
+    for index in 0..tables {
+        let record = 12 + index * 16;
+        let (Some(tag), Some(offset), Some(length)) =
+            (word(record), word(record + 8), word(record + 12))
+        else {
+            return false;
+        };
+        let end = u64::from(offset) + u64::from(length);
+        if end > u64::try_from(bytes.len()).unwrap_or(u64::MAX) {
+            return false;
+        }
+        found.insert(tag.to_be_bytes());
+    }
+    [*b"cmap", *b"head", *b"hhea", *b"hmtx", *b"maxp"]
+        .iter()
+        .all(|tag| found.contains(tag))
 }
 
 /// What a font's file name calls `style`.
@@ -315,6 +431,33 @@ impl<'a> Fonts<'a> {
             }
         }
         Ok(None)
+    }
+
+    /// The face `name` the host handed in, counted against the limits of the
+    /// fonts a theme reads; or why it is refused.
+    pub(crate) fn supplied(&mut self, name: &str, bytes: &[u8]) -> Result<FontData, String> {
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if size > FONT_LIMIT {
+            return Err(format!("is larger than {FONT_LIMIT} bytes"));
+        }
+        if self.total.saturating_add(size) > TOTAL_LIMIT {
+            return Err(format!(
+                "takes the fonts of this document past {TOTAL_LIMIT} bytes"
+            ));
+        }
+        if self.read.len() >= MAX_FONT_FILES {
+            return Err(format!(
+                "takes the font files of this document past {MAX_FONT_FILES}"
+            ));
+        }
+        if !looks_like_a_font(bytes) {
+            return Err("is not a font".to_owned());
+        }
+        self.total += size;
+        let data = FontData::new(bytes.to_vec());
+        self.read
+            .insert(PathBuf::from(format!("(handed in)/{name}")), data.clone());
+        Ok(data)
     }
 
     /// The bytes at `at`, read once however many faces name them.

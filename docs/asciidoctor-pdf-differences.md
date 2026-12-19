@@ -593,16 +593,22 @@ base:
 
 - **Asciidoctor PDF:** names Helvetica in the PDF without embedding it, and the
   reader supplies it
-- **Ours:** embeds `AdocpdfSans`, a cut of Liberation Sans with Helvetica's
-  width for every character, Adobe's kerning and Adobe's height of a line;
-  Times and Courier the same, from Liberation Serif and Mono. Text stands and
-  breaks where the reference has it. The shapes of the letters are
-  Liberation's.
+- **Ours:** embeds `AdocpdfSans`, the whole of Liberation Sans with
+  Helvetica's width for every character of Windows-1252, Adobe's kerning and
+  no other, and Adobe's height of a line; Times and Courier the same, from
+  Liberation Serif and Mono. Text stands and breaks where the reference has
+  it. The shapes of the letters are Liberation's. Where the reference prints
+  `¬` for a character outside Windows-1252, Greek and Cyrillic included, ours
+  prints the character, from the stand-in where Liberation has it.
 - **Why:** the layout engine sets only text whose font it holds. Liberation is
-  free to ship; the fonts it stands in for are not.
-- **Approved:** 2026-12-17. **Test:**
+  free to ship; the fonts it stands in for are not. The user does not want
+  partial fonts shipped.
+- **Approved:** 2026-12-17; whole fonts 2026-12-19. **Test:**
   `helvetica_needs_no_catalog_and_is_set_in_its_stand_in`,
-  `each_character_is_exactly_as_wide_as_adobe_says`, and the document
+  `each_character_is_exactly_as_wide_as_adobe_says`,
+  `each_character_is_as_wide_as_adobe_says_once_shaped`,
+  `only_adobes_pairs_are_kerned`,
+  `greek_and_cyrillic_in_helvetica_are_set_in_its_stand_in`, and the document
   `stand-ins` of `everything_on_the_page_is_where_the_reference_has_it`
 
 ### Characters a typeface lacks are printed
@@ -615,12 +621,16 @@ Some body text → ✓ ★ here.
   tick, and a box for the star; with `base: {font-family: Helvetica}`, `Some
   body text ¬ ¬ ¬ here.` and a warning for each
 - **Ours:** `Some body text → ✓ ★ here.` in both: what the typeface lacks
-  comes from DejaVu Sans, which stands behind every typeface. A character that
-  no font has is reported once, where it first appears.
+  comes from DejaVu Sans, which stands behind every typeface. Under Helvetica
+  the arrow comes from the stand-in itself, which has every character of
+  Liberation Sans, Greek and Cyrillic included; the tick and the star come
+  from DejaVu Sans. A character that no font has is reported once, where it
+  first appears.
 - **Why:** the character the author wrote is worth more than a placeholder.
-- **Approved:** 2026-12-17. **Test:**
+- **Approved:** 2026-12-17; the stand-in's whole fonts 2026-12-19. **Test:**
   `a_character_no_typeface_has_is_reported_where_the_source_first_has_it`,
-  `what_no_typeface_has_is_named_once_and_in_order`
+  `what_no_typeface_has_is_named_once_and_in_order`,
+  `greek_and_cyrillic_in_helvetica_are_set_in_its_stand_in`
 
 ### Symbol and ZapfDingbats are reported
 
@@ -707,6 +717,32 @@ A theme file over 1 MiB, or fonts beyond the limits in
   download.
 - **Approved:** 2026-12-17. **Test:**
   `japanese_is_printed_with_the_fallback_fonts_and_reported_without_them`
+
+### The stand-ins are fetched by the page that hosts the WASM module
+
+```yaml
+extends: default
+base:
+  font-family: Helvetica
+```
+
+- **Asciidoctor PDF:** names Helvetica in the PDF, as above
+- **Ours:** the same from the program. A build without the `stand-in-fonts`
+  feature, as the WASM module is to be, does not carry the stand-ins: the
+  page that hosts it fetches them only when a theme names Helvetica, Times or
+  Courier, and hands them in. Until it does, or if it cannot, or if a face it
+  hands in is not a font or passes a limit of fonts, the family is reported
+  and its text is set in the default theme's family for it, Noto Serif or
+  M+ 1mn, so lines break elsewhere than in the reference.
+- **Why:** the stand-ins are 2.3 MB, which every user of the module would
+  download, though few themes name them.
+- **Approved:** 2026-12-19. **Test:**
+  `the_base_theme_without_the_stand_ins_is_reported`,
+  `the_stand_ins_handed_in_are_used_and_nothing_is_reported`,
+  `the_stand_ins_handed_in_give_the_fonts_a_build_with_them_has`,
+  `a_file_handed_in_that_is_not_a_font_is_reported_and_its_text_set_in_another`,
+  `a_face_handed_in_past_the_size_of_a_font_is_reported_and_its_text_set_in_another`,
+  `a_build_with_the_stand_ins_ignores_what_is_handed_in`
 
 ## Open problems
 

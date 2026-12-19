@@ -62,7 +62,8 @@ turns on; a build without it does not carry them.
 
 The `adocpdf-*` fonts stand in for Helvetica, Times-Roman and Courier, which a
 theme may name without a catalog. They are Modified Versions of Liberation Sans,
-Serif and Mono 2.1.5, cut by `scripts/fonts/cut-stand-ins.py` and renamed,
+Serif and Mono 2.1.5, with every character Liberation has, made by
+`scripts/fonts/cut-stand-ins.py` and renamed,
 because the licence reserves the names Liberation, Arimo, Tinos and Cousine
 for the originals. The OFL lets them be bundled and sold with software, as here,
 but never sold alone, and requires the copyright notice and the licence to go
@@ -74,7 +75,14 @@ does in Asciidoctor PDF. Adobe's notice lets those files be used "for any
 purpose and without charge, with or without modification". No AFM file is in
 this repository or in a build: the fonts carry the numbers, and
 `crates/adocpdf-theme/reference/stand-in-widths.txt` lists the widths a test
-holds them to.
+holds them to. Liberation's own kerning is removed; its other layout features,
+which compose and place accents, are kept.
+
+They are compiled in only with the `stand-in-fonts` feature of
+`adocpdf-theme`, which the command-line program turns on. A build without it,
+as the WASM module is to be, does not carry them; the page that hosts it may
+fetch them and hand them in, and then they travel with that page, under the
+same licence.
 
 ## The font of last resort
 

@@ -60,18 +60,6 @@ macro_rules! fonts {
 
 /// The font files, by name.
 const FONTS: &[(&str, &[u8])] = fonts![
-    "adocpdf-mono-bold.ttf",
-    "adocpdf-mono-bold_italic.ttf",
-    "adocpdf-mono-italic.ttf",
-    "adocpdf-mono-regular.ttf",
-    "adocpdf-sans-bold.ttf",
-    "adocpdf-sans-bold_italic.ttf",
-    "adocpdf-sans-italic.ttf",
-    "adocpdf-sans-regular.ttf",
-    "adocpdf-serif-bold.ttf",
-    "adocpdf-serif-bold_italic.ttf",
-    "adocpdf-serif-italic.ttf",
-    "adocpdf-serif-regular.ttf",
     "mplus1mn-bold-subset.ttf",
     "mplus1mn-bold_italic-subset.ttf",
     "mplus1mn-italic-subset.ttf",
@@ -95,12 +83,42 @@ const FALLBACK_FONTS: &[(&str, &[u8])] =
 #[cfg(not(feature = "fallback-fonts"))]
 const FALLBACK_FONTS: &[(&str, &[u8])] = &[];
 
+/// The stand-ins for Helvetica, Times and Courier, where this build has them.
+#[cfg(feature = "stand-in-fonts")]
+const STAND_IN_FONTS: &[(&str, &[u8])] = fonts![
+    "adocpdf-mono-bold.ttf",
+    "adocpdf-mono-bold_italic.ttf",
+    "adocpdf-mono-italic.ttf",
+    "adocpdf-mono-regular.ttf",
+    "adocpdf-sans-bold.ttf",
+    "adocpdf-sans-bold_italic.ttf",
+    "adocpdf-sans-italic.ttf",
+    "adocpdf-sans-regular.ttf",
+    "adocpdf-serif-bold.ttf",
+    "adocpdf-serif-bold_italic.ttf",
+    "adocpdf-serif-italic.ttf",
+    "adocpdf-serif-regular.ttf",
+];
+
+/// Where this build leaves them out: the host may hand them in.
+#[cfg(not(feature = "stand-in-fonts"))]
+const STAND_IN_FONTS: &[(&str, &[u8])] = &[];
+
 /// The families that stand in for the three a PDF reader has built in, by the
 /// name a theme gives each, and the beginning of the names of their files.
 pub(crate) const STAND_INS: [(&str, &str); 3] = [
     ("Helvetica", "adocpdf-sans"),
     ("Times-Roman", "adocpdf-serif"),
     ("Courier", "adocpdf-mono"),
+];
+
+/// What a stand-in is set in where neither the build nor the host has it: the
+/// family the default theme gives the same kind of text, its name as a report
+/// gives it, and the beginning and the end of the names of its files.
+pub(crate) const SUBSTITUTES: [(&str, &str, &str, &str); 3] = [
+    ("Helvetica", "Noto Serif", "notoserif", "-subset"),
+    ("Times-Roman", "Noto Serif", "notoserif", "-subset"),
+    ("Courier", "M+ 1mn", "mplus1mn", "-subset"),
 ];
 
 /// The text of the theme called `name`.
@@ -115,6 +133,14 @@ pub(crate) fn font(name: &str) -> Option<FontData> {
     FONTS
         .iter()
         .chain(FALLBACK_FONTS)
+        .chain(STAND_IN_FONTS)
+        .find_map(|(shipped, bytes)| (*shipped == name).then(|| FontData::new(*bytes)))
+}
+
+/// The bytes of the stand-in face called `name`, where this build ships it.
+pub(crate) fn stand_in(name: &str) -> Option<FontData> {
+    STAND_IN_FONTS
+        .iter()
         .find_map(|(shipped, bytes)| (*shipped == name).then(|| FontData::new(*bytes)))
 }
 
