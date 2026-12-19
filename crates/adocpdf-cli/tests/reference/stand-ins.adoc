@@ -1,0 +1,29 @@
+= Helvetica and Courier
+:pdf-theme: base
+// The base theme's footer is centred, which is an open problem of its own.
+:nofooter:
+
+// Set in the stand-ins, which must be as wide as Adobe's metrics say and kern
+// each pair as they do: a run of pairs makes a small error a large one.
+// Middle dots stand apart: the layout engine narrows two side by side, which
+// the reference does not, and that is an open problem of its own.
+
+AVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAV
+
+ToToToToToTo WaWaWaWaWaWa TyTyTyTyTyTy YoYoYoYoYoYo
+
+LTLTLTLTLT P.P.P.P.P. F,F,F,F,F, r.r.r.r.r. y,y,y,y,y,
+
+*AVAVAVAVAVAVAVAVAVAV ToToToToToTo*
+
+_AVAVAVAVAVAVAVAVAVAV ToToToToToTo_
+
+*_AVAVAVAVAVAVAVAVAVAV ToToToToToTo_*
+
+¯¯¯¯¯ ±±±±± µµµµµ ·a·a·a·a· ÷÷÷÷÷
+
+*¯¯¯¯¯ ±±±±± µµµµµ ·a·a·a·a· ÷÷÷÷÷*
+
+Code: `AVAVAVAVAV ToToToToTo ±µ·÷¯` in a line.
+
+An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk.

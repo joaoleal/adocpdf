@@ -157,8 +157,17 @@ in task 3.3. No character is missing in any face, and the advance widths of the
 Licence OFL-1.1 with the reserved names Liberation, Arimo, Tinos and Cousine: **a
 cut font is a modified one and must not carry a reserved name**, so the files are
 renamed, the licence text ships beside them, and the script that cuts them is
-checked in. `deny.toml` is about crates and does not change. Whether their
-kerning equals the reference's is **unverified**.
+checked in. `deny.toml` is about crates and does not change.
+
+Measured when the files were cut: Liberation's widths differ from Adobe's in
+five characters of Helvetica (`¯ ± µ · ÷`) and in three to five of Times, its
+kerning is not Adobe's, and its lines are taller than Prawn makes Adobe's. The
+reference kerns with the AFM's pairs, except a pair with a space, and takes a
+line's height from the AFM's ascender, descender and bounding box. So the cut
+takes all three from Adobe's metrics, which the Prawn gem in the reference's
+container ships: those five glyphs are narrowed or centred to Adobe's width,
+Liberation's kerning is replaced by Adobe's pairs, and the vertical metrics
+are Adobe's. The shapes stay Liberation's.
 
 The PDF's other two built-in families, Symbol and ZapfDingbats, have no stand-in.
 The loader knows both names: without a catalog entry for it, such a value is one

@@ -38,6 +38,32 @@ const EXACT: f64 = 0.006;
 /// this.
 const MOVED: [(&str, &str); 1] = [("text", "Sizes: ")];
 
+/// The fonts every PDF reader has, which the reference names and does not
+/// embed, and the stand-ins we embed in their place.
+const STAND_INS: [(&str, &str); 12] = [
+    ("Helvetica", "AdocpdfSans-Regular"),
+    ("Helvetica-Bold", "AdocpdfSans-Bold"),
+    ("Helvetica-Oblique", "AdocpdfSans-Italic"),
+    ("Helvetica-BoldOblique", "AdocpdfSans-BoldItalic"),
+    ("Times-Roman", "AdocpdfSerif-Regular"),
+    ("Times-Bold", "AdocpdfSerif-Bold"),
+    ("Times-Italic", "AdocpdfSerif-Italic"),
+    ("Times-BoldItalic", "AdocpdfSerif-BoldItalic"),
+    ("Courier", "AdocpdfMono-Regular"),
+    ("Courier-Bold", "AdocpdfMono-Bold"),
+    ("Courier-Oblique", "AdocpdfMono-Italic"),
+    ("Courier-BoldOblique", "AdocpdfMono-BoldItalic"),
+];
+
+/// The face we should have where the reference has `face`.
+fn ours(face: &str) -> String {
+    STAND_INS
+        .iter()
+        .find(|(adobe, _)| *adobe == face)
+        .map_or(face, |(_, stand_in)| stand_in)
+        .to_owned()
+}
+
 /// A text on one line, all of it in one face, size and colour.
 #[derive(Debug, Clone)]
 struct Piece {
@@ -158,7 +184,7 @@ fn expected(name: &str) -> (Vec<Piece>, Vec<(usize, Shape)>) {
                 right: number(2) + number(4),
                 inked: number(2) + number(4),
                 size: number(5),
-                face: words[6].to_owned(),
+                face: ours(words[6]),
                 color: words[7].to_owned(),
                 text: written_text(line),
             }),

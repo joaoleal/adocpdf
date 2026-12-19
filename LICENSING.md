@@ -48,9 +48,33 @@ compiled into the binary, so they are redistributed with every copy.
 | `themes/*-theme.yml`, but for our `wide` and `large-print` | MIT | `themes/LICENSE-asciidoctor-pdf` |
 | `fonts/notoserif-*`, `fonts/notosans-*` | Apache-2.0 | `fonts/LICENSE-noto` |
 | `fonts/mplus1mn-*` | the M+ licence: free to use, copy and distribute, modified or not | `fonts/LICENSE-mplus` |
+| `fonts/mplus1p-regular-fallback.ttf` | the M+ licence | `fonts/LICENSE-mplus` |
+| `fonts/notoemoji-subset.ttf` | Apache-2.0, as Asciidoctor PDF's `NOTICE.adoc` gives it | `fonts/LICENSE-noto` |
+| `fonts/adocpdf-sans-*`, `fonts/adocpdf-serif-*`, `fonts/adocpdf-mono-*` | SIL Open Font License 1.1 | `fonts/LICENSE-stand-ins` |
 
-The fonts are subsets that the Asciidoctor PDF project cut; each `ABOUT-` file
-beside them says how.
+The Noto and M+ fonts are subsets that the Asciidoctor PDF project cut; each
+`ABOUT-` file beside them says how.
+
+`mplus1p-regular-fallback.ttf` and `notoemoji-subset.ttf` are the fonts that
+`default-with-font-fallbacks` names. They are compiled in only with the
+`fallback-fonts` feature of `adocpdf-theme`, which the command-line program
+turns on; a build without it does not carry them.
+
+The `adocpdf-*` fonts stand in for Helvetica, Times-Roman and Courier, which a
+theme may name without a catalog. They are Modified Versions of Liberation Sans,
+Serif and Mono 2.1.5, cut by `scripts/fonts/cut-stand-ins.py` and renamed,
+because the licence reserves the names Liberation, Arimo, Tinos and Cousine
+for the originals. The OFL lets them be bundled and sold with software, as here,
+but never sold alone, and requires the copyright notice and the licence to go
+with every copy: `LICENSE-stand-ins` holds both.
+
+Their widths, kerning and line heights are not Liberation's but Adobe's, read
+from the Core 14 AFM files that the Prawn gem ships, so that text breaks as it
+does in Asciidoctor PDF. Adobe's notice lets those files be used "for any
+purpose and without charge, with or without modification". No AFM file is in
+this repository or in a build: the fonts carry the numbers, and
+`crates/adocpdf-theme/reference/stand-in-widths.txt` lists the widths a test
+holds them to.
 
 ## The font of last resort
 
@@ -96,8 +120,8 @@ layout engine pulls in for text segmentation) came to be on it.
 
 ## Before releasing
 
-- Ship `LICENSE-DejaVu.txt`, `LICENSE-asciidoctor-pdf`, `LICENSE-noto` and
-  `LICENSE-mplus` with every binary artefact.
+- Ship `LICENSE-DejaVu.txt`, `LICENSE-asciidoctor-pdf`, `LICENSE-noto`,
+  `LICENSE-mplus` and `LICENSE-stand-ins` with every binary artefact.
 - Ship [`LICENSE`](LICENSE), the Apache-2.0 text, and a NOTICE file if one is
   added.
 - Re-check this file whenever a dependency is added — `architecture.toml` makes
