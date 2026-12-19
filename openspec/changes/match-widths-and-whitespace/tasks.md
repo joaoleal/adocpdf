@@ -215,4 +215,7 @@ The user decided these on 2026-12-19 (design D11).
         joins runs with nothing between them.
       - The depth-four test pins the label column of the outer three
         admonitions and the label above the fourth's text.
-- [ ] 4.5 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+- [x] 4.5 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+
+      Outcome, 2026-12-19: all eighteen jobs passed. Line coverage is
+      98.01%, regions 97.39%, functions 97.41%.
