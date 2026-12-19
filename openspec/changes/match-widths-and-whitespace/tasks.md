@@ -172,4 +172,7 @@
       - The architecture model is still true. No crate, port, adapter or CI
         step changed. The font scripts are run by hand, as the reference
         scripts are.
-- [ ] 3.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+- [x] 3.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.
+
+      Outcome, 2026-12-19: all eighteen jobs passed. Line coverage is
+      98.02%, regions 97.40%, functions 97.41%.
