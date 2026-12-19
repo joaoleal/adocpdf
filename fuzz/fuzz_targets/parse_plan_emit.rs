@@ -51,9 +51,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    let Ok(fonts) = Fonts::load(plan.fonts()) else {
-        return;
-    };
+    let fonts = Fonts::load(plan.fonts());
     let markup = emit(&plan, &fonts).markup;
 
     // The one property asserted rather than merely survived: every string

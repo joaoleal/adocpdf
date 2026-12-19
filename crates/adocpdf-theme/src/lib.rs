@@ -520,4 +520,80 @@ mod tests {
             default.look().headings.of(HeadingRank::TOP).text.size
         );
     }
+
+    /// No theme file, however it is written, makes the loader panic or hang:
+    /// it is read from the project, and often written by somebody else.
+    mod properties {
+        use std::path::Path;
+
+        use proptest::prelude::*;
+
+        use super::*;
+
+        /// Every file has the same text: the document's theme, what it
+        /// extends, and the theme of a section.
+        struct Same(String);
+
+        impl ThemeFiles for Same {
+            fn read(&self, _path: &Path, _limit: u64) -> Result<Vec<u8>, DomainError> {
+                Ok(self.0.clone().into_bytes())
+            }
+        }
+
+        /// Lines a theme file is made of: keys at several depths, values of
+        /// every kind the language has, and the characters YAML gives meaning.
+        fn line() -> impl Strategy<Value = String> {
+            let key = prop_oneof![
+                Just("base".to_owned()),
+                Just("font".to_owned()),
+                Just("catalog".to_owned()),
+                Just("extends".to_owned()),
+                Just("heading".to_owned()),
+                Just("page".to_owned()),
+                "[a-z_-]{1,12}",
+            ];
+            let value = prop_oneof![
+                Just(String::new()),
+                Just("default".to_owned()),
+                Just("./fuzz-theme.yml".to_owned()),
+                Just("$base-font-size * 2.6".to_owned()),
+                Just("floor($base_font_size / 0)".to_owned()),
+                Just("[1in, 0.5cm, 10%, 2vw]".to_owned()),
+                Just("#333".to_owned()),
+                Just("[0, 50, 100, 0]".to_owned()),
+                Just("&a [x, *a]".to_owned()),
+                Just("*a".to_owned()),
+                Just("!important".to_owned()),
+                "[ -~]{0,24}",
+            ];
+            ("[ ]{0,6}", key, prop::bool::ANY, value).prop_map(|(indent, key, dash, value)| {
+                format!("{indent}{}{key}: {value}", if dash { "- " } else { "" })
+            })
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            #[test]
+            fn any_theme_file_is_loaded_or_refused(lines in prop::collection::vec(line(), 0..24)) {
+                let request = ThemeRequest {
+                    command_line: Some("fuzz-theme.yml".to_owned()),
+                    sections: vec!["fuzz".to_owned()],
+                    ..ThemeRequest::default()
+                };
+
+                drop(ShippedThemes::new().load(&request, &Same(lines.join("\n"))));
+            }
+
+            #[test]
+            fn any_text_at_all_is_loaded_or_refused(text in "\\PC{0,400}") {
+                let request = ThemeRequest {
+                    command_line: Some("fuzz-theme.yml".to_owned()),
+                    ..ThemeRequest::default()
+                };
+
+                drop(ShippedThemes::new().load(&request, &Same(text)));
+            }
+        }
+    }
 }

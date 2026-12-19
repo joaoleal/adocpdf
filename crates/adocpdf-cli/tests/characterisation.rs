@@ -91,7 +91,7 @@ fn render(source: &str, origin: &str) -> String {
     match plan_document(&outcome.document, &themes) {
         Ok(plan) => {
             out.push_str("--- markup ---\n");
-            let fonts = Fonts::load(plan.fonts()).expect("the theme's fonts are fonts");
+            let fonts = Fonts::load(plan.fonts());
             out.push_str(&emit(&plan, &fonts).markup);
         }
         Err(error) => {

@@ -379,7 +379,7 @@ mod tests {
     /// `text` as it is written into text of the face `face`.
     fn written(text: &InlineText, face: FontStyle, formatting: Formatting, look: &Look) -> String {
         let catalog = testing::fonts();
-        let fonts = Fonts::load(&catalog).unwrap();
+        let fonts = Fonts::load(&catalog);
         let styles = Styles::new(&fonts, &catalog);
         let style = TextStyle {
             style: face,
@@ -449,7 +449,7 @@ mod tests {
             ..Look::default()
         };
         let catalog = testing::fonts();
-        let fonts = Fonts::load(&catalog).unwrap();
+        let fonts = Fonts::load(&catalog);
         let styles = Styles::new(&fonts, &catalog);
         let text = InlineText::from_nodes(vec![
             InlineNode::text("one un"),

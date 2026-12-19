@@ -26,6 +26,8 @@ clap.workspace = true
 # built, which `src/` never names.
 adocpdf-core = { path = "../adocpdf-core", version = "0.1.0" }
 pdf-extract.workspace = true
+# Test-only: the injection property over a theme's text.
+proptest.workspace = true
 # The layout tests read the frames Typst produced, so they name the engine's
 # own geometry types. Test-only: nothing under `src/` names Typst.
 typst.workspace = true

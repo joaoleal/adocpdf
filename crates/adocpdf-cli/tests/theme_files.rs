@@ -727,3 +727,24 @@ fn the_command_line_s_name_is_looked_for_in_the_themes_directory_as_there() {
         "{line}"
     );
 }
+
+#[test]
+fn a_file_that_is_not_a_font_stops_nothing_where_no_text_is_set_in_it() {
+    let project = Project::new()
+        .with(
+            "themes/unused-theme.yml",
+            "extends: default\nfont:\n  catalog:\n    merge: true\n    Unused: junk.ttf\n",
+        )
+        .with("fonts/junk.ttf", "not a font")
+        .with(
+            "doc.adoc",
+            &document(&format!(
+                "{IN_THEMES}:pdf-theme: unused\n:pdf-fontsdir: {{docdir}}/fonts;GEM_FONTS_DIR"
+            )),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+}

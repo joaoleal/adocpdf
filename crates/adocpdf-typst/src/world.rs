@@ -151,7 +151,7 @@ mod tests {
     fn a_world(markup: &str) -> InMemoryWorld {
         InMemoryWorld::new(
             markup.to_owned(),
-            Fonts::load(&FontCatalog::new()).unwrap(),
+            Fonts::load(&FontCatalog::new()),
             Date::new(2026, 8, 16).unwrap(),
         )
     }

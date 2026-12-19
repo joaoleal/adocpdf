@@ -49,8 +49,7 @@ impl DocumentRenderer for TypstRenderer {
             path: origin.to_owned(),
             reason,
         };
-        let fonts = Fonts::load(plan.fonts())
-            .map_err(|error| failed(format!("{:?} cannot be read as a font", error.file)))?;
+        let fonts = Fonts::load(plan.fonts());
         let emitted = emit(plan, &fonts);
         ensure_faces(&emitted, &fonts, plan.fonts()).map_err(failed)?;
         let world = InMemoryWorld::new(emitted.markup, fonts, today);
@@ -87,6 +86,9 @@ impl DocumentRenderer for TypstRenderer {
 /// so does the refusal.
 fn ensure_faces(emitted: &Emitted, fonts: &Fonts, catalog: &FontCatalog) -> Result<(), String> {
     for (family, style) in &emitted.faces {
+        if let Some(file) = fonts.unreadable(family, *style) {
+            return Err(format!("{file:?} cannot be read as a font"));
+        }
         if !fonts.provides_family(family) {
             let place = catalog
                 .place_named(family)

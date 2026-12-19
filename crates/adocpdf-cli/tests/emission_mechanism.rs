@@ -37,7 +37,7 @@ fn themes() -> ThemeSet {
 
 /// The markup of a plan made with them.
 fn emitted(plan: &LayoutPlan) -> String {
-    let fonts = Fonts::load(plan.fonts()).expect("the fonts that ship are fonts");
+    let fonts = Fonts::load(plan.fonts());
     emit(plan, &fonts).markup
 }
 
@@ -45,7 +45,7 @@ fn emitted(plan: &LayoutPlan) -> String {
 fn text_runs(markup: &str) -> Vec<(String, FontWeight)> {
     let world = InMemoryWorld::new(
         markup.to_owned(),
-        Fonts::load(themes().fonts()).expect("the fonts that ship are fonts"),
+        Fonts::load(themes().fonts()),
         Date::new(2026, 8, 20).unwrap(),
     );
 

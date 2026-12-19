@@ -54,14 +54,14 @@ concurrency:
 
 jobs:
   fuzz:
-    name: fuzz the parse path
+    name: fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     strategy:
       fail-fast: false
       matrix:
-        target: [parse_plan_emit]
+        target: [parse_plan_emit, theme_file, font_file]
 
     steps:
       - name: Check out the repository

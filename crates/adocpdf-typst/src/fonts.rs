@@ -60,41 +60,48 @@ pub struct Fonts {
     loaded: Vec<Font>,
     /// What each font is asked for by, in the same order.
     names: Vec<(FontFamily, FontStyle)>,
-}
-
-/// A file a theme names as a font that is not one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotAFont {
-    /// The file.
-    pub file: String,
+    /// The faces whose files are not fonts, with the file of each.
+    unreadable: Vec<(FontFamily, FontStyle, String)>,
 }
 
 impl Fonts {
     /// Loads the fonts of `catalog`, each under the name the catalog has for
     /// it, whatever the file calls itself, and the last resort after them.
     ///
-    /// # Errors
-    ///
-    /// Returns [`NotAFont`] when one of its files cannot be read as a font.
-    pub fn load(catalog: &FontCatalog) -> Result<Self, NotAFont> {
+    /// A file that is not a font is set aside and remembered: the reference
+    /// refuses one only when text is set in it, and so does the renderer.
+    #[must_use]
+    pub fn load(catalog: &FontCatalog) -> Self {
         let mut fonts = Self {
             book: FontBook::new(),
             loaded: Vec::new(),
             names: Vec::new(),
+            unreadable: Vec::new(),
         };
         for (family, style, face) in catalog.faces() {
             let bytes = Bytes::new(face.data.clone());
-            let font = Font::new(bytes, 0).ok_or_else(|| NotAFont {
-                file: face.file.clone(),
-            })?;
-            fonts.add(font, family.clone(), style);
+            match Font::new(bytes, 0) {
+                Some(font) => fonts.add(font, family.clone(), style),
+                None => fonts
+                    .unreadable
+                    .push((family.clone(), style, face.file.clone())),
+            }
         }
         if let Some((font, family)) = last_resort()
             && !catalog.has_family(&family)
         {
             fonts.add(font, family, FontStyle::Normal);
         }
-        Ok(fonts)
+        fonts
+    }
+
+    /// The file of the face for `family` in `style`, where it is not a font.
+    #[must_use]
+    pub fn unreadable(&self, family: &FontFamily, style: FontStyle) -> Option<&str> {
+        self.unreadable
+            .iter()
+            .find(|(one, other, _)| one == family && *other == style)
+            .map(|(.., file)| file.as_str())
     }
 
     fn add(&mut self, font: Font, family: FontFamily, style: FontStyle) {
@@ -260,7 +267,7 @@ mod tests {
 
     #[test]
     fn the_last_resort_is_there_without_a_catalog() {
-        let fonts = Fonts::load(&FontCatalog::new()).unwrap();
+        let fonts = Fonts::load(&FontCatalog::new());
 
         assert_eq!(fonts.len(), 1);
         assert!(fonts.provides(&family(LAST_RESORT_FAMILY), FontStyle::Normal));
@@ -271,7 +278,7 @@ mod tests {
     fn a_font_is_known_by_the_name_the_catalog_gives_it() {
         let catalog =
             FontCatalog::new().with_face(family("Brand"), FontStyle::BoldItalic, face(LAST_RESORT));
-        let fonts = Fonts::load(&catalog).unwrap();
+        let fonts = Fonts::load(&catalog);
 
         assert!(fonts.provides(&family("Brand"), FontStyle::BoldItalic));
         assert!(!fonts.provides(&family("Brand"), FontStyle::Bold));
@@ -291,28 +298,33 @@ mod tests {
             face(LAST_RESORT),
         );
 
-        assert_eq!(Fonts::load(&catalog).unwrap().len(), 1);
+        assert_eq!(Fonts::load(&catalog).len(), 1);
     }
 
     #[test]
-    fn a_file_that_is_no_font_is_named() {
-        let catalog = FontCatalog::new().with_face(
-            family("Brand"),
-            FontStyle::Normal,
-            face(b"not a font at all"),
-        );
+    fn a_file_that_is_no_font_is_set_aside_and_named() {
+        let catalog = FontCatalog::new()
+            .with_face(
+                family("Brand"),
+                FontStyle::Normal,
+                face(b"not a font at all"),
+            )
+            .with_face(family("Brand"), FontStyle::Bold, face(LAST_RESORT));
+
+        let fonts = Fonts::load(&catalog);
 
         assert_eq!(
-            Fonts::load(&catalog).unwrap_err(),
-            NotAFont {
-                file: "some.ttf".to_owned()
-            }
+            fonts.unreadable(&family("Brand"), FontStyle::Normal),
+            Some("some.ttf")
         );
+        assert_eq!(fonts.unreadable(&family("Brand"), FontStyle::Bold), None);
+        assert!(!fonts.provides(&family("Brand"), FontStyle::Normal));
+        assert!(fonts.provides(&family("Brand"), FontStyle::Bold));
     }
 
     #[test]
     fn a_face_reaches_above_and_below_its_baseline() {
-        let fonts = Fonts::load(&FontCatalog::new()).unwrap();
+        let fonts = Fonts::load(&FontCatalog::new());
         let reach = fonts.reach(&family(LAST_RESORT_FAMILY), FontStyle::Normal);
 
         assert!(reach.ascent > 0.7 && reach.ascent < 1.1, "{reach:?}");

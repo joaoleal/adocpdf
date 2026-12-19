@@ -171,12 +171,8 @@ pub fn markup(source: &str) -> String {
 }
 
 /// The fonts a plan's themes bring.
-///
-/// # Panics
-///
-/// Panics if one of them is not a font.
 pub fn fonts_of(plan: &LayoutPlan) -> Fonts {
-    Fonts::load(plan.fonts()).expect("the theme's fonts are fonts")
+    Fonts::load(plan.fonts())
 }
 
 /// Renders `source` under the themes that ship, with the page it asks for, and

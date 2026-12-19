@@ -101,7 +101,9 @@ workspace = [
 # `typst` and `typst-layout` are test-only: the layout tests live here because
 # they parse *and* typeset, which no single engine crate may do, and they read
 # the frames the engine produced. Nothing under `src/` names either.
-external = [ "clap", "thiserror", "pdf-extract", "typst", "typst-layout" ]
+# `proptest` is test-only: the injection rule for a theme's text is stated
+# over the theme loader and the engine together, which only this crate sees.
+external = [ "clap", "thiserror", "pdf-extract", "typst", "typst-layout", "proptest" ]
 
 [crates.adocpdf-wasm]
 workspace = [ "adocpdf-core", "adocpdf-domain", "adocpdf-shared", "adocpdf-theme", "adocpdf-typst" ]

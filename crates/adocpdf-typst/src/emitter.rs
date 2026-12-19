@@ -1006,7 +1006,7 @@ mod tests {
     }
 
     fn emitted(plan: &LayoutPlan) -> String {
-        emit(plan, &Fonts::load(plan.fonts()).unwrap()).markup
+        emit(plan, &Fonts::load(plan.fonts())).markup
     }
 
     fn emit_document(document: &Document) -> String {

@@ -47,7 +47,7 @@ fn render(text: &str) -> Rendered {
         .expect("the engine compiles a paragraph holding these characters");
 
     Rendered {
-        markup: emit(&plan, &Fonts::load(plan.fonts()).unwrap()).markup,
+        markup: emit(&plan, &Fonts::load(plan.fonts())).markup,
         extracted: pdf_extract::extract_text_from_mem(&pdf.pdf).expect("the PDF can be read back"),
     }
 }

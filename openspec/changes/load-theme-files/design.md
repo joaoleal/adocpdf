@@ -113,10 +113,14 @@ key is to blame, and stops the render.
 **D6. Fonts.** `LoadedThemes` carries `FontCatalog`: family and style to face
 bytes. `GEM_FONTS_DIR` means what ships with us. The typst crate adds the faces
 to its book under the catalog's name, verified by the spike: a face's entry in
-`FontBook` can be given another family, weight and style. Bytes a document's
-theme never uses are not read. The check that a family has a face moves from
-`themes.rs` to the renderer, before layout, and extends to the style a document
-uses.
+`FontBook` can be given another family, weight and style. Every face a catalog
+names is read when the theme is loaded, as the reference checks that every one
+exists then. A file that is not a font is set aside, and refused only where text
+is set in it, as there, where a face is parsed only when it is used. The check
+that a family has a face moves from `themes.rs` to the renderer, before layout,
+and extends to the style a document uses. A family a key names that no catalog
+has stops the render only where text is set in it, as in the reference, and the
+refusal names the key and its line.
 
 **D7. Failing as the reference does.** The document's theme missing or broken:
 reported, default theme. A font missing: stop. Two departures: an escaping path

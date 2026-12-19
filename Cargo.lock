@@ -50,6 +50,7 @@ dependencies = [
  "adocpdf-typst",
  "clap",
  "pdf-extract",
+ "proptest",
  "typst",
  "typst-layout",
 ]
