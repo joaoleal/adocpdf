@@ -8,11 +8,11 @@
   heading(level: 1, "Heading §’")
 }
 #v(-18pt)
-#par("Predefined: it’s C++ at 20°, a b, <&>, “q”.")
+#par(("Predefined: it’s C+" + text(fallback: false, "\u{2060}") + "+ at 20°, a b, <&>, “q”."))
 #v(12.75pt, weak: true)
 #par("Entries: §, &#167;, &#167;, &hellip;, *b* <i>.")
 #v(12.75pt, weak: true)
-#par("Spans: " + strong(delta: 0, text(weight: "bold", "§")) + " " + emph("C++") + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "*b* <i>") + " " + "§" + ".")
+#par("Spans: " + strong(delta: 0, text(weight: "bold", "§")) + " " + emph(("C+" + text(fallback: false, "\u{2060}") + "+")) + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "*b* <i>") + " " + "§" + ".")
 #v(12.75pt, weak: true)
 #par("Kept literal: {co} and {co} and &#167;.")
 #v(12.75pt, weak: true)
@@ -24,11 +24,11 @@
 #v(4.7125pt, weak: true)
 #list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
 list.item([
-#par("Item C++")
+#par(("Item C+" + text(fallback: false, "\u{2060}") + "+"))
 #v(12.75pt, weak: true)
 #terms(separator: [], indent: 0pt, hanging-indent: 0pt, spacing: 0pt,
 terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term §"))), v(3.75pt) + pad(left: 15pt, [
-#par("Description C++")
+#par(("Description C+" + text(fallback: false, "\u{2060}") + "+"))
 ])),
 )
 ]),
@@ -70,7 +70,7 @@ terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term §
 #set par(leading: 0.928571pt, justify: true)
 #par("Body ’.")
 #v(12.928571pt, weak: true)
-#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann §" + ", " + "Book C++"))
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann §" + ", " + ("Book C+" + text(fallback: false, "\u{2060}") + "+")))
 #v(3.642857pt)
 ])))
 --- skipped ---

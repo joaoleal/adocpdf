@@ -339,14 +339,12 @@ impl Builder {
     fn char_ref(&mut self, value: &CharRef<'_>) {
         match value {
             CharRef::Special(character) => self.pending.push(*character),
-            // The zero-width space upstream appends to em dashes and ellipses
-            // is a break hint for a browser. The layout engine here has its own
-            // line breaker and does not need a hint smuggled in as content.
-            CharRef::Replacement(replacement) => self.pending.extend(
-                replacement
-                    .chars()
-                    .filter(|&character| character != '\u{200b}'),
-            ),
+            // The zero-width space upstream appends to an em dash between
+            // words and to an ellipsis is kept: the reference ends a line at
+            // it, and a dash or an ellipsis typed as itself it does not. It is
+            // a character like any other; the emitter keeps it out of the
+            // text a reader copies, as the reference does.
+            CharRef::Replacement(replacement) => self.pending.push_str(replacement),
             CharRef::Entity(entity) => resolve_entity(entity, &mut self.pending),
         }
     }
@@ -422,8 +420,19 @@ impl Builder {
             RefVariant::Xref => "cross-reference",
         };
         // The text a reader sees; where it pointed is tier 3. A reference with
-        // no text of its own shows its target, as written.
-        if reference.children.is_empty() {
+        // no text of its own shows its target, as written. A link that shows
+        // its own address may end a line inside it where the reference lets
+        // one end.
+        let bare = reference.variant == RefVariant::Link
+            && (reference.children.is_empty()
+                || reference.roles.iter().any(|role| role.as_ref() == "bare"));
+        if bare {
+            let address = match self.replacements {
+                Replacements::Applied => resolve_references(&reference.target),
+                Replacements::Omitted => reference.target.to_string(),
+            };
+            self.unsupported_text(construct, &breakable_uri(&address));
+        } else if reference.children.is_empty() {
             self.unsupported_output(construct, &reference.target);
         } else {
             self.unsupported_nodes(construct, &reference.children);
@@ -752,6 +761,25 @@ fn referenced_character(name: &str) -> Option<char> {
     }
 }
 
+/// A link's address as the reference shows a link that has no text of its
+/// own: with a zero-width space after each `/`, `?`, `&` and `#` past the
+/// scheme, where it may end a line, and none that would leave a single
+/// character after it.
+fn breakable_uri(uri: &str) -> String {
+    let (scheme, address) = uri
+        .find("://")
+        .map_or(("", uri), |at| uri.split_at(at + "://".len()));
+    let letters: Vec<char> = address.chars().collect();
+    let mut shown = String::from(scheme);
+    for (index, &letter) in letters.iter().enumerate() {
+        shown.push(letter);
+        if matches!(letter, '/' | '?' | '&' | '#') && index + 2 < letters.len() {
+            shown.push('\u{200b}');
+        }
+    }
+    shown
+}
+
 /// Resolves `#8212` or `#x2014` to the character it names.
 ///
 /// Accepts what AsciiDoc accepts, two to five digits after `#` or `#x`, and
@@ -941,8 +969,8 @@ impl InlineRenderer for PlainTextRenderer {
             CharacterReplacementType::EmDashSurroundedBySpaces => {
                 dest.push_str("\u{2009}\u{2014}\u{2009}");
             }
-            CharacterReplacementType::EmDashWithoutSpace => dest.push('\u{2014}'),
-            CharacterReplacementType::Ellipsis => dest.push('\u{2026}'),
+            CharacterReplacementType::EmDashWithoutSpace => dest.push_str("\u{2014}\u{200b}"),
+            CharacterReplacementType::Ellipsis => dest.push_str("\u{2026}\u{200b}"),
             CharacterReplacementType::SingleRightArrow => dest.push('\u{2192}'),
             CharacterReplacementType::DoubleRightArrow => dest.push('\u{21d2}'),
             CharacterReplacementType::SingleLeftArrow => dest.push('\u{2190}'),
@@ -982,11 +1010,11 @@ impl InlineRenderer for PlainTextRenderer {
     }
 
     fn render_link(&self, link: &Ref<'_>, link_text: &str, dest: &mut String) {
-        dest.push_str(if link_text.is_empty() {
-            &link.target
+        if link_text.is_empty() {
+            dest.push_str(&breakable_uri(&link.target));
         } else {
-            link_text
-        });
+            dest.push_str(link_text);
+        }
     }
 
     /// An anchor marks a place: it has nothing for a reader to see.
@@ -1524,20 +1552,62 @@ mod tests {
         );
         assert_eq!(
             mapped("wait... more").text.plain_text(),
-            "wait\u{2026} more"
+            "wait\u{2026}\u{200b} more"
         );
-        assert_eq!(mapped("x--y").text.plain_text(), "x\u{2014}y");
+        assert_eq!(mapped("x--y").text.plain_text(), "x\u{2014}\u{200b}y");
         assert_eq!(mapped("it's").text.plain_text(), "it\u{2019}s");
     }
 
     #[test]
-    fn a_break_hint_meant_for_a_browser_is_not_content() {
-        for source in ["wait... more", "x--y"] {
-            assert!(
-                !mapped(source).text.plain_text().contains('\u{200b}'),
-                "a zero-width space reached the model from {source:?}"
-            );
+    fn a_replaced_dash_or_ellipsis_keeps_the_break_the_reference_ends_a_line_at() {
+        for (source, text) in [
+            ("x--y", "x\u{2014}\u{200b}y"),
+            ("wait...more", "wait\u{2026}\u{200b}more"),
+        ] {
+            assert_eq!(mapped(source).text.plain_text(), text, "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_dash_or_ellipsis_typed_as_itself_gains_no_break() {
+        for source in ["x\u{2014}y", "wait\u{2026}more"] {
+            assert_eq!(mapped(source).text.plain_text(), source);
+        }
+    }
+
+    #[test]
+    fn a_link_without_a_text_may_end_a_line_where_the_reference_ends_one() {
+        assert_eq!(
+            mapped("See https://example.com/a/b?q=1&r=2#top now.")
+                .text
+                .plain_text(),
+            "See https://example.com/\u{200b}a/\u{200b}b?\u{200b}q=1&\u{200b}r=2#\u{200b}top now."
+        );
+    }
+
+    #[test]
+    fn a_link_address_keeps_no_break_before_its_last_character_or_in_its_scheme() {
+        assert_eq!(
+            breakable_uri("https://a.org/b/c"),
+            "https://a.org/\u{200b}b/c"
+        );
+        assert_eq!(breakable_uri("a/bc"), "a/\u{200b}bc");
+        assert_eq!(breakable_uri("https://a.org/"), "https://a.org/");
+    }
+
+    #[test]
+    fn a_link_with_a_text_of_its_own_gains_no_break() {
+        assert_eq!(
+            mapped("See https://example.com/a/b[a/b/c] now.")
+                .text
+                .plain_text(),
+            "See a/b/c now."
+        );
+    }
+
+    #[test]
+    fn a_zero_width_space_the_author_typed_is_kept() {
+        assert_eq!(mapped("a\u{200b}b").text.plain_text(), "a\u{200b}b");
     }
 
     #[test]
@@ -2285,7 +2355,12 @@ mod tests {
             ("kbd:[&#167;+A]", "\u{a7}+A"),
             ("menu:A &#167;[B & C]", "A \u{a7} \u{25b8} B & C"),
             ("<<a&#167;>>", "a\u{a7}"),
-            ("https://e.com?a=1&b={nbsp}2", "https://e.com?a=1&b=\u{a0}2"),
+            // A bare link may end a line after `?` and `&`, as in the
+            // reference.
+            (
+                "https://e.com?a=1&b={nbsp}2",
+                "https://e.com?\u{200b}a=1&\u{200b}b=\u{a0}2",
+            ),
         ] {
             let mapped = with_entries(":experimental:\n:icons: font", source);
 

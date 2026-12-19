@@ -284,7 +284,14 @@ impl Emitter<'_> {
         style: &TextStyle,
         formatting: Formatting,
     ) -> String {
-        Inline::new(self.styles, self.theme.look()).write(text, style, formatting)
+        Inline::new(self.styles, self.theme.look(), self.widest()).write(text, style, formatting)
+    }
+
+    /// How wide a line of the body is, which no line in it is wider than.
+    fn widest(&self) -> f64 {
+        let geometry = self.theme.geometry();
+        let margins = geometry.margins();
+        geometry.width().points() - margins.left.points() - margins.right.points()
     }
 
     /// Writes the space between what came before and a block that wants `above`
@@ -367,7 +374,7 @@ impl Emitter<'_> {
 
         let mut content = self.inline(heading.text.main(), &style, Formatting::Adds);
         if let Some(subtitle) = heading.text.subtitle() {
-            let inline = Inline::new(self.styles, self.theme.look());
+            let inline = Inline::new(self.styles, self.theme.look(), self.widest());
             let subtitle = inline.line_below(subtitle, SUBTITLE_ROLE, &style);
             content = format!("{content} + linebreak() + {subtitle}");
         }
@@ -799,12 +806,18 @@ impl Emitter<'_> {
 
         self.space(0.0);
         let around = self.style().clone();
-        let words = words(text);
-        // A line the source ends is never longer than that.
+        let words = self.divided_where_wide(words(text), &style);
+        // A line the source ends is never longer than that, and one the
+        // reference ends before a word wider than any line stops there too.
         let most = words
             .iter()
             .position(|word| word.text.nodes().contains(&InlineNode::LineBreak))
             .map_or(words.len(), |last| last + 1);
+        let most = words
+            .iter()
+            .skip(1)
+            .position(|word| self.is_wide(&word.text, &style))
+            .map_or(most, |wide| most.min(wide + 1));
         let in_first = |text: &InlineText| {
             let content = self.inline(text, &style, Formatting::Replaces);
             self.styles.text(&content, &around, &style, false)
@@ -837,6 +850,49 @@ impl Emitter<'_> {
             leading: half_leading(&around),
             margin: 0.0,
         };
+    }
+
+    /// Whether `text` is wider than any line, set in `style`.
+    fn is_wide(&self, text: &InlineText, style: &TextStyle) -> bool {
+        let across: f64 = text
+            .plain_text()
+            .chars()
+            .map(|letter| self.styles.width(letter, style))
+            .sum();
+        across > self.widest()
+    }
+
+    /// `words`, with a first word wider than any line divided into its
+    /// characters, any two of which a line may end between: the reference
+    /// fills the first line with as many of them as fit.
+    fn divided_where_wide(&self, mut words: Vec<Word>, style: &TextStyle) -> Vec<Word> {
+        let Some(first) = words.first() else {
+            return words;
+        };
+        let plain = first
+            .text
+            .nodes()
+            .iter()
+            .all(|node| matches!(node, InlineNode::Text(_)));
+        if !plain || !self.is_wide(&first.text, style) {
+            return words;
+        }
+        let first = words.remove(0);
+        let gap = || InlineText::from_nodes(vec![InlineNode::text("\u{200b}")]);
+        let mut letters: Vec<Word> = first
+            .text
+            .plain_text()
+            .chars()
+            .map(|letter| Word {
+                text: InlineText::from_nodes(vec![InlineNode::text(letter.to_string())]),
+                space: gap(),
+            })
+            .collect();
+        if let Some(last) = letters.last_mut() {
+            last.space = first.space;
+        }
+        letters.extend(words);
+        letters
     }
 
     /// Emits a group's contents.

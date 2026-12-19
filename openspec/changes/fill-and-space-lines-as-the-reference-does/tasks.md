@@ -23,7 +23,7 @@
       `filled-lines.adoc`, six paragraphs the breakers set differently and
       the fox, is in the reference corpus and matches. `long-text` is now
       compared whole and matches too.
-- [ ] 1.2 Match the reference's break opportunities (design D2). Set a corpus
+- [x] 1.2 Match the reference's break opportunities (design D2). Set a corpus
       of URLs, paths, dashes, `?` and `!` between words, CJK text and a word
       longer than a line in both programs. Hold text together, or add a
       break, where they differ. Verified by that corpus added to the
@@ -32,6 +32,14 @@
       What cannot be matched is written under *Not decided yet* in
       `docs/asciidoctor-pdf-differences.md` with its example, and put to the
       user.
+
+      Outcome: `breaks.rs` holds or opens each pair of characters where the
+      engine and Prawn disagree, and divides a word wider than the page's
+      text. The parser adapter keeps the U+200B the reference puts after a
+      replaced `--` and `...` and inside a bare link's address. Verified by
+      `line_ends.rs` (2,400 pairs, and a test for each scenario) and by
+      `line-ends.adoc` in the reference corpus. Four differences remain,
+      written under *Not decided yet* and put to the user.
 
 ## 2. Spacing
 

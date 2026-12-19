@@ -1,9 +1,9 @@
 --- 23 lines of preamble.expected ---
 #par("Symbols © ® ™ here.")
 #v(12.75pt, weak: true)
-#par("A spaced — dash and an unspaced—dash.")
+#par(("A spaced " + text(fallback: false, "\u{2060}") + "— " + text(fallback: false, "\u{2060}") + "dash and an unspaced" + text(fallback: false, "\u{2060}") + "—" + text(fallback: false, "\u{200B}") + "dash."))
 #v(12.75pt, weak: true)
-#par("An ellipsis… and arrows → ← ⇒ ⇐ done.")
+#par(("An ellipsis…" + text(fallback: false, "\u{200B}") + " and arrows → ← ⇒ ⇐ done."))
 #v(12.75pt, weak: true)
 #par("It’s an apostrophe and the author’s.")
 

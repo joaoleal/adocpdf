@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. One at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Five at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -1130,3 +1130,57 @@ A plain line after.
   reaches less far. Under the base theme the line of Courier is 1.1 points
   closer in the reference.
 
+
+### A line the reference fills to within half a point
+
+```asciidoc
+x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x pages 1990–2000 and before–after end
+```
+
+- **Asciidoctor PDF:** one line, 498.79 points of the 498.80 there are
+- **Ours:** `end` on a second line: the same words need 499.24 points
+- **Why it differs:** Prawn takes each glyph's width cut down to a
+  thousandth of the size, and kerns Noto Serif by its `kern` table. The
+  layout engine takes the exact widths and does not kern by that table.
+  A line that the reference fills to within half a point can lose its last
+  word. Of 1,680 paragraphs set in both programs to find where lines may
+  end, five differed this way, and one for a tab; no other differed.
+- **Asked:** whether to match the reference's widths, or to accept this.
+
+### A word wider than a list item, a box or a cell
+
+```asciidoc
+* x x aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa end
+```
+
+- **Asciidoctor PDF:** the word starts a line and is divided where the
+  line is full, as it divides a word wider than the page's text
+- **Ours:** a word wider than the page's text is divided the same way; one
+  wider only than a narrower place, such as a list item, runs past its
+  right edge
+- **Why it differs:** the emitter decides which words to divide before
+  layout, and knows the width of the page's text but not of each place
+  inside it. A word that continues across formatting, as in
+  `**aaa**aaaa…`, is measured only in part for the same reason.
+- **Asked:** whether to carry each place's width to the emitter, or to
+  accept this.
+
+### A soft hyphen or a no-break space in copied text
+
+```asciidoc
+super&#173;cali&#173;fragilistic, ten{nbsp}kilometres
+```
+
+- **Asciidoctor PDF:** the text a reader copies has no soft hyphens, and a
+  space where the no-break space was
+- **Ours:** it keeps both characters; the lines end in the same places
+- **Asked:** whether to copy them as the reference does.
+
+### A tab in a paragraph
+
+A paragraph whose words are separated by a tab character.
+
+- **Asciidoctor PDF:** the tab is a space, and a line may end there
+- **Ours:** the tab is not drawn and the words run together, as
+  `alphabeta`
+- **Asked:** whether a tab should be a space, as in the reference.

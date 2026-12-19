@@ -87,6 +87,29 @@ line. Then:
 Whatever does not match after this is put to the user as a difference, with
 the example and its measurement. It is not accepted.
 
+*Outcome.* Typst ends lines where UAX #14 allows, and inside anything after
+`://` or starting `www.` it divides at every change between letters, digits
+and marks. The emitter's `breaks` module models where it ends one, pair by
+pair, and holds or opens each pair where that differs from Prawn's token
+pattern. `line_ends.rs` sets 2,400 pairs of characters in both senses and
+fails on 1,806 of them without the module. Two more things turned out to
+belong to the reference's text rather than to its breaker:
+
+- Asciidoctor follows a replaced `--` between words and a replaced `...`
+  with U+200B, and Prawn ends lines there. The parser adapter now keeps it,
+  and the emitter writes every U+200B as a break of its own, outside the
+  text a reader copies. A dash or an ellipsis typed as itself has none.
+- Asciidoctor PDF gives a link that shows its own address a U+200B after
+  each `/`, `?`, `&` and `#` past the scheme (`breakable_uri`). The adapter
+  does the same.
+
+A word wider than the page's text starts a line of its own and is divided
+between any two characters, the first line of an abstract included. Of the
+35 constructs set 48 ways each, all match but five paragraphs whose widths
+differ by under half a point and a tab; those, a word wider than a narrower
+place, and the copying of soft hyphens and no-break spaces are under *Not
+decided yet* in `docs/asciidoctor-pdf-differences.md`.
+
 **D3. Line spacing.** The engine's own model is different from Prawn's. Typst
 sets two lines of a paragraph apart by:
 

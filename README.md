@@ -3,7 +3,7 @@
 Renders AsciiDoc to PDF, in Rust, with Typst embedded as the layout engine.
 
 It renders inline formatting, the common block constructs and lists, and it
-lays text out with an optimal line breaker rather than a greedy one. Most of
+ends each line where Asciidoctor PDF ends it. Most of
 the AsciiDoc language is still ahead of it, though —
 [`docs/asciidoc-support.md`](docs/asciidoc-support.md) says exactly which parts,
 construct by construct, and that file is checked by a test rather than
@@ -63,9 +63,11 @@ adocpdf book.adoc book.pdf
 - A theme that changes the **page**, in its size or its colour, starts a new
   page; one that changes only **typography** does not. That distinction is
   deliberate and tested.
-- **Optimal line breaking.** Paragraphs are broken by optimising the paragraph
-  as a whole rather than by filling each line in turn, whether or not the text
-  is justified. Widow and orphan avoidance is on. Source wrapping does not reach
+- **Lines end where Asciidoctor PDF ends them.** Each line is filled in turn,
+  justified or not, and ends only where the reference can end one: at a space,
+  after a hyphen, at a soft hyphen or a zero-width space. A word wider than the
+  page's text is divided between its letters. Widow and orphan avoidance is
+  on. Source wrapping does not reach
   the page: hard-wrap your `.adoc` however you like and the same prose comes out
   the same, because a newline inside a paragraph is the editor's and not the
   author's. A `+` marker and a verse block still break where they say.

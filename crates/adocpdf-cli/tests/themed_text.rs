@@ -74,15 +74,29 @@ fn an_abstract_that_fits_on_a_line_is_that_line_and_nothing_more() {
 }
 
 #[test]
-fn a_word_wider_than_the_page_is_the_first_line_of_an_abstract_by_itself() {
+fn a_word_wider_than_the_page_is_divided_across_an_abstract_s_first_lines_as_in_the_reference() {
     let word = "w".repeat(90);
     let pages = abstract_of(&format!("{word} and more."));
     let lines = runs_by_line(&pages[0]);
 
     let texts = pages[0].line_texts();
     let texts: Vec<_> = texts.iter().map(|line| line.trim_end()).collect();
-    assert_eq!(texts, [word.as_str(), "and more."]);
-    assert_eq!(faces(&lines[1]), ["NotoSerif-Italic"]);
+    // The reference's lines, read from its PDF: as many letters as fit, the
+    // first line's in its own face.
+    assert_eq!(
+        texts,
+        ["w".repeat(43), "w".repeat(46), "w and more.".to_owned()]
+    );
+    assert!(
+        faces(&lines[0])
+            .iter()
+            .all(|face| face == "NotoSerif-BoldItalic")
+    );
+    assert!(
+        faces(&lines[1])
+            .iter()
+            .all(|face| face == "NotoSerif-Italic")
+    );
 }
 
 #[test]

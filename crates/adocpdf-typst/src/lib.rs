@@ -17,6 +17,7 @@
 
 mod blocks;
 mod boxes;
+mod breaks;
 mod divisions;
 pub mod emitter;
 pub mod fonts;

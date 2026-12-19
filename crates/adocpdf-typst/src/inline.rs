@@ -6,6 +6,7 @@ use adocpdf_core::document::{InlineNode, InlineStyle, InlineText};
 use adocpdf_core::look::Look;
 use adocpdf_core::style::{FontStyle, InlineLook, LetterCase, TextStyle};
 
+use crate::breaks::{self, BEFORE_WIDE, HOLD, OPEN, Piece, State};
 use crate::markup::string_literal;
 use crate::style::{Joins, Styles, listed};
 
@@ -28,6 +29,11 @@ pub(crate) struct Inline<'a> {
     look: &'a Look,
     /// Whether the text so far ended inside a word.
     within_a_word: Cell<bool>,
+    /// The text so far, as far as where a line may end depends on it.
+    breaks: Cell<State>,
+    /// How wide the widest line is, in points: a token wider than that is
+    /// divided between any two characters, as the reference divides it.
+    widest: f64,
 }
 
 /// Whether bold and italic in the source are added to the face of the text they
@@ -41,11 +47,15 @@ pub(crate) enum Formatting {
 }
 
 impl<'a> Inline<'a> {
-    pub(crate) const fn new(styles: &'a Styles<'a>, look: &'a Look) -> Self {
+    /// Writes text in `styles` and `look`, on lines at most `widest` points
+    /// wide.
+    pub(crate) fn new(styles: &'a Styles<'a>, look: &'a Look, widest: f64) -> Self {
         Self {
             styles,
             look,
             within_a_word: Cell::new(false),
+            breaks: Cell::new(State::default()),
+            widest,
         }
     }
 
@@ -66,6 +76,7 @@ impl<'a> Inline<'a> {
         formatting: Formatting,
     ) -> String {
         self.within_a_word.set(false);
+        self.breaks.set(State::default());
         let surroundings = Surroundings {
             style: style.clone(),
             face: (formatting == Formatting::Adds).then_some(style.style),
@@ -84,6 +95,7 @@ impl<'a> Inline<'a> {
     /// The line is as tall as the role's letters, and not as those above it.
     pub(crate) fn line_below(&self, text: &InlineText, name: &str, style: &TextStyle) -> String {
         self.within_a_word.set(false);
+        self.breaks.set(State::default());
         let around = Surroundings {
             style: style.clone(),
             face: Some(style.style),
@@ -123,9 +135,13 @@ impl<'a> Inline<'a> {
 
     fn node(&self, node: &InlineNode, around: &Surroundings, joins: Joins) -> String {
         let (style, children) = match node {
-            InlineNode::Text(text) => return string_literal(&self.cased(text, &around.style)),
+            InlineNode::Text(text) => {
+                let text = self.cased(text, &around.style);
+                return self.broken(&text, &around.style);
+            }
             InlineNode::LineBreak => {
                 self.within_a_word.set(false);
+                self.breaks.set(State::default());
                 return "linebreak()".to_owned();
             }
             InlineNode::Styled { style, children } => (*style, children.as_slice()),
@@ -232,6 +248,30 @@ impl<'a> Inline<'a> {
             content = self.styles.decorated(&content, decoration, &inner.style);
         }
         self.styles.boxed(&content, look, &inner.style, joins)
+    }
+
+    /// The text, with a line allowed to end where the reference ends one and
+    /// nowhere else.
+    fn broken(&self, text: &str, style: &TextStyle) -> String {
+        let mut state = self.breaks.get();
+        let pieces = breaks::pieces(text, &mut state, self.widest, |letter| {
+            self.styles.width(letter, style)
+        });
+        self.breaks.set(state);
+        let mut parts: Vec<String> = pieces
+            .into_iter()
+            .map(|piece| match piece {
+                Piece::Text(text) => string_literal(&text),
+                Piece::Hold => HOLD.to_owned(),
+                Piece::Open => OPEN.to_owned(),
+                Piece::EndLine => BEFORE_WIDE.to_owned(),
+            })
+            .collect();
+        match parts.len() {
+            0 => string_literal(""),
+            1 => parts.pop().unwrap_or_default(),
+            _ => format!("({})", joined(parts)),
+        }
     }
 
     /// The text in the letters its style asks for.
@@ -385,7 +425,7 @@ mod tests {
             style: face,
             ..testing::theme().typography().text.clone()
         };
-        Inline::new(&styles, look).write(text, &style, formatting)
+        Inline::new(&styles, look, f64::INFINITY).write(text, &style, formatting)
     }
 
     #[test]
@@ -457,7 +497,11 @@ mod tests {
         ]);
         let theme = testing::theme();
 
-        let line = Inline::new(&styles, &look).line_below(&text, "loud", &theme.typography().text);
+        let line = Inline::new(&styles, &look, f64::INFINITY).line_below(
+            &text,
+            "loud",
+            &theme.typography().text,
+        );
 
         assert!(
             line.contains(r#""One Un""#) && line.contains(r#""even Two""#),

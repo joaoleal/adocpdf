@@ -301,7 +301,7 @@ fn everything_on_the_page_is_where_the_reference_has_it() {
         compared += 1;
     }
     assert!(found.is_empty(), "differences:\n{}", found.join("\n"));
-    assert!(compared >= 21, "only {compared} documents were compared");
+    assert!(compared >= 22, "only {compared} documents were compared");
 }
 
 #[test]

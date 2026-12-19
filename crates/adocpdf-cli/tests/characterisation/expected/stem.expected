@@ -1,4 +1,4 @@
 --- 23 lines of preamble.expected ---
-#par("Inline sqrt(4) = 2 and \\frac{a}{b} and x^2.")
+#par(("Inline sqrt(4) = 2 and \\frac{a}" + text(fallback: false, "\u{2060}") + "{b} and x^2."))
 
 --- skipped ---
