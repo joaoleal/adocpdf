@@ -1,4 +1,4 @@
---- 35 lines of preamble.expected ---
+--- 36 lines of preamble.expected ---
 #par("Triple *x* <b>y</b> plus.")
 #v(12.75pt, weak: true)
 #par("Macro *x* <b>y</b> plus.")

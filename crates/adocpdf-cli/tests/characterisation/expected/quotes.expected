@@ -1,4 +1,4 @@
---- 35 lines of preamble.expected ---
+--- 36 lines of preamble.expected ---
 #par("Curly “double quotes” and ‘single quotes’ here.")
 #v(12.75pt, weak: true)
 #par("A “" + strong(delta: 0, text(weight: "bold", "bold")) + " inside” quote.")

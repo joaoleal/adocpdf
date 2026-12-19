@@ -4,8 +4,7 @@
 
 // Set in the stand-ins, which must be as wide as Adobe's metrics say and kern
 // each pair as they do: a run of pairs makes a small error a large one.
-// Middle dots stand apart: the layout engine narrows two side by side, which
-// the reference does not, and that is an open problem of its own.
+// Middle dots side by side keep their width, as there.
 
 AVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAV
 
@@ -19,10 +18,14 @@ _AVAVAVAVAVAVAVAVAVAV ToToToToToTo_
 
 *_AVAVAVAVAVAVAVAVAVAV ToToToToToTo_*
 
-¯¯¯¯¯ ±±±±± µµµµµ ·a·a·a·a· ÷÷÷÷÷
+¯¯¯¯¯ ±±±±± µµµµµ ····· ÷÷÷÷÷
 
-*¯¯¯¯¯ ±±±±± µµµµµ ·a·a·a·a· ÷÷÷÷÷*
+*¯¯¯¯¯ ±±±±± µµµµµ ····· ÷÷÷÷÷*
 
-Code: `AVAVAVAVAV ToToToToTo ±µ·÷¯` in a line.
+Code: `AVAVAVAVAV ToToToToTo ±µ··÷¯` in a line.
 
 An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk.
+
+....
+A·····B ToTo
+....

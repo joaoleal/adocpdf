@@ -71,6 +71,7 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
     };
 
     emitter.out.push_str(BLOCKS_STAND_APART_AS_TOLD);
+    emitter.out.push_str(MIDDLE_DOTS_KEEP_THEIR_WIDTH);
     emitter.page_style();
     page::pagination(&mut emitter.out, plan.pagination(), theme, &styles);
     page::set(&mut emitter.out, theme);
@@ -86,6 +87,17 @@ pub fn emit(plan: &LayoutPlan, fonts: &Fonts) -> Emitted {
 /// on a page is one this crate writes. So is its idea of what is bold.
 const BLOCKS_STAND_APART_AS_TOLD: &str =
     "#set block(above: 0pt, below: 0pt)\n#set strong(delta: 0)\n";
+
+/// Middle dots side by side keep their width, as in the reference. The engine
+/// takes `·` for the punctuation of Chinese and Japanese and narrows each of
+/// two neighbours, in every language but the Chinese of Taiwan and Hong Kong,
+/// and no setting turns that off. So a run of them is set in that language,
+/// which changes nothing else about a dot: line breaking follows the
+/// paragraph's language and not the run's, nothing hyphenates a dot, and the
+/// dot is not Chinese script, so no space is put beside it. It applies to code
+/// too, which a wrapper around the content could not reach.
+const MIDDLE_DOTS_KEEP_THEIR_WIDTH: &str =
+    "#show regex(\"\\u{b7}{2,}\"): set text(lang: \"zh\", region: \"TW\")\n";
 
 /// How the text around a block is set.
 #[derive(Debug, Clone, PartialEq)]

@@ -5,11 +5,13 @@ text 1 36.00 147.79 241.34 12.00 Helvetica 000000 "LTLTLTLTLT P.P.P.P.P. F,F,F,F
 text 1 36.00 175.46 234.00 12.00 Helvetica-Bold 000000 "AVAVAVAVAVAVAVAVAVAV ToToToToToTo"
 text 1 36.00 203.14 221.76 12.00 Helvetica-Oblique 000000 "AVAVAVAVAVAVAVAVAVAV ToToToToToTo"
 text 1 36.00 230.81 234.00 12.00 Helvetica-BoldOblique 000000 "AVAVAVAVAVAVAVAVAVAV ToToToToToTo"
-text 1 36.00 258.48 180.13 12.00 Helvetica 000000 "¯¯¯¯¯ ±±±±± µµµµµ ·a·a·a·a· ÷÷÷÷÷"
-text 1 36.00 286.15 183.43 12.00 Helvetica-Bold 000000 "¯¯¯¯¯ ±±±±± µµµµµ ·a·a·a·a· ÷÷÷÷÷"
+text 1 36.00 258.48 153.44 12.00 Helvetica 000000 "¯¯¯¯¯ ±±±±± µµµµµ ····· ÷÷÷÷÷"
+text 1 36.00 286.15 156.74 12.00 Helvetica-Bold 000000 "¯¯¯¯¯ ±±±±± µµµµµ ····· ÷÷÷÷÷"
 text 1 36.00 313.82 35.35 12.00 Helvetica 000000 "Code: "
-text 1 71.35 313.82 194.40 12.00 Courier 000000 "AVAVAVAVAV ToToToToTo ±µ·÷¯"
-text 1 265.75 313.82 47.84 12.00 Helvetica 000000 " in a line."
+text 1 71.35 313.82 201.60 12.00 Courier 000000 "AVAVAVAVAV ToToToToTo ±µ··÷¯"
+text 1 272.95 313.82 47.84 12.00 Helvetica 000000 " in a line."
 text 1 36.00 341.50 388.91 12.00 Helvetica 000000 "An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk."
+shape 1 36.00 356.88 523.28 31.55 stroke 000000 0.50
+text 1 45.00 376.66 77.76 10.80 Courier 000000 "A·····B ToTo"
 shape 1 36.00 811.89 523.28 0.00 stroke 000000 0.50
 text 1 553.72 827.28 5.56 10.00 Helvetica 000000 "1"

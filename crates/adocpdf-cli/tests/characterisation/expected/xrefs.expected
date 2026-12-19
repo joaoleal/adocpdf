@@ -1,4 +1,4 @@
---- 35 lines of preamble.expected ---
+--- 36 lines of preamble.expected ---
 #v(4.8pt, weak: true)
 #{
   show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {

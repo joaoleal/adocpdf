@@ -200,10 +200,19 @@ fn widow_and_orphan_avoidance_is_emitted() {
 
 #[test]
 fn no_language_is_named_unless_the_theme_names_one() {
+    let markup = paragraph_that_distinguishes_the_breakers();
+    // The one language named without the theme is that of a run of middle
+    // dots, which the engine would otherwise narrow. It names none for words.
+    let named: Vec<&str> = markup
+        .lines()
+        .filter(|line| line.contains("lang:"))
+        .filter(|line| !line.starts_with("#show regex(\"\\u{b7}{2,}\")"))
+        .collect();
     assert!(
-        !paragraph_that_distinguishes_the_breakers().contains("lang:"),
-        "a language nobody asked for would turn on hyphenation nobody asked for"
+        named.is_empty(),
+        "a language nobody asked for would turn on hyphenation nobody asked for: {named:?}"
     );
+    assert!(markup.contains("hyphenate: false"), "{markup}");
 }
 
 /// The whole path: source through the parser, plan, emitter and engine.

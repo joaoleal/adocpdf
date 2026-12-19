@@ -1,4 +1,4 @@
---- 35 lines of preamble.expected ---
+--- 36 lines of preamble.expected ---
 #par("The Widget <Pro> & Co is here.")
 #v(12.75pt, weak: true)
 #par("A missing {nope} reference.")
