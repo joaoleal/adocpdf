@@ -127,6 +127,26 @@ impl Rendered {
         faces
     }
 
+    /// Each page's width and height, in points, from its media box.
+    fn page_sizes(&self) -> Vec<(f64, f64)> {
+        let pdf = self.pdf.as_ref().expect("a PDF was written");
+        String::from_utf8_lossy(pdf)
+            .split("/MediaBox")
+            .skip(1)
+            .filter_map(|rest| {
+                let inside = rest.trim_start().strip_prefix('[')?.split(']').next()?;
+                let numbers: Vec<f64> = inside
+                    .split_whitespace()
+                    .filter_map(|number| number.parse().ok())
+                    .collect();
+                match numbers[..] {
+                    [left, bottom, right, top] => Some((right - left, top - bottom)),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
     /// The lines of the report that name something skipped.
     fn skipped(&self) -> Vec<&str> {
         self.report
@@ -780,6 +800,65 @@ fn an_author_s_own_wide_is_used_for_a_section_declaring_wide() {
             .faces()
             .iter()
             .any(|face| face == "AdocpdfMono-Regular")
+    );
+}
+
+#[test]
+fn the_wide_that_ships_is_used_where_the_themes_directory_has_none() {
+    let project = Project::new()
+        .with("themes/brand-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &format!(
+                "= Title\n{IN_THEMES}:pdf-theme: brand\n:pdf-fontsdir: {{docdir}}/fonts\n\n\
+                 Upright.\n\n[theme=wide]\n== Wide\n\nText.\n"
+            ),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+    let sizes = rendered.page_sizes();
+    assert!(
+        sizes.iter().any(|(width, height)| width > height),
+        "no landscape page: {sizes:?}"
+    );
+}
+
+#[test]
+fn a_broken_section_theme_no_section_names_is_not_read() {
+    let project = Project::new()
+        .with("themes/large-print-theme.yml", "base: [unclosed\n")
+        .with("doc.adoc", &format!("= Title\n{IN_THEMES}\nText.\n"));
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+}
+
+#[test]
+fn a_theme_file_on_the_command_line_is_in_the_document_s_themes_directory() {
+    // As in the reference, where `--theme` is `-a pdf-theme=` and a `.yml`
+    // is joined onto the themes directory.
+    let project = Project::new()
+        .with("look.yml", "base:\n  font-family: Times-Roman\n")
+        .with("themes/look.yml", "base:\n  font-family: Courier\n")
+        .with("doc.adoc", &document(IN_THEMES.trim_end()));
+
+    let rendered = project.render(&["--theme", "look.yml"]);
+
+    rendered.succeeded();
+    let faces = rendered.faces();
+    assert!(
+        faces.iter().any(|face| face.starts_with("AdocpdfMono")),
+        "{faces:?}"
+    );
+    assert!(
+        !faces.iter().any(|face| face.starts_with("AdocpdfSerif")),
+        "{faces:?}"
     );
 }
 

@@ -107,7 +107,9 @@ impl ShippedThemes {
         skipped.extend(refused);
         let mut themes = ThemeSet::new(default.clone());
         let mut catalog = catalog;
-        for name in sections(request) {
+        // Only the themes a section names are read: a file nobody names
+        // cannot stop the render or count against a limit.
+        for name in request.sections.clone() {
             let mut section = Section {
                 places: &places,
                 shelf: &mut on_shelf,
@@ -119,12 +121,7 @@ impl ShippedThemes {
             let Some((theme, refused)) = section.theme(&name, &default)? else {
                 continue;
             };
-            // A theme that ships for sections is loaded whether or not a
-            // section names it; what is wrong with one nobody named is not
-            // the author's to hear about.
-            if request.sections.contains(&name) {
-                skipped.extend(refused);
-            }
+            skipped.extend(refused);
             let id = ThemeId::new(&name).map_err(|error| invalid(&name, &error))?;
             themes = themes.with(id, theme);
         }
@@ -184,18 +181,6 @@ fn once_each(skipped: Vec<SkippedConstruct>) -> Vec<SkippedConstruct> {
             ))
         })
         .collect()
-}
-
-/// The names of the themes a section may have: those the sections name, and
-/// the two that ship for them.
-fn sections(request: &ThemeRequest) -> Vec<String> {
-    let mut names = request.sections.clone();
-    for name in [WIDE, LARGE_PRINT] {
-        if !names.iter().any(|known| known == name) {
-            names.push(name.to_owned());
-        }
-    }
-    names
 }
 
 /// Where a document's themes and fonts are, as it says.
@@ -409,9 +394,20 @@ impl Section<'_, '_> {
             );
             Ok(Some((document.clone(), vec![report])))
         };
-        let (origin, dir) = Origin::find(name, self.places.themes_dir.as_deref());
         let asker = format!("section theme {name:?}");
-        let found = match library::load(&origin, dir.as_deref(), self.shelf, &asker) {
+        let themes_dir = self.places.themes_dir.as_deref();
+        let (origin, dir) = Origin::find(name, themes_dir);
+        let mut loaded = library::load(&origin, dir.as_deref(), self.shelf, &asker);
+        // A themes directory without its own `wide` or `large-print` leaves
+        // the one that ships.
+        if matches!(loaded, Err(library::Failure::Missing(_)))
+            && themes_dir.is_some()
+            && [WIDE, LARGE_PRINT].contains(&name)
+        {
+            let (origin, dir) = Origin::find(name, None);
+            loaded = library::load(&origin, dir.as_deref(), self.shelf, &asker);
+        }
+        let found = match loaded {
             Ok(found) => found,
             Err(library::Failure::Missing(_)) => return Ok(None),
             Err(library::Failure::Over(reason)) => return replaced(&reason),
@@ -563,10 +559,15 @@ mod tests {
         }
     }
 
+    /// The shipped themes, with both section themes named so they load.
     fn themes() -> ThemeSet {
+        let request = ThemeRequest {
+            sections: vec![WIDE.to_owned(), LARGE_PRINT.to_owned()],
+            ..ThemeRequest::default()
+        };
         ShippedThemes::new()
             .load(
-                &ThemeRequest::default(),
+                &request,
                 &NoThemeFiles,
                 &ThemeLimits::default(),
             )
@@ -641,6 +642,7 @@ mod tests {
                 value: "A5".to_owned(),
                 location: SourceLocation::new(2, 1),
             }),
+            sections: vec![WIDE.to_owned()],
             ..ThemeRequest::default()
         };
         let asked = ShippedThemes::new()
@@ -654,6 +656,7 @@ mod tests {
             width(asked.default_theme()),
             width(themes().default_theme())
         );
+        assert!(asked.get(&wide).is_some());
         assert_eq!(asked.get(&wide), themes().get(&wide));
     }
 

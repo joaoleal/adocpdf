@@ -88,10 +88,14 @@ fn render(source: &str, origin: &str) -> String {
     };
 
     // The themes the binary ships, so a document naming one plans as it would
-    // for a user rather than failing on an unknown theme.
+    // for a user rather than failing on an unknown theme. A section theme is
+    // loaded only where it is asked for, as the render asks for those its
+    // sections name.
+    let mut request = outcome.theme.clone();
+    request.sections = vec!["wide".to_owned(), "large-print".to_owned()];
     let themes = ShippedThemes::new()
         .load(
-            &outcome.theme,
+            &request,
             &NoThemeFiles,
             &adocpdf_domain::limits::ThemeLimits::default(),
         )

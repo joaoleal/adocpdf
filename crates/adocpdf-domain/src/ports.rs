@@ -176,8 +176,9 @@ pub struct ThemeRequest {
     pub fonts_dir: Option<Asked>,
     /// What it is for: `screen`, `print` or `prepress`.
     pub media: Option<Asked>,
-    /// The theme the command line names. It wins over the document's, and a
-    /// file it names is where the program runs, not beside the document.
+    /// The theme the command line names. It wins over the document's. A file
+    /// it names is in the document's themes directory where there is one,
+    /// and otherwise where the program runs, not beside the document.
     pub command_line: Option<String>,
     /// The directory of the document, as written: what `{docdir}` stands for,
     /// and where a file the document names is looked for.

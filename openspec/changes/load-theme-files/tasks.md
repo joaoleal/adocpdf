@@ -178,18 +178,19 @@ own theme needs.
 
 ## 8. Found in the second review
 
-- [ ] 8.1 Say in the command line's help and in the ports' rustdoc that a
+- [x] 8.1 Say in the command line's help and in the ports' rustdoc that a
       `.yml` given to `--theme` is in `pdf-themesdir` where the document sets
       one, and where the program runs otherwise. Asciidoctor PDF 2.3.24 turns
       `--theme` into `-a pdf-theme=`, and `ThemeLoader.resolve_theme_file`
       joins a `.yml` onto the themes directory. The code already does this.
       Verified by a test of `--theme look.yml` with `pdf-themesdir` set.
-- [ ] 8.2 Use the `wide` or `large-print` that ships where the themes
+- [x] 8.2 Use the `wide` or `large-print` that ships where the themes
       directory has no file of that name. Verified by a test, failing first:
       a themes directory with only `brand-theme.yml` and a `[theme=wide]`
       section gives landscape pages.
-- [ ] 8.3 Load a section theme only where a section names it. Verified by a
+- [x] 8.3 Load a section theme only where a section names it. Verified by a
       test, failing first: a broken `large-print-theme.yml` that no section
-      names does not stop the render.
+      names does not stop the render. Done: the test harnesses that load
+      the shipped themes directly now name the section themes they use.
 - [ ] 8.4 Run `scripts/ci/gate.sh`. Verified by it passing.
 

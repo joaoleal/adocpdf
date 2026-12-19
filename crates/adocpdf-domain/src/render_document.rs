@@ -25,6 +25,7 @@ pub struct RenderRequest {
     /// The directory both must sit inside.
     pub project_root: PathBuf,
     /// The theme to use, whatever the document asks for: a name, or a file
+    /// in the document's themes directory where it has one, and otherwise
     /// relative to where the program runs.
     pub theme: Option<String>,
     /// The stand-in faces the host hands in. A build that carries them

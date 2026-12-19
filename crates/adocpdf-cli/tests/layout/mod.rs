@@ -216,9 +216,14 @@ fn a_date() -> Date {
 /// [`ThemeSet::default`] carries only the default theme, so a fixture naming a
 /// section theme has to be rendered against these instead.
 pub fn built_in_themes() -> ThemeSet {
+    // Section themes are loaded only where a section names them.
+    let request = ThemeRequest {
+        sections: vec!["wide".to_owned(), "large-print".to_owned()],
+        ..ThemeRequest::default()
+    };
     ShippedThemes::new()
         .load(
-            &ThemeRequest::default(),
+            &request,
             &NoThemeFiles,
             &adocpdf_domain::limits::ThemeLimits::default(),
         )

@@ -34,8 +34,9 @@ pub(crate) struct Cli {
     /// The theme to use, whatever the document asks for.
     ///
     /// A name is a theme that ships, or `NAME-theme.yml` in the document's
-    /// `pdf-themesdir`; a name ending in `.yml` is that file, relative to where
-    /// the program runs. It must be inside the project root.
+    /// `pdf-themesdir`; a name ending in `.yml` is that file, in
+    /// `pdf-themesdir` where the document sets it and relative to where the
+    /// program runs where it does not. It must be inside the project root.
     #[arg(long, value_name = "NAME|FILE")]
     pub(crate) theme: Option<String>,
 
