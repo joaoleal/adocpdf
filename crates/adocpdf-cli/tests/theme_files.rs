@@ -222,6 +222,70 @@ fn the_command_line_s_theme_wins_over_the_document_s_and_silences_it() {
     );
 }
 
+/// The faces of the Brand theme's fonts, which only it names.
+fn has_the_brand_faces(rendered: &Rendered) {
+    rendered.succeeded();
+    assert!(rendered.skipped().is_empty(), "{}", rendered.report);
+    let faces = rendered.faces();
+    assert!(
+        faces.iter().any(|face| face == "AdocpdfMono-Regular"),
+        "{faces:?}"
+    );
+}
+
+#[test]
+fn the_document_s_directory_in_its_theme_s_path_is_where_the_theme_is() {
+    // Asciidoctor puts the document's directory in place of `{docdir}` in a
+    // header entry, so the path is absolute there and found.
+    let project = Project::new()
+        .with("themes/my-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &document(
+                ":pdf-theme: {docdir}/themes/my-theme.yml
+:pdf-fontsdir: {docdir}/fonts",
+            ),
+        );
+
+    has_the_brand_faces(&project.render(&[]));
+}
+
+#[test]
+fn a_theme_s_path_with_the_document_s_directory_is_not_in_the_themes_directory() {
+    // The path is absolute in the reference, so the themes directory, which
+    // a name is looked for in, does not apply to it.
+    let project = Project::new()
+        .with("themes/my-theme.yml", BRAND)
+        .with_fonts("fonts")
+        .with(
+            "doc.adoc",
+            &document(
+                ":pdf-themesdir: {docdir}/elsewhere\n\
+                 :pdf-theme: {docdir}/themes/my-theme.yml\n:pdf-fontsdir: {docdir}/fonts",
+            ),
+        );
+
+    has_the_brand_faces(&project.render(&[]));
+}
+
+#[test]
+fn each_fonts_directory_may_begin_with_the_document_s_directory() {
+    let project = Project::new()
+        .with("themes/my-theme.yml", BRAND)
+        .with_fonts("more-fonts")
+        .with(
+            "doc.adoc",
+            &document(&format!(
+                "{IN_THEMES}:pdf-theme: my
+:pdf-fontsdir: {{docdir}}/fonts;{{docdir}}/more-fonts"
+            )),
+        );
+    fs::create_dir_all(project.root.join("fonts")).unwrap();
+
+    has_the_brand_faces(&project.render(&[]));
+}
+
 #[test]
 fn a_theme_file_named_on_the_command_line_is_read() {
     let project = Project::new()

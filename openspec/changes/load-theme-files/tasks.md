@@ -157,7 +157,7 @@ own theme needs.
 
 ## 7. Found in review
 
-- [ ] 7.1 Put the document's directory in place of every `{docdir}` in
+- [x] 7.1 Put the document's directory in place of every `{docdir}` in
       `pdf-theme`, `pdf-themesdir` and `pdf-fontsdir`. Asciidoctor PDF
       2.3.24's converter replaces the first with Ruby's `sub`, but a header
       entry's value has had its attribute references replaced by Asciidoctor
@@ -166,4 +166,11 @@ own theme needs.
       `pdf-themesdir` does not apply to it. Verified by tests, failing first,
       for `pdf-theme` with and without `pdf-themesdir`, and for two
       directories in `pdf-fontsdir`, against renders of both programs.
+
+      Outcome, 2026-12-19: the three tests in `theme_files.rs` failed first
+      and pass now. Four reproductions, `pdf-theme` with `{docdir}` alone
+      and with another `pdf-themesdir`, and two `{docdir}` directories in
+      `pdf-fontsdir` in either order, give the same colour and typeface in
+      both programs. Before, ours used the default theme for the first two
+      and stopped on the third.
 - [ ] 7.2 Run `scripts/ci/gate.sh`. Verified by it passing.

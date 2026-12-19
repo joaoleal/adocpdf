@@ -232,11 +232,14 @@ impl Places {
         places
     }
 
-    /// `value` with its first `{docdir}` the document's directory, as the
-    /// reference has it. Every path a document writes is relative to that
-    /// directory already, so here it is `.`.
+    /// `value` with every `{docdir}` the document's directory. In the
+    /// reference, Asciidoctor replaces each attribute reference in a header
+    /// entry before the converter reads it; the converter's own replacement
+    /// of the first one is for a value given on its command line. Every path
+    /// a document writes is relative to that directory already, so here it
+    /// is `.`.
     fn with_docdir(value: &str) -> String {
-        value.replacen("{docdir}", ".", 1)
+        value.replace("{docdir}", ".")
     }
 
     /// A path the document writes: relative to the document, so that a render
@@ -313,6 +316,19 @@ fn asked_for<'r>(
             (name.clone(), origin, dir, Asking::CommandLine)
         }
         (None, Some(asked)) => {
+            // A file in the document's directory is an absolute path in the
+            // reference, so no themes directory applies to it.
+            let value = Places::with_docdir(&asked.value);
+            if value != asked.value && library::names_a_file(&value) {
+                let path = places.in_document(&value);
+                let dir = path.parent().map(Path::to_path_buf);
+                return (
+                    asked.value.clone(),
+                    Origin::Authored(path),
+                    dir,
+                    Asking::Document(asked),
+                );
+            }
             let beside =
                 library::names_a_file(&asked.value).then_some(places.document_dir.as_path());
             let (origin, dir) = Origin::find(&asked.value, themes_dir.or(beside));

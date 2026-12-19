@@ -17,8 +17,9 @@ The theme is the first of these that names one:
 A name means `NAME-theme.yml` in `:pdf-themesdir:`, or, where that is not set,
 a theme that ships. A name that ends in `.yml` means that file: in
 `:pdf-themesdir:`, or else beside the document for `:pdf-theme:` and where the
-program runs for `--theme`. `{docdir}` in either attribute is the document's
-directory. Only the header's attributes count; one set later is reported.
+program runs for `--theme`. Every `{docdir}` in either attribute is the
+document's directory, and a `:pdf-theme:` that begins with it is that file,
+whatever `:pdf-themesdir:` says. Only the header's attributes count; one set later is reported.
 
 A theme that cannot be found or read is reported, with the file and the line
 where there is one, and the document is set with the default theme, as in the
@@ -51,7 +52,8 @@ wins over what it merges, and one written before it loses.
 
 `font: catalog:` names a family's files for `normal`, `bold`, `italic` and
 `bold_italic`. They are looked for in `:pdf-fontsdir:`, a list separated by `;`
-or `,` in which `GEM_FONTS_DIR` and an empty entry mean the fonts that ship;
+or `,` in which `GEM_FONTS_DIR` and an empty entry mean the fonts that ship
+and every `{docdir}` is the document's directory;
 where it is not set, in the theme's directory and then among the fonts that
 ship. A family is known by the catalog's name for it, whatever the file calls
 itself. The machine's own fonts are never used.
