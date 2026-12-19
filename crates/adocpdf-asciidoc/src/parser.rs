@@ -110,9 +110,10 @@ impl AsciidocParser {
 impl DocumentParser for AsciidocParser {
     fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
         let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        let resolved = Resolved::of(source, origin, today)?;
+        let doctype = doctype_of(source, origin, today)?;
+        let resolved = Resolved::of(source, origin, today, doctype.as_deref())?;
         let reading = Reading::of(&resolved.text);
-        let mut parser = new_parser(origin, today);
+        let mut parser = new_parser(origin, today, doctype.as_deref());
         if let Some(mark) = reading.mark() {
             parser = parser.with_intrinsic_attribute(mark, "", ModificationContext::ApiOnly);
         }
@@ -193,7 +194,12 @@ struct Resolved<'src> {
 }
 
 impl<'src> Resolved<'src> {
-    fn of(source: &'src str, origin: &str, today: Date) -> Result<Self, DomainError> {
+    fn of(
+        source: &'src str,
+        origin: &str,
+        today: Date,
+        doctype: Option<&str>,
+    ) -> Result<Self, DomainError> {
         let resolves = |line: &str| is_directive(line.strip_prefix('\\').unwrap_or(line));
         if !source.lines().any(resolves) {
             return Ok(Self {
@@ -202,7 +208,7 @@ impl<'src> Resolved<'src> {
             });
         }
         let mut commented = Commented::of(source, None);
-        let mut lines = Self::settle(&commented, origin, today)?;
+        let mut lines = Self::settle(&commented, origin, today, doctype)?;
         for _ in 1..MOST_ROUNDS {
             // What is left out decides where blocks end, and that decides what
             // else is left out further down.
@@ -212,7 +218,7 @@ impl<'src> Resolved<'src> {
                 break;
             }
             commented = next;
-            lines = Self::settle(&commented, origin, today)?;
+            lines = Self::settle(&commented, origin, today, doctype)?;
         }
 
         let mut text = String::with_capacity(source.len());
@@ -238,8 +244,9 @@ impl<'src> Resolved<'src> {
         commented: &Commented,
         origin: &str,
         today: Date,
+        doctype: Option<&str>,
     ) -> Result<Vec<(usize, String)>, DomainError> {
-        let mut parser = new_parser(origin, today);
+        let mut parser = new_parser(origin, today, doctype);
         let parsed = contain(origin, || parser.parse(&commented.text))?;
         let lines = (1..).zip(parsed.span().data().lines());
         Ok(lines
@@ -260,10 +267,72 @@ impl<'src> Resolved<'src> {
     }
 }
 
-/// The parser as this renderer sets it up, for the document at `origin`.
-fn new_parser(origin: &str, today: Date) -> Parser {
+/// The doctype the header of `source` declares, where the source mentions a
+/// flag joined to one and so needs it before it is parsed; `None` where it
+/// mentions none.
+///
+/// # Errors
+///
+/// As [`contain`]: the parser panicking on the source.
+fn doctype_of(source: &str, origin: &str, today: Date) -> Result<Option<String>, DomainError> {
+    if !source.contains("-doctype-") {
+        return Ok(None);
+    }
+    let mut parser = new_parser(origin, today, None);
+    let parsed = contain(origin, || parser.parse(source))?;
+    let header = Attributes::of_header(parsed.header());
+    Ok(Some(
+        header.value("doctype").unwrap_or("article").to_owned(),
+    ))
+}
+
+/// The attributes Asciidoctor PDF defines for its backend that a document may
+/// change or unset, with their values. `backend` and `outfilesuffix` it may
+/// not, and are set apart.
+const FOR_PDF: [(&str, &str); 4] = [
+    ("backend-pdf", ""),
+    ("basebackend-html", ""),
+    ("filetype-pdf", ""),
+    ("htmlsyntax", "html"),
+];
+
+/// Every doctype, for the flags the parser would join to `basebackend-pdf`.
+const DOCTYPES: [&str; 4] = ["article", "book", "manpage", "inline"];
+
+/// Converts for PDF, as Asciidoctor PDF does. The parser derives the flags
+/// from `backend` and lets no document touch them, and derives
+/// `basebackend-pdf` where the reference has `basebackend-html`; an attribute
+/// set here is read before anything derived, so each flag is set as the
+/// reference sets it, and may be changed as there.
+fn for_pdf(parser: Parser, doctype: Option<&str>) -> Parser {
+    use ModificationContext::{Anywhere, ApiOnly};
+    let mut parser = parser
+        .with_intrinsic_attribute("backend", "pdf", ApiOnly)
+        .with_intrinsic_attribute("outfilesuffix", ".pdf", ApiOnly)
+        .with_intrinsic_attribute_bool("basebackend-pdf", false, Anywhere);
+    for (name, value) in FOR_PDF {
+        parser = parser.with_intrinsic_attribute(name, value, Anywhere);
+    }
+    // The parser joins `backend` to the doctype the API gave it, not the one
+    // the header declares, so each joined flag is set or unset here.
+    for each in DOCTYPES {
+        let name = format!("basebackend-pdf-doctype-{each}");
+        parser = parser.with_intrinsic_attribute_bool(name, false, Anywhere);
+        if let Some(doctype) = doctype {
+            for joined in ["backend-pdf", "basebackend-html"] {
+                let name = format!("{joined}-doctype-{each}");
+                parser = parser.with_intrinsic_attribute_bool(name, each == doctype, Anywhere);
+            }
+        }
+    }
+    parser
+}
+
+/// The parser as this renderer sets it up, for the document at `origin`,
+/// whose doctype is `doctype` where it matters before the parse.
+fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
     let name = Path::new(origin).file_stem().unwrap_or_default();
-    Parser::default()
+    let parser = Parser::default()
         // The most restrictive mode: no includes, no file-reading macros.
         // A document must not be able to widen its own access.
         .with_safe_mode(SafeMode::Secure)
@@ -290,7 +359,8 @@ fn new_parser(origin: &str, today: Date) -> Parser {
             "attribute-missing",
             "warn",
             ModificationContext::ApiOrDocumentBody,
-        )
+        );
+    for_pdf(parser, doctype)
 }
 
 /// Runs `operation`, turning a panic inside it into a refusal of `origin`.

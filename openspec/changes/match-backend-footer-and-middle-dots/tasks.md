@@ -1,9 +1,14 @@
 ## 1. The backend
 
-- [ ] 1.1 Set the backend's attributes when the parser is built, and the
+- [x] 1.1 Set the backend's attributes when the parser is built, and the
       doctype-joined flags from the header where the source mentions them
       (design D1). Verified by tests for each scenario of "A document is
       converted for PDF", and by a reference document with the conditions.
+      `crates/adocpdf-asciidoc/tests/backend.rs`, each expectation read
+      from the reference; the reference document `backend`. The parser
+      also derived the joined flags from the API's doctype and not the
+      header's, so every joined flag is set or unset where the doctype is
+      known.
 
 ## 2. The footer
 
