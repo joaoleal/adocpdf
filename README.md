@@ -2,14 +2,12 @@
 
 Renders AsciiDoc to PDF, in Rust, with Typst embedded as the layout engine.
 
-adocpdf sets a document in Asciidoctor PDF's default look: the same fonts,
-sizes, colours and spacing, with each line ending where Asciidoctor PDF ends
-it. It reads Asciidoctor PDF's YAML themes and their fonts unchanged, and
-[`docs/theming.md`](docs/theming.md) says which keys it honours. It needs no
-Ruby. Every known difference from Asciidoctor PDF is in
-[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md):
-those kept on purpose, each approved, and the defects still to fix. Tables,
-images, includes and cross-references are not rendered yet.
+adocpdf produces PDFs that look like Asciidoctor PDF's: same fonts, sizes,
+colours and spacing, and lines break in the same places. It reads Asciidoctor
+PDF's YAML themes and fonts; [`docs/theming.md`](docs/theming.md) lists the
+keys it supports. No Ruby needed. Known differences are listed in
+[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md).
+Tables, images, includes and cross-references are not rendered yet.
 
 It renders inline formatting, the common block constructs and lists. Most of
 the AsciiDoc language is still ahead of it, though —
