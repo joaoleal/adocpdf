@@ -1,0 +1,94 @@
+## MODIFIED Requirements
+
+### Requirement: What a document stands for is bounded
+
+The system SHALL refuse a document whose text, once its attribute references
+are replaced, is longer than its source by more than the render's
+`reference-growth` limit; a document whose references could stand for more
+than its `reference-estimate` limit; and a document with more attribute
+entries than its `attribute-entries` limit. By default these limits are
+1 MiB, 16 MiB and 2,000. The refusal SHALL name the limit passed, its value,
+and how to raise it.
+
+#### Scenario: A long attribute referred to many times
+
+- **WHEN** a 66 KB document refers 20,000 times to a 4 KB attribute, with no
+  limit given
+- **THEN** it is refused in under 2 seconds, before it is parsed, naming
+  the limit of 16 MiB
+
+#### Scenario: Fewer references to a long attribute
+
+- **WHEN** a document refers 300 times to a 4 KB attribute, with no limit
+  given
+- **THEN** it is refused, naming the limit of 1 MiB
+
+#### Scenario: A few references
+
+- **WHEN** a document refers ten times to a 4 KB attribute
+- **THEN** it renders
+
+#### Scenario: Many attribute entries
+
+- **WHEN** a document has 2,001 attribute entries, with no limit given
+- **THEN** it is refused before it is parsed, naming the limit of 2,000 and
+  `--limit attribute-entries`
+
+#### Scenario: A limit raised from the command line
+
+- **WHEN** the same document of 2,001 entries is rendered with
+  `--limit attribute-entries=3000`
+- **THEN** it renders
+
+#### Scenario: A limit lowered from the command line
+
+- **WHEN** a document of ten references to a 4 KB attribute is rendered with
+  `--limit reference-growth=1024`
+- **THEN** it is refused, naming the limit of 1024 bytes
+
+## ADDED Requirements
+
+### Requirement: A render's limits are set from outside it
+
+The system SHALL take each configurable limit of a render from the request,
+with today's value as its default. It SHALL NOT let a document or a theme
+change one. It SHALL refuse a request that names an unknown limit, gives a
+value that is not a whole number of the limit's unit, or names a limit twice,
+before reading any file. Identical inputs with identical limits SHALL produce
+identical output.
+
+#### Scenario: No limit given
+
+- **WHEN** a document is rendered without any `--limit`
+- **THEN** every limit has the value it had before this change, and the PDF is
+  byte-identical to the one rendered before this change
+
+#### Scenario: An unknown limit
+
+- **WHEN** the command line has `--limit attribute-entires=10`
+- **THEN** the program exits with the usage code, naming the unknown limit and
+  listing the known ones, and reads no file
+
+#### Scenario: A value that is not a number
+
+- **WHEN** the command line has `--limit attribute-entries=many` or
+  `--limit attribute-entries=-1`
+- **THEN** the program exits with the usage code, naming the limit and the
+  value
+
+#### Scenario: A limit given twice
+
+- **WHEN** the command line has `--limit font-files=10 --limit font-files=20`
+- **THEN** the program exits with the usage code, naming the limit
+
+#### Scenario: A document cannot raise a limit
+
+- **WHEN** a document of 2,001 entries also sets `:attribute-entries: 3000`,
+  `:limit-attribute-entries: 3000` and `:adocpdf-limits: attribute-entries=3000`
+- **THEN** it is refused, naming the limit of 2,000
+
+#### Scenario: Sizes with a unit
+
+- **WHEN** the command line has `--limit reference-growth=2MiB`
+- **THEN** the limit is 2,097,152 bytes, and `2KiB` and a bare `2048` are read
+  as 2,048 bytes
