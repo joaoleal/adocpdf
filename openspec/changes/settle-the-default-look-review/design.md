@@ -209,6 +209,87 @@ fonts/x.ttf`. It is now an invalid theme, naming the theme, the font file and
 the catalog entry that asked for it, and the reason; the exit code is that of
 an invalid theme, as for a file that is not a font.
 
+**D15. A font file is loaded once, and only used faces reach the engine.**
+The third review found that each entry of a catalog became a face of its own:
+every entry parsed its file again, and every entry was a record in the
+engine's font book, which holds the face's coverage (about 95 KB for M+ 1p).
+A catalog of 24,000 entries naming one file took 2.29 GB; in eight section
+themes the render was killed past 3 GB. The values budget of D11 allows
+200,000 entries, so it does not bound this.
+
+So `Fonts` parses each distinct font file once, known by its bytes, and every
+family and style the catalog gives that file points at the one parsed face.
+The engine's book is built after emission, from the families the document
+sets text in (each with every style the catalog gives it), the fallback
+families and the last resort, in the catalog's order as before, so the faces
+the engine selects, and the PDF, are those it selected before. The reference
+loads a face only when text is set in it, and a file that is not a font is
+refused only then, as here already.
+
+Distinct files and faces are bounded too, each limit reported with what
+passed it:
+
+- 1,024 families the catalogs of a render name, counted across section
+  themes; with deduplication alone, eight section themes of 24,000 families
+  still took 257 MB, because each entry is a record;
+- 256 font files an author's catalogs may name per render, read once each;
+  the 128 MiB of all fonts still applies;
+- 256 faces in the engine's book per render, that is 64 families in four
+  styles, which a document sets text in or falls back on;
+- 16 fallback families; more are reported and the first 16 used.
+
+Section themes no longer copy the catalog they add to; each takes the one
+before and gives it back.
+
+**D16. Georgian Mtavruli under `capitalize`.** Ruby's title case of a
+Mtavruli capital (U+1C90 to U+1CBF) is the Mkhedruli letter
+(U+10D0 to U+10FF), Onigmo's special case for Georgian, so `ᲐA` capitalised
+is `აa` in the reference. That rule is added to the table of D13.
+
+**D17. A document's text may outgrow its source by 1 MiB.** An attribute
+reference stands for up to 4,096 bytes (the parser's secure-mode
+`max-attribute-value-size`, as in Asciidoctor), so a short document can
+stand for far more text than it has: a 66 KB document referring 20,000 times
+to a 4 KB attribute was killed past 3 GB after 34 s, and a 15 KB one
+referring to it 2,000 times took 2.59 GB. Layout costs about 270 bytes of
+memory per byte of text, so what bounds the render is the text.
+
+The mapper counts the bytes of text it puts in the model, and the document
+is refused, as a parse failure naming the limit, once they pass the bytes of
+its source plus 1 MiB. A document's own text costs what it costs; only what
+references add is bounded.
+
+The parser holds every replaced reference as text, about three bytes for
+each, before the mapper sees a block: 330,000 references in 1 MB were
+killed past 3 GB inside the parser. So before parsing, the lines are judged
+too: each reference counts for the longest value an entry gave its name
+(continued lines included, at most 4,096 bytes), 16 bytes for the parser's
+character attributes, and for any other name 4,096 bytes or the longest
+header line, whichever is more, since `doctitle` and the author's
+attributes are as long as their header line and are not shortened. A
+document whose references could stand for more than 16 MiB is refused
+unparsed. That judgement only ever overcounts, so the 1 MiB count after
+mapping is the one a real document meets. The reference has no such limit, so this is a
+difference put to the user.
+
+**D18. A document has at most 2,000 attribute entries.** The parser's memory
+grows with the attributes defined times the entries in the body that follow
+a block (asciidoc-parser#1463): 2,000 entries took 410 MB, 4,000 took
+1.58 GB, and it is quadratic. Lines of the source that have the form of an
+attribute entry are counted before anything is parsed, conditionals and
+verbatim blocks included, so the count never undercounts, and a document
+with more than 2,000 is refused naming the limit. The reference has no such
+limit; a difference put to the user.
+
+**D19. Combining marks doubled in the text layer are the engine's.** `J̌`
+(J and U+030C) extracts as `J̌ J̌`. The minimal source
+`A J\u{30C} b` compiled by Typst 0.15.1 into a PDF by typst-pdf 0.15.1 and
+krilla 0.8.2, with no set rule, does the same: the mark is drawn as a glyph
+of its own in a run of its own, and the ToUnicode map gives both the base
+glyph and the mark glyph the whole cluster, `<004A030C>`. `é`, which the
+font composes into one glyph, is right. Nothing of ours is between the
+source and that map, so it is reported upstream, not fixed here.
+
 ## Limits measured
 
 Measured with the budget's own counters, each theme loaded alone (values,
@@ -230,6 +311,55 @@ RISC-V theme, so that eight themes of its size have more than forty times
 the room they need. A test holds every theme that ships under a hundredth of
 each limit. At the limits, the hostile cases measured end in under 0.1 s and
 40 MB, the rest of the render included.
+
+### Every place input decides the cost
+
+The third review's sweep. Each row is a place where a theme, a document or a
+file beside them decides how much time or memory a render takes, the bound
+that applies, and the worst case built from a small document and files
+beside it, timed with the release build under a 3 GB limit, before this
+review's fixes (tree 35d760b5) and after.
+
+| Place | Bound | Worst case built | Before | After |
+|---|---|---|---|---|
+| Theme files | 1 MiB a file, 32 files a theme, 64 levels | earlier rounds | - | refused at once |
+| Applications of theme files | 256, and 8 MiB of theme text | 31 `!important` copies of a large file | 56 s | under 0.1 s, reported |
+| YAML of a theme file | 100,000 events, 4 MiB of text once aliases repeat | 100 KB standing for 4.8 GB | killed past 3 GB | under 0.1 s, reported |
+| Applying themes | 200,000 values, 200,000 terms, 16 MiB stored | 5 KB of aliases, 7 section themes × 31 | 502 s | under 0.1 s, 40 MB, reported |
+| Contents leader | 100 characters | 450 KB of dots | past 5 GB | reported, shipped value used |
+| Families in catalogs (D15) | 1,024 a render, section themes included | 24,000 families naming one file | 2.46 s, 2.29 GB | 0.04 s, 31 MB, refused |
+| The same in section themes | as above | 8 section themes × 24,000 families | killed past 3 GB at 4.3 s | 0.05 s, 32 MB, refused |
+| The same, an author's font | as above | 8 × 24,000 families naming `f.ttf` | killed past 3 GB at 4.0 s | 0.07 s, 39 MB, refused |
+| Font files | 256 files, 32 MiB each, 128 MiB together, each read and parsed once | 257 files | - | refused at the 257th |
+| Faces given the engine | 256 (64 families in four styles) | 1,000 families × 4 styles, 65 used | 0.40 s, 400 MB | 0.04 s, 30 MB |
+| Fallback families | 16, the rest reported | 20 named | - | first 16 used |
+| Images, logos, backgrounds, running content a theme names | none needed: none is read | - | - | - |
+| Page geometry and type size | none: pages grow with the document | 5 KB at a type size of 1000 | 751 pages, 0.10 s, 74 MB | the same |
+| | | 50 KB at a type size of 1000 | 7,501 pages, 0.81 s, 382 MB | the same |
+| | | margins that leave no width | refused | refused |
+| Text from attribute references (D17) | 1 MiB beyond the source; 16 MiB judged from the lines before parsing | 15 KB, 2,000 references to 4 KB | 4.34 s, 2.59 GB | 0.05 s, 39 MB, refused |
+| | | 66 KB, 20,000 references | killed past 3 GB at 34 s | 0.03 s, 8 MB, refused |
+| | | 1 MB, 330,000 references | killed past 3 GB at 4.4 s | 0.04 s, 8 MB, refused |
+| | | 64 KB, 1,000 references to a 54 KB title | killed past 3 GB at 19 s | 0.02 s, 8 MB, refused |
+| | | 17 KB, 4,080 references, under 16 MiB | killed past 3 GB at 14 s | 0.08 s, 62 MB, refused |
+| | | 5 KB, 240 references, just under 1 MiB | 1.00 s, 333 MB | the same, rendered |
+| Attribute entries (D18) | 2,000 | 4,000 after paragraphs, 70 KB | 1.12 s, 1.58 GB | 0.03 s, 8 MB, refused |
+| | | 2,000 after paragraphs, 34 KB | 0.32 s, 409 MB | the same, rendered |
+| | | 1,998 entries and 240 references | 1.16 s, 421 MB | the same, rendered |
+| Attribute values built of references | 4,096 bytes a value (secure mode) | `{a5}` ten times `{a4}`, six deep | 0.03 s | the same |
+| Conditionals | 16 rounds of settling | 3,000 conditionals | 0.10 s | 0.12 s |
+| | | 1,998 conditionals around entries | 1.00 s, 333 MB | the same |
+| Blocks inside blocks | 32 levels (parser), the rest reported | - | - | - |
+| Inline formatting inside itself | none needed | 2,000 levels of `*_` | - | 0.08 s, 45 MB |
+| One word of 200,000 characters | none needed | 200 KB | - | 0.14 s, 86 MB |
+| A document's own text | none: linear, about 530 bytes a byte | 3.8 MB of prose | 1,388 pages, 4.35 s, 2 GB | the same |
+| Includes, file macros, URLs | none is read (secure mode) | - | - | - |
+| Reports | one a construct, linear in the document | - | - | - |
+
+What the table leaves: a document's own text costs memory in proportion to
+its length, about 530 bytes of memory to a byte of source, so a document of
+5 MB needs about 3 GB. That is not amplification: the cost is in what the
+author wrote, as it is in the reference.
 
 ## Dependencies, boundaries
 

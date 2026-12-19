@@ -39,3 +39,8 @@ printed as written.
 
 - **WHEN** a theme capitalises labels and a caption is `ǆungla`
 - **THEN** the label is `ǅungla`, the title case of its first letter
+
+#### Scenario: A Georgian capital capitalised
+
+- **WHEN** a theme capitalises labels and a caption is `ᲐA`
+- **THEN** the label is `აa`, as the reference prints it

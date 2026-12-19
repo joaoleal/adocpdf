@@ -142,3 +142,34 @@ out an expression at most once per theme while its result cannot differ.
 - **WHEN** a theme gives 300 keys the same expression, whose variables do not
   change between them
 - **THEN** the expression is worked out once
+
+### Requirement: Fonts cost what a document uses
+
+The system SHALL read and parse each font file at most once per render,
+however many families name it, and SHALL give the layout engine only the
+faces of families the document sets text in, the fallback families and the
+last resort. It SHALL refuse a render whose catalogs name more than 1,024
+families or 256 font files, or whose text needs more than 256 faces, naming
+the limit, and SHALL
+use at most 16 fallback families, reporting the rest.
+
+#### Scenario: Many families of one file
+
+- **WHEN** a theme's catalog gives 24,000 families the same file
+- **THEN** the file is parsed once, and the render ends in under 2 seconds
+  and 200 MB
+
+#### Scenario: The same catalog in eight section themes
+
+- **WHEN** eight section themes each have that catalog
+- **THEN** the render ends in under 2 seconds and 200 MB
+
+#### Scenario: Too many families
+
+- **WHEN** the catalogs of a render name 1,025 families
+- **THEN** the render is refused, naming the limit of 1,024
+
+#### Scenario: A catalog of the themes that ship
+
+- **WHEN** a document is set in a theme that ships
+- **THEN** its PDF is the one it was before

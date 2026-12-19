@@ -81,3 +81,35 @@
 - [x] 6.6 Correct D5 on angle brackets, record the limits of D10 and D11
       under "Not decided yet", and put `<b>` in a caption to the user with
       the brackets. Verified by reading them.
+
+## 7. The third review
+
+- [x] 7.1 Load each font file once, build the engine's book from the faces
+      used, and bound files, faces and fallbacks (design D15). Verified by
+      the reviewer's three catalogs timed before and after, by a test that
+      one file named by many families is parsed once, by a test for each
+      limit, and by the reference corpus and the published themes giving
+      the same PDFs.
+      Done: the three catalogs went from 2.46 s and 2.29 GB, and two kills
+      past 3 GB, to under 0.1 s and 40 MB, refused at 1,024 families; 141
+      renders and the published themes give the same PDFs.
+- [x] 7.2 Capitalise Mtavruli as Mkhedruli (design D16). Verified by a test
+      of `ᲐA` against the reference.
+      Done: `ᲐA` gives `აa`.
+- [x] 7.3 Sweep every place where a theme or a document decides how much
+      memory or time is spent; record the bound and the worst case built for
+      each in "Limits measured", and fix what is unbounded. Verified by the
+      table and a test for each fix.
+      Done: the table is in "Limits measured"; D17 and D18 bound what
+      was unbounded.
+- [x] 7.4 Find whether combining marks doubled in the text layer are ours or
+      the engine's, and fix or report them. Verified by extracting the text.
+      Done: the engine's (D19), reported with a minimal source.
+- [x] 7.5 Refuse a document whose text outgrows its source by more than
+      1 MiB (design D17). Verified by a test that a short document referring
+      many times to a long attribute is refused, and one referring a few
+      times is not.
+      Done.
+- [x] 7.6 Refuse a document with more than 2,000 attribute entries (design
+      D18). Verified by a test at 2,001 and at 2,000.
+      Done.

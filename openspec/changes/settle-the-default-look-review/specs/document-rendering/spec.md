@@ -34,3 +34,33 @@ document.
 - **WHEN** a document has 3,000 example blocks
 - **THEN** it renders in about half the time it took with a script in every
   box, or less
+
+### Requirement: What a document stands for is bounded
+
+The system SHALL refuse a document whose text, once its attribute references
+are replaced, is longer than its source by more than 1 MiB, a document
+whose references could stand for more than 16 MiB judged from its lines
+before parsing, and a document
+with more than 2,000 lines of the form of an attribute entry, naming the
+limit passed in either case.
+
+#### Scenario: A long attribute referred to many times
+
+- **WHEN** a 66 KB document refers 20,000 times to a 4 KB attribute
+- **THEN** it is refused in under 2 seconds, before it is parsed, naming
+  the limit of 16 MiB
+
+#### Scenario: Fewer references to a long attribute
+
+- **WHEN** a document refers 300 times to a 4 KB attribute
+- **THEN** it is refused, naming the limit of 1 MiB
+
+#### Scenario: A few references
+
+- **WHEN** a document refers ten times to a 4 KB attribute
+- **THEN** it renders
+
+#### Scenario: Many attribute entries
+
+- **WHEN** a document has 2,001 attribute entries
+- **THEN** it is refused before it is parsed, naming the limit of 2,000
