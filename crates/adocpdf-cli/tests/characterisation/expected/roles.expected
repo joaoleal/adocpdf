@@ -1,7 +1,7 @@
 --- 23 lines of preamble.expected ---
 #par("A " + underline(evade: false, offset: 1.25pt, stroke: 1pt + rgb("#333333"), "underlined") + " and " + strike(offset: -3.3642pt, stroke: 1pt + rgb("#333333"), "struck") + " span.")
 #v(12.75pt, weak: true)
-#par("A " + text(size: 12.6pt, "larger") + " and " + text(size: 8.4pt, "smaller") + " span.")
+#par(text(top-edge: 11.3508pt, bottom-edge: -3.6792pt, "A " + text(size: 12.6pt, top-edge: 14.2068pt, "larger") + " and " + text(size: 8.4pt, top-edge: 8.4948pt, "smaller") + " span."))
 #v(12.75pt, weak: true)
 #par("A " + underline(evade: false, offset: 1.25pt, stroke: 1pt + rgb("#333333"), strong(delta: 0, text(weight: "bold", "bold underline"))) + " and " + strike(offset: -3.3642pt, stroke: 1pt + rgb("#333333"), emph("struck emphasis")) + ".")
 #v(12.75pt, weak: true)

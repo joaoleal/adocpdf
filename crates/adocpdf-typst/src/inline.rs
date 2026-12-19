@@ -8,7 +8,7 @@ use adocpdf_core::style::{FontStyle, InlineLook, LetterCase, TextStyle};
 
 use crate::breaks::{self, BEFORE_WIDE, HOLD, OPEN, Piece, State};
 use crate::markup::string_literal;
-use crate::style::{Joins, Styles, listed};
+use crate::style::{Joins, Paragraph, Styles, half_leading, listed};
 
 /// Text within a line, and how the text around it is set.
 #[derive(Debug, Clone)]
@@ -75,14 +75,40 @@ impl<'a> Inline<'a> {
         style: &TextStyle,
         formatting: Formatting,
     ) -> String {
-        self.within_a_word.set(false);
-        self.breaks.set(State::default());
         let surroundings = Surroundings {
             style: style.clone(),
             face: (formatting == Formatting::Adds).then_some(style.style),
             flipped: false,
         };
-        self.nodes(text.nodes(), &surroundings)
+        let write = || {
+            self.within_a_word.set(false);
+            self.breaks.set(State::default());
+            self.nodes(text.nodes(), &surroundings)
+        };
+        // Written once to find the paragraph's faces. Where they all have the
+        // edges of the text around them, that is the paragraph; otherwise it is
+        // written again, every run with the edges the paragraph gives it.
+        let outer = self.styles.enter(None);
+        let before = self.styles.watch();
+        let mut content = write();
+        let seen = self.styles.seen(before);
+        if seen.mixed {
+            let paragraph = Paragraph {
+                deepest: seen.deepest,
+                half_leading: half_leading(style),
+            };
+            self.styles.enter(Some(paragraph));
+            content = write();
+            // The engine gives every line the edges of the text around it as
+            // well, whether or not any of it is on the line: so the lower edge
+            // is the paragraph's, and the upper the lower of the two.
+            let edges = self.styles.edges_around(style, paragraph);
+            if !edges.is_empty() {
+                content = format!("text({}, {content})", listed(&edges));
+            }
+        }
+        self.styles.enter(outer);
+        content
     }
 
     /// `text` in the look of the role `name`, on a line of its own below text
@@ -136,6 +162,7 @@ impl<'a> Inline<'a> {
     fn node(&self, node: &InlineNode, around: &Surroundings, joins: Joins) -> String {
         let (style, children) = match node {
             InlineNode::Text(text) => {
+                self.styles.note(&around.style);
                 let text = self.cased(text, &around.style);
                 return self.broken(&text, &around.style);
             }
@@ -426,6 +453,19 @@ mod tests {
             ..testing::theme().typography().text.clone()
         };
         Inline::new(&styles, look, f64::INFINITY).write(text, &style, formatting)
+    }
+
+    #[test]
+    fn a_paragraph_whose_faces_reach_alike_is_written_without_edges() {
+        let text = InlineText::from_nodes(vec![
+            InlineNode::text("one "),
+            styled(InlineStyle::Strong, "two"),
+            InlineNode::text(" three"),
+        ]);
+
+        let written = written(&text, FontStyle::Normal, Formatting::Adds, &Look::default());
+
+        assert!(!written.contains("-edge"), "got: {written}");
     }
 
     #[test]

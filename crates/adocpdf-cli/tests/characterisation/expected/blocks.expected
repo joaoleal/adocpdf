@@ -10,7 +10,7 @@
   heading(level: 1, "Section with " + emph("emphasis"))
 }
 #v(-18pt)
-#block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "A block title with " + text(font: ("M+ 1mn", "DejaVu Sans"), style: "normal", fill: rgb("#b12146"), "code"))))
+#block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "A block title with " + text(font: ("M+ 1mn", "DejaVu Sans"), style: "normal", fill: rgb("#b12146"), top-edge: 8.67255pt, "code"))))
 #v(4.7125pt, weak: true)
 #par("A titled paragraph.")
 #v(12.75pt, weak: true)

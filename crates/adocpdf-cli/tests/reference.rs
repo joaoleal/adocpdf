@@ -31,11 +31,15 @@ const SLACK: f64 = 0.5;
 /// exactly the measured ones are written down.
 const EXACT: f64 = 0.006;
 
-/// The lines whose place is our own, by the specification: text of another size
-/// within a line does not move that line or those below, and in the reference
-/// it does. They stand last in their document, from the one that begins like
-/// this.
-const MOVED: [(&str, &str); 1] = [("text", "Sizes: ")];
+/// The lines whose place is our own, by the specification: the first line of
+/// a paragraph is as far below the one above as its tallest run reaches, line
+/// gap included, where the reference takes the tallest ascender alone. Under
+/// the base theme bold Helvetica reaches 0.4 points higher than regular, so
+/// each paragraph that begins with bold moves what follows it down by that
+/// much; `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`
+/// pins how far. They stand last in their document, from the one that begins
+/// like this, and are compared in everything but how far down the page.
+const MOVED: [(&str, &str); 1] = [("stand-ins", "AVAVAVAVAVAVAVAVAVAV ToToToToToTo")];
 
 /// The fonts every PDF reader has, which the reference names and does not
 /// embed, and the stand-ins we embed in their place.
@@ -253,12 +257,14 @@ fn differences(name: &str) -> Vec<String> {
     differences.extend(found.iter().map(|piece| format!("ours alone {piece:?}")));
 
     for (page, shape) in expected_shapes {
+        // Its top, as the place of a moved line is, is not compared.
+        let moved = shape.place[1] > moved_from;
         let place = found_shapes.iter().position(|(other_page, other)| {
-            let near = shape.place.iter().zip(other.place);
+            let near = shape.place.iter().zip(other.place).enumerate();
             *other_page == page
                 && near
                     .into_iter()
-                    .all(|(one, other)| (one - other).abs() < SLACK)
+                    .all(|(at, (one, other))| (moved && at == 1) || (one - other).abs() < SLACK)
                 && shape.color == other.color
                 && shape.dashed == other.dashed
                 && match (shape.stroke, other.stroke) {
@@ -301,7 +307,7 @@ fn everything_on_the_page_is_where_the_reference_has_it() {
         compared += 1;
     }
     assert!(found.is_empty(), "differences:\n{}", found.join("\n"));
-    assert!(compared >= 22, "only {compared} documents were compared");
+    assert!(compared >= 23, "only {compared} documents were compared");
 }
 
 #[test]

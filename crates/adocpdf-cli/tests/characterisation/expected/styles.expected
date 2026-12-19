@@ -1,8 +1,8 @@
 --- 23 lines of preamble.expected ---
-#par("Plain " + strong(delta: 0, text(weight: "bold", "strong")) + " " + emph("emphasis") + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "monospace") + " " + super(typographic: false, baseline: -5.557098pt, size: 6.1215pt, "super") + " " + sub(typographic: false, baseline: 1.787478pt, size: 6.1215pt, "sub") + " " + (h(1pt) + highlight(fill: rgb("#ffff00"), stroke: none, radius: 0pt, extent: 1pt, top-edge: 12.214pt, bottom-edge: -4.066pt, "mark") + h(1pt)) + " text.")
+#par("Plain " + strong(delta: 0, text(weight: "bold", "strong")) + " " + emph("emphasis") + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), top-edge: 9.129pt, "monospace") + " " + super(typographic: false, baseline: -5.557098pt, size: 6.1215pt, "super") + " " + sub(typographic: false, baseline: 1.787478pt, size: 6.1215pt, "sub") + " " + (h(1pt) + highlight(fill: rgb("#ffff00"), stroke: none, radius: 0pt, extent: 1pt, top-edge: 12.214pt, bottom-edge: -4.066pt, "mark") + h(1pt)) + " text.")
 #v(12.75pt, weak: true)
-#par("Unconstrained " + strong(delta: 0, text(weight: "bold", "st")) + "rong " + emph("un") + "constrained " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "mo") + "no " + (h(1pt) + highlight(fill: rgb("#ffff00"), stroke: none, radius: 0pt, extent: 1pt, top-edge: 12.214pt, bottom-edge: -4.066pt, "ma") + h(1pt) + text(fallback: false, "\u{2060}")) + "rk.")
+#par("Unconstrained " + strong(delta: 0, text(weight: "bold", "st")) + "rong " + emph("un") + "constrained " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), top-edge: 9.129pt, "mo") + "no " + (h(1pt) + highlight(fill: rgb("#ffff00"), stroke: none, radius: 0pt, extent: 1pt, top-edge: 12.214pt, bottom-edge: -4.066pt, "ma") + h(1pt) + text(fallback: false, "\u{2060}")) + "rk.")
 #v(12.75pt, weak: true)
-#par("Nested " + strong(delta: 0, text(weight: "bold", "bold " + emph("and italic") + " text")) + " and " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "code with " + strong(delta: 0, text(weight: "bold", "star"))) + ".")
+#par("Nested " + strong(delta: 0, text(weight: "bold", "bold " + emph("and italic") + " text")) + " and " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), top-edge: 9.129pt, "code with " + strong(delta: 0, text(weight: "bold", "star"))) + ".")
 
 --- skipped ---

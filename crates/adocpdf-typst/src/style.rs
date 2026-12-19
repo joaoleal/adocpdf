@@ -4,7 +4,7 @@
 //! type that has checked it, so what is written here is numbers, words from a
 //! closed list, and names that went through [`string_literal`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
 use adocpdf_core::fonts::FontCatalog;
@@ -37,6 +37,30 @@ pub(crate) struct Styles<'a> {
     /// What follows a typeface in every list of them.
     behind: Vec<String>,
     used: RefCell<BTreeSet<(FontFamily, FontStyle)>>,
+    /// The paragraph the text being written is in, once its faces are known.
+    paragraph: Cell<Option<Paragraph>>,
+    /// What the text written so far has shown of its paragraph.
+    seen: Cell<Seen>,
+}
+
+/// What the edges of a run depend on beyond its own face and size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Paragraph {
+    /// How far below the baseline the deepest face of the paragraph reaches,
+    /// at its size, in points: the lower edge of every run in it.
+    pub(crate) deepest: f64,
+    /// Half of what the paragraph's line height adds, above each run.
+    pub(crate) half_leading: f64,
+}
+
+/// What the text written so far has shown of its paragraph.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Seen {
+    /// How far below the baseline its deepest face reaches, in points.
+    pub(crate) deepest: f64,
+    /// Whether any of it is in a face or a size whose edges are not those of
+    /// the text around it.
+    pub(crate) mixed: bool,
 }
 
 /// The arguments of a `text` instruction, by name.
@@ -55,12 +79,77 @@ impl<'a> Styles<'a> {
             fonts,
             behind,
             used: RefCell::default(),
+            paragraph: Cell::new(None),
+            seen: Cell::new(Seen::default()),
         }
     }
 
     /// Every face something was set in so far.
     pub(crate) fn used(&self) -> BTreeSet<(FontFamily, FontStyle)> {
         self.used.borrow().clone()
+    }
+
+    /// Sets the paragraph what is written next is in, and returns the one it
+    /// was in. Nothing, and each run keeps the edges of the text around it.
+    pub(crate) fn enter(&self, paragraph: Option<Paragraph>) -> Option<Paragraph> {
+        self.paragraph.replace(paragraph)
+    }
+
+    /// Starts watching the text written next, and returns what was seen
+    /// before.
+    pub(crate) fn watch(&self) -> Seen {
+        self.seen.replace(Seen::default())
+    }
+
+    /// Notes that text is set in `style`.
+    pub(crate) fn note(&self, style: &TextStyle) {
+        let mut seen = self.seen.get();
+        seen.deepest = seen.deepest.max(self.depth(style));
+        self.seen.set(seen);
+    }
+
+    /// What was seen since [`Styles::watch`], which goes on as `before`.
+    pub(crate) fn seen(&self, before: Seen) -> Seen {
+        self.seen.replace(before)
+    }
+
+    /// How far below the baseline the letters of `style` reach, in points.
+    pub(crate) fn depth(&self, style: &TextStyle) -> f64 {
+        self.reach(style).descent * style.size.points()
+    }
+
+    /// The edges of a run in `style` in `paragraph`: every run as deep as the
+    /// deepest, and each as high as its own letters and line gap, so that
+    /// two lines are as far apart as the reference sets them, whatever is on
+    /// the one above.
+    pub(crate) fn edges_in(&self, style: &TextStyle, paragraph: Paragraph) -> Arguments {
+        let reach = self.reach(style);
+        let height = (reach.above() + reach.descent) * style.size.points();
+        vec![
+            (
+                "top-edge",
+                points(height - paragraph.deepest + paragraph.half_leading),
+            ),
+            ("bottom-edge", points(-paragraph.deepest)),
+        ]
+    }
+
+    /// The edges the text around a paragraph in `paragraph` needs, where they
+    /// are not those it has: as deep as the paragraph, and no higher than
+    /// either its own height or its runs' rule would make it.
+    pub(crate) fn edges_around(&self, style: &TextStyle, paragraph: Paragraph) -> Arguments {
+        let own = self.arguments(style, false);
+        let reach = self.reach(style);
+        let size = style.size.points();
+        let height = (reach.above() + reach.descent) * size;
+        let top = (reach.above() * size).min(height - paragraph.deepest) + paragraph.half_leading;
+        [
+            ("top-edge", points(top)),
+            ("bottom-edge", points(-paragraph.deepest)),
+        ]
+        .into_iter()
+        .filter(|argument| !own.contains(argument))
+        .collect()
     }
 
     pub(crate) fn reach(&self, style: &TextStyle) -> Reach {
@@ -146,12 +235,30 @@ impl<'a> Styles<'a> {
         flipped: bool,
     ) -> String {
         let before = self.arguments(around, flipped);
-        let changed: Arguments = self
-            .arguments(style, flipped)
+        let after = self.arguments(style, flipped);
+        let edge = |(name, _): &(&str, String)| name.ends_with("-edge");
+        if after
+            .iter()
+            .filter(|argument| edge(argument))
+            .any(|argument| !before.contains(argument))
+        {
+            let mut seen = self.seen.get();
+            seen.mixed = true;
+            self.seen.set(seen);
+        }
+        let paragraph = self.paragraph.get();
+        let changed: Arguments = after
             .into_iter()
-            .filter(|argument| !before.contains(argument))
-            // Within a line nothing moves the line: its edges are its own.
-            .filter(|(name, _)| !name.ends_with("-edge"))
+            // Until the paragraph's faces are known nothing moves a line: its
+            // edges are those of the text around it.
+            .filter(|argument| !edge(argument) && !before.contains(argument))
+            .chain(paragraph.map_or_else(Vec::new, |paragraph| {
+                let around = self.edges_in(around, paragraph);
+                self.edges_in(style, paragraph)
+                    .into_iter()
+                    .filter(|argument| !around.contains(argument))
+                    .collect()
+            }))
             .collect();
         if changed.is_empty() {
             content.to_owned()

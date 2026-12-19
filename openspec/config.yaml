@@ -14,8 +14,9 @@ context: |
 
   1. Progressive updates. Adding a character or a line must regenerate quickly —
      ideally only the pages the reader can currently see, not the whole document.
-  2. A markedly better layout engine, of LaTeX calibre (optimal line breaking,
-     penalty-driven page breaking).
+  2. A layout engine that breaks lines as Asciidoctor PDF breaks them, each
+     filled in turn and ended only where the reference can end one, and pages
+     by the engine's penalties.
   3. User-defined themes, where different sections of one document may use
      different themes.
   4. Runs on WASM and WASI as well as natively.
@@ -23,8 +24,8 @@ context: |
   ## Decisions already made (do not re-litigate without a new change)
 
   - Layout/PDF engine: EMBED TYPST as a library (Apache-2.0). Verified: Typst
-    implements Knuth-Plass optimal line breaking (`linebreak_optimized`) plus a
-    greedy fallback; it caches layout at element granularity; `typst::compile`
+    implements Knuth-Plass optimal line breaking (`linebreak_optimized`) and a
+    greedy breaker, which the emitter asks for; it caches layout at element granularity; `typst::compile`
     takes SOURCE MARKUP, not an IR, and returns a `PagedDocument` of per-page
     `Frame`s exportable to PDF or SVG.
   - AsciiDoc front end: WRAP the `asciidoc-parser` crate behind a domain port,

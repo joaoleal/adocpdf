@@ -248,17 +248,158 @@ fn a_section_whose_theme_only_colours_the_page_has_pages_of_that_colour() {
     );
 }
 
-#[test]
-fn larger_text_in_a_line_leaves_the_lines_evenly_apart() {
-    let words = "word ".repeat(30);
-    let pages = layout::render(&format!(
-        "{words}[.big]#bigger words# {words}[.small]#smaller words# {words}\n"
-    ));
-    let lines = pages[0].lines();
-    assert!(lines.len() > 4, "{lines:?}");
+/// Words that fill a line of the default theme and go on to the next.
+const WORDS: &str = "Words and more words that fill a line of the page and go on to the next ";
 
-    let gaps: Vec<f64> = lines.windows(2).map(|pair| pair[1].y - pair[0].y).collect();
-    for gap in &gaps {
-        assert!((gap - gaps[0]).abs() < 0.01, "{gaps:?}");
+/// `middle` between two runs of [`WORDS`], as one paragraph.
+fn among_words(middle: &str) -> String {
+    format!("{}{middle} {}", WORDS.repeat(2), WORDS.repeat(2))
+}
+
+/// The baselines of `paragraph` set between two plain paragraphs, the one
+/// before first and the one after last, in points from the top of the page.
+fn baselines(paragraph: &str) -> Vec<f64> {
+    let pages = layout::render(&format!(
+        "= Mixed\n\nPlain before.\n\n{paragraph}\n\nPlain after.\n"
+    ));
+    pages[0]
+        .lines()
+        .iter()
+        .skip(1)
+        .take_while(|line| line.y < 800.0)
+        .map(|line| line.y)
+        .collect()
+}
+
+/// How far apart each baseline is from the one before it.
+fn apart(baselines: &[f64]) -> Vec<f64> {
+    baselines.windows(2).map(|pair| pair[1] - pair[0]).collect()
+}
+
+/// Within a hundredth of a point or two of `expected`, as read from the
+/// reference's PDF.
+fn assert_near(found: f64, expected: f64, what: &str) {
+    assert!(
+        (found - expected).abs() < 0.02,
+        "{what}: {found} where {expected} was expected"
+    );
+}
+
+// The distances below were read from the PDF Asciidoctor PDF 2.3.24 makes of
+// the same paragraphs under its default theme. A line of plain text is 15.78
+// points below the one above, and a paragraph's first line 27.78 points below
+// the last line of the paragraph before.
+
+#[test]
+fn a_line_with_larger_text_is_as_far_from_the_one_above_as_the_reference_puts_it() {
+    let lines = apart(&baselines(&among_words("[.big]#bigger words#")));
+
+    assert_near(lines[1], 18.64, "the line with the larger text");
+    assert_near(lines[2], 15.78, "the line after it");
+}
+
+#[test]
+fn larger_text_on_the_first_line_is_as_far_from_the_paragraph_above_as_the_reference_puts_it() {
+    let lines = apart(&baselines(&format!(
+        "[.big]#Bigger words# first, {}",
+        WORDS.repeat(3)
+    )));
+
+    assert_near(lines[0], 30.02, "the first line");
+    assert_near(lines[1], 15.78, "the line after it");
+}
+
+#[test]
+fn a_line_with_smaller_and_larger_text_is_as_far_from_the_one_above_as_the_reference_puts_it() {
+    let lines = apart(&baselines(&among_words("[.small]#small# and [.big]#big#")));
+
+    assert_near(lines[1], 18.64, "the line with both");
+}
+
+#[test]
+fn a_line_with_smaller_text_leaves_the_lines_evenly_apart() {
+    let lines = apart(&baselines(&among_words("[.small]#smaller words#")));
+
+    assert_near(lines[1], 15.78, "the line with the smaller text");
+    assert_near(lines[2], 15.78, "the line after it");
+}
+
+#[test]
+fn inline_code_in_a_line_of_prose_leaves_every_baseline_where_the_reference_has_it() {
+    let lines = apart(&baselines(&among_words("`code`")));
+
+    assert_near(lines[0], 27.78, "the first line");
+    for line in &lines[1..lines.len() - 1] {
+        assert_near(*line, 15.78, "a line after it");
     }
+    assert_near(lines[lines.len() - 1], 27.78, "the paragraph after");
+}
+
+#[test]
+fn a_paragraph_of_nothing_but_code_is_a_little_further_from_the_one_above_than_the_reference_puts_it()
+ {
+    let lines = apart(&baselines("`only code here`"));
+
+    // The reference sets it 25.59 points below; the approved difference "The
+    // first and last lines of a paragraph that mixes faces" puts it 0.95
+    // further.
+    assert_near(lines[0], 25.59 + 0.95, "the line of code");
+    assert_near(lines[1], 26.19, "the paragraph after it");
+}
+
+#[test]
+fn the_paragraph_after_larger_text_starts_a_little_lower_than_the_reference_puts_it() {
+    let lines = apart(&baselines(&format!(
+        "[.big]#Bigger words# first, {}",
+        WORDS.repeat(3)
+    )));
+
+    // 27.78 in the reference: the paragraph's last line ends as deep as its
+    // larger text reaches.
+    assert_near(lines[lines.len() - 1], 27.78 + 0.61, "the paragraph after");
+}
+
+#[test]
+fn a_paragraph_with_larger_text_on_its_last_line_starts_a_little_higher_than_the_reference_puts_it()
+{
+    let lines = apart(&baselines(&format!(
+        "{}and [.big]#big at the end#",
+        WORDS.repeat(3)
+    )));
+
+    // 27.78 in the reference: the first line reaches only as deep as the
+    // paragraph's larger text, which is on its last.
+    assert_near(lines[0], 27.78 - 0.61, "the first line");
+    assert_near(lines[lines.len() - 2], 18.63, "the last line");
+    assert_near(lines[lines.len() - 1], 28.40, "the paragraph after");
+}
+
+#[test]
+fn base_theme_first_lines_are_as_far_down_as_the_specification_puts_them() {
+    let pages = layout::render(
+        "= T\n:pdf-theme: base\n\nplain one\n\nplain two\n\n*bold three*\n\nplain four\n\n\
+         `code five`\n\nplain six\n\nplain *bold* seven\n",
+    );
+    let lines: Vec<f64> = pages[0].lines()[1..8].iter().map(|line| line.y).collect();
+    let lines = apart(&lines);
+    let near = |found: f64, expected: f64, what: &str| {
+        assert!(
+            (found - expected).abs() < 0.05,
+            "{what}: {found} where {expected} was expected"
+        );
+    };
+
+    // Read from the reference's PDF under its base theme: 27.67 points from
+    // one paragraph of Helvetica to the next, and 26.60 to a paragraph of
+    // Courier. The first line of a paragraph with bold Helvetica on it is
+    // lower by what bold reaches above regular, line gap included, and a
+    // paragraph of nothing but code by the spread of the faces' descents and
+    // line gaps: the approved difference "The first and last lines of a
+    // paragraph that mixes faces".
+    near(lines[0], 27.67, "plain after plain");
+    near(lines[1], 27.67 + 0.39, "a paragraph of bold");
+    near(lines[2], 27.67, "plain after bold");
+    near(lines[3], 26.60 + 0.45, "a paragraph of code");
+    near(lines[4], 27.08, "plain after code");
+    near(lines[5], 27.67 + 0.40, "bold on a first line of prose");
 }

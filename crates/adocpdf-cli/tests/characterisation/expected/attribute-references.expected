@@ -12,7 +12,7 @@
 #v(12.75pt, weak: true)
 #par("Entries: §, &#167;, &#167;, &hellip;, *b* <i>.")
 #v(12.75pt, weak: true)
-#par("Spans: " + strong(delta: 0, text(weight: "bold", "§")) + " " + emph(("C+" + text(fallback: false, "\u{2060}") + "+")) + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), "*b* <i>") + " " + "§" + ".")
+#par("Spans: " + strong(delta: 0, text(weight: "bold", "§")) + " " + emph(("C+" + text(fallback: false, "\u{2060}") + "+")) + " " + text(font: ("M+ 1mn", "DejaVu Sans"), fill: rgb("#b12146"), top-edge: 9.129pt, "*b* <i>") + " " + "§" + ".")
 #v(12.75pt, weak: true)
 #par("Kept literal: {co} and {co} and &#167;.")
 #v(12.75pt, weak: true)

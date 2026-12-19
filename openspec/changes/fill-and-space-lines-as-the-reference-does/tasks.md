@@ -43,7 +43,7 @@
 
 ## 2. Spacing
 
-- [ ] 2.1 Give every run of a paragraph the paragraph's deepest descent as its
+- [x] 2.1 Give every run of a paragraph the paragraph's deepest descent as its
       lower edge, and its own height less that, plus half the leading, as
       its upper edge (design D3, D4). One pass of layout; no markers, no
       second pass. Replace `larger_text_in_a_line_leaves_the_lines_evenly_apart`
@@ -68,9 +68,19 @@
       test that a paragraph of one face is byte-identical to before, and by
       the reference corpus.
 
+      Outcome: `Inline::write` writes a paragraph once to learn its faces
+      and, where they differ in reach, again with each run's edges. The
+      eight tests are in `themed_text.rs`, with
+      `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`
+      for the base theme; `line-spacing.adoc` is in the reference corpus,
+      and `text.adoc` is compared whole again. `stand-ins.adoc` is compared
+      in everything but height from its first bold paragraph down, since
+      bold Helvetica moves a first line 0.4 points. The characterisation
+      corpus is unchanged for every paragraph in one face.
+
 ## 3. Records
 
-- [ ] 3.1 Update `docs/asciidoctor-pdf-differences.md`:
+- [x] 3.1 Update `docs/asciidoctor-pdf-differences.md`:
       - remove "Lines are broken by looking at the whole paragraph", "Larger
         or smaller text in a line leaves the lines evenly apart" and "A line
         of nothing but code is as far from the next as any";
@@ -84,4 +94,11 @@
       reference breaks them, and pages by the engine's penalties. Verified by
       every test the file cites existing, and by
       `openspec validate --all --strict`.
+
+      Outcome: the three entries are gone, the approved entry carries the
+      base theme's measurements and the tests as written, and the four
+      differences 1.2 left are the only ones not decided. Every one of the
+      33 tests the file cites exists. The change and every other change
+      validate; `openspec validate --all --strict` also fails five main
+      specs, untouched here, on long requirements, as it did before.
 - [ ] 3.2 Run the gate. Verified by `scripts/ci/gate.sh` passing.

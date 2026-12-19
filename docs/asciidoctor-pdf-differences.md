@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Five at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. Four at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -469,20 +469,6 @@ before its last.
   layout engine avoids it at no other cost.
 - **Approved:** 2026-12-17. **Test:** `widow_and_orphan_avoidance_is_emitted`
 
-### Larger or smaller text in a line leaves the lines evenly apart
-
-```asciidoc
-Words and words [.big]#bigger words# and more words, over several lines.
-```
-
-- **Asciidoctor PDF:** the line with the larger text is further from the one
-  above it
-- **Ours:** every line as far from the next as in plain text
-- **Why:** even lines are what the text around has, and the larger words still
-  fit between them.
-- **Approved:** 2026-12-17. **Test:**
-  `larger_text_in_a_line_leaves_the_lines_evenly_apart`
-
 ### The first and last lines of a paragraph that mixes faces
 
 ```asciidoc
@@ -498,24 +484,24 @@ Words and words [.big]#bigger words# and more words, over several lines.
   deepest descender on its last line
 - **Ours:** every line after the first is where the reference puts it, but
   the first line's top and the last line's bottom follow the deepest
-  descent anywhere in the paragraph. Under the default theme a paragraph of
-  nothing but code is 0.95 points further from the one above, and `big`
+  descent anywhere in the paragraph, and the first line's top takes the
+  line gap of its tallest face as well. Under the default theme a paragraph
+  of nothing but code is 0.95 points further from the one above, and `big`
   text moves the paragraph's top or the next paragraph by 0.61 points, up
-  or down. A paragraph in one face, and inline code within a line of
-  prose, are not moved.
+  or down. Under the base theme a paragraph of nothing but code is 0.45
+  points further from the one above, `big` text moves the top or the next
+  paragraph by about 0.5 points, and a first line with bold Helvetica on it
+  is 0.4 points lower, bold reaching higher with its line gap. A paragraph
+  in the face of the text around it, and inline code within a line of
+  prose under the default theme, are not moved.
 - **Why:** placing those two edges exactly needs a second pass of layout.
   The user chose one pass: "We don't need to follow prawn". The
   measurements are in design D3 of `fill-and-space-lines-as-the-reference-does`.
-- **Until that change is in:** the pages follow [the entry
-  above](#larger-or-smaller-text-in-a-line-leaves-the-lines-evenly-apart)
-  and [the undecided line of
-  code](#a-line-of-nothing-but-code-is-as-far-from-the-next-as-any), which
-  the change removes.
-- **Approved:** 2026-12-19. **Test:** planned, in that change:
+- **Approved:** 2026-12-19. **Test:**
   `a_paragraph_of_nothing_but_code_is_a_little_further_from_the_one_above_than_the_reference_puts_it`,
-  `the_paragraph_after_larger_text_starts_a_little_lower_than_the_reference_puts_it`
-  and
+  `the_paragraph_after_larger_text_starts_a_little_lower_than_the_reference_puts_it`,
   `a_paragraph_with_larger_text_on_its_last_line_starts_a_little_higher_than_the_reference_puts_it`
+  and `base_theme_first_lines_are_as_far_down_as_the_specification_puts_them`
 
 ### The dots of a contents entry
 
@@ -1108,28 +1094,6 @@ The fault is the engine's (typst-pdf 0.15.1, krilla 0.8.2), not ours. The
 project waits for the engine to fix it; no issue has been filed there yet.
 
 ## Not decided yet
-
-### A line of nothing but code is as far from the next as any
-
-```asciidoc
-A plain line before.
-
-`only code here`
-
-A plain line after.
-```
-
-- **Asciidoctor PDF:** the line of code is 2.2 points closer to the one above
-  than a line of prose would be, and the line after it 1.6 points closer to it:
-  a line is as tall as the faces in it reach, and M+ 1mn reaches less far than
-  Noto Serif
-- **Ours:** every line as far from the next as in plain text, which is the rule
-  approved for [larger or smaller
-  text](#larger-or-smaller-text-in-a-line-leaves-the-lines-evenly-apart)
-- **Asked:** whether that approval covers a line in a face of the same size that
-  reaches less far. Under the base theme the line of Courier is 1.1 points
-  closer in the reference.
-
 
 ### A line the reference fills to within half a point
 

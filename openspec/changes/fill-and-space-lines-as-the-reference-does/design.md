@@ -160,6 +160,27 @@ default theme, that is:
 These are recorded in `docs/asciidoctor-pdf-differences.md` as approved on
 2026-12-19.
 
+Under the base theme, measured the same way once the rule was built (ours
+minus the reference, in points):
+
+- +0.45 above a paragraph of nothing but Courier, and nothing below it;
+- −0.52 at the top of a paragraph with `big` text below its first line,
+  +0.47 below a paragraph whose `big` text is not on its last line, and
+  +0.52 above a paragraph whose first line holds it;
+- +0.40 above a paragraph whose first line holds bold Helvetica, the whole
+  paragraph bold or a word of it. Adobe's metrics give bold Helvetica a
+  taller box than regular, so Prawn sets lines of it further apart, and so
+  does this rule; but Prawn places a first line by the ascender alone,
+  which the two share.
+
+A paragraph whose text is all in the face around it does not move, under
+either theme, and its markup is as before. Two things the prototype did not
+show were found in building it: the engine gives every line the edges of
+the paragraph's own text as well, even with none of that text on it, so the
+emitter sets those to the paragraph's depth too (otherwise a paragraph of
+nothing but code is 1.59 points too far from the next); and a paragraph's
+depth counts only the faces its text is set in.
+
 **The alternatives that were measured.** Four were built as throwaway
 prototypes in a scratch copy of this branch, none of them committed:
 
