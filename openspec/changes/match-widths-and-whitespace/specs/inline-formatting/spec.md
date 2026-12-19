@@ -1,0 +1,75 @@
+## ADDED Requirements
+
+### Requirement: Whitespace in prose is collapsed as the reference collapses it
+
+Wherever Asciidoctor PDF normalizes prose, the system SHALL set every run of
+spaces, tabs and line feeds as one space that a line may end at, inline code
+included. Text in the places it does not normalize SHALL be kept as it is:
+a quote's attribution and citation, the revision line, a contents entry, an
+image's alt text, and the labels of audio and video. A no-break space SHALL
+NOT be collapsed. Literal, listing and other verbatim blocks SHALL keep
+every space.
+
+#### Scenario: Runs of spaces
+
+- **WHEN** the paragraph `a  b    c d` is set
+- **THEN** it is set as `a b c d`, as wide as in the reference
+
+#### Scenario: Tabs
+
+- **WHEN** a paragraph has `alpha`, three tabs and `beta`
+- **THEN** it is set as `alpha beta`
+- **AND** a line may end at that space, as in the reference
+
+#### Scenario: A no-break space is not whitespace
+
+- **WHEN** `ten{nbsp}{nbsp}kilometres` is set
+- **THEN** both no-break spaces are kept
+
+#### Scenario: Verbatim text keeps its spaces
+
+- **WHEN** a listing block holds `a  b` and a literal paragraph holds `c   d`
+- **THEN** both are set with every space
+
+### Requirement: A soft hyphen is copied only where a line ends at it
+
+A soft hyphen SHALL remain a place where a line may end. Where no line ends
+at it, the text a reader copies SHALL NOT contain it. Where a line ends at
+it, the hyphen drawn SHALL be copied as one U+00AD, as in the reference.
+
+#### Scenario: A soft hyphen inside a line
+
+- **WHEN** `super&#173;cali&#173;fragilistic` is set on one line
+- **THEN** the copied text is `supercalifragilistic`
+
+#### Scenario: A line ending at a soft hyphen
+
+- **WHEN** a line ends at a soft hyphen
+- **THEN** a hyphen is drawn where the reference draws it
+- **AND** the copied text has one U+00AD there, and no other
+
+### Requirement: A word wider than its place is divided at that place's edge
+
+A word wider than the place it is set in SHALL start a line and be divided
+where the line is full, as the reference divides it. That place is the
+page's text, a list item at any level, the inside of a box, an admonition's
+text, or a description beside its term. A word continued across formatting
+SHALL be measured whole.
+
+#### Scenario: A word in a list item
+
+- **WHEN** `* x x aaaa…aaaa end` holds a word wider than the item but not
+  than the page
+- **THEN** the word starts a line and is divided at the item's right edge,
+  where the reference divides it
+
+#### Scenario: A word continued across formatting
+
+- **WHEN** a word is written as `**aaa**aaaa…` and, whole, is wider than its
+  place
+- **THEN** it is divided where the reference divides it
+
+#### Scenario: A word that fits
+
+- **WHEN** a word is narrower than its place
+- **THEN** it is not divided
