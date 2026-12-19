@@ -6,11 +6,10 @@
 //! every text, line and box has to be where it is there, to half a point, in
 //! the same typeface, size and colour.
 //!
-//! Where the two programs break a paragraph is not the same, by the user's
-//! decision, so the document of long paragraphs is compared by where its lines
-//! begin alone. Elsewhere the texts are written so that both break them in the
-//! same places, and where each line ends is compared too: that is what shows
-//! whether a block's text is justified.
+//! Both programs fill each line of a paragraph in turn, so every document,
+//! long paragraphs included, is compared by where each line begins and where
+//! it ends: that is what shows whether a block's text is justified, and that
+//! its lines hold the same words.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -291,7 +290,7 @@ fn everything_on_the_page_is_where_the_reference_has_it() {
     for entry in fs::read_dir(corpus()).expect("the corpus exists") {
         let path = entry.expect("an entry").path();
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
-        if path.extension().is_none_or(|extension| extension != "adoc") || name == LONG {
+        if path.extension().is_none_or(|extension| extension != "adoc") {
             continue;
         }
         found.extend(
@@ -302,7 +301,7 @@ fn everything_on_the_page_is_where_the_reference_has_it() {
         compared += 1;
     }
     assert!(found.is_empty(), "differences:\n{}", found.join("\n"));
-    assert!(compared >= 19, "only {compared} documents were compared");
+    assert!(compared >= 21, "only {compared} documents were compared");
 }
 
 #[test]

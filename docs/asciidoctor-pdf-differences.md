@@ -317,21 +317,6 @@ problems](#open-problems).
 - **Approved:** 2026-12-17. **Test:**
   `the_date_of_the_document_is_the_one_given_for_the_render`
 
-### Lines are broken by looking at the whole paragraph
-
-```asciidoc
-The quick brown fox jumps over the lazy dog while extraordinarily incomprehensible counterrevolutionaries deliberate unconstitutionally over institutionalization in a room with no windows and one door.
-```
-
-- **Asciidoctor PDF:** the second line ends with `in a room with no`
-- **Ours:** the second line ends with `in a room`
-- **Why:** the reference fills each line in turn. Choosing all breaks of a
-  paragraph together gives more even text. Lines, and so pages, can end
-  elsewhere.
-- **Approved:** 2026-12-17. **Test:**
-  `optimal_breaking_actually_changes_where_the_lines_break`,
-  `the_emitter_asks_for_optimal_line_breaking`
-
 ### `:title-page: false` in a book
 
 ```asciidoc

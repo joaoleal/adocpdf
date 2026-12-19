@@ -881,11 +881,10 @@ impl Emitter<'_> {
     /// the reference does none of these, and the first would let a document
     /// look different where other fonts are at hand.
     ///
-    /// `linebreaks: "optimized"` is asked for explicitly rather than being
-    /// reached by turning justification on. The engine selects its optimal
-    /// breaker only when `justify` is set and otherwise falls back to a greedy
-    /// first-fit pass, so leaving this to `justify` would mean an unjustified
-    /// document silently gets the worse algorithm.
+    /// `linebreaks: "simple"` fills each line in turn, as the reference does,
+    /// justified or not. It is asked for explicitly: left to itself, the
+    /// engine would choose its optimal breaker for justified text, which sets
+    /// different words on each line than the reference does.
     ///
     /// A space is stretched to justify a line and never shrunk, as the
     /// reference does: shrinking would fit words on a line that the reference
@@ -907,7 +906,7 @@ impl Emitter<'_> {
         );
         let _ = writeln!(
             self.out,
-            "#set par(spacing: 0pt, leading: {}, linebreaks: \"optimized\", justify: {}, \
+            "#set par(spacing: 0pt, leading: {}, linebreaks: \"simple\", justify: {}, \
              justification-limits: (spacing: (min: 100%, max: 150%)))",
             points(half_leading(&typography.text)),
             typography.alignment == Alignment::Justify,

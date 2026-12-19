@@ -164,37 +164,37 @@ fn paragraph_that_distinguishes_the_breakers() -> String {
 }
 
 #[test]
-fn the_emitter_asks_for_optimal_line_breaking() {
+fn the_emitter_asks_for_greedy_line_breaking() {
     assert!(
-        paragraph_that_distinguishes_the_breakers().contains(r#"linebreaks: "optimized""#),
-        "the engine falls back to a greedy first-fit pass unless asked otherwise"
+        paragraph_that_distinguishes_the_breakers().contains(r#"linebreaks: "simple""#),
+        "the engine would choose its optimal breaker for justified text unless asked otherwise"
     );
 }
 
 #[test]
-fn optimal_breaking_actually_changes_where_the_lines_break() {
+fn greedy_breaking_actually_changes_where_the_lines_break() {
     // Asserting the setting is present only proves we wrote it down. This
     // proves the engine acted on it: the same paragraph laid out with the
-    // greedy breaker must produce different lines.
-    let optimized = paragraph_that_distinguishes_the_breakers();
-    let simple = optimized.replace(r#""optimized""#, r#""simple""#);
+    // optimal breaker must produce different lines.
+    let simple = paragraph_that_distinguishes_the_breakers();
+    let optimized = simple.replace(r#""simple""#, r#""optimized""#);
 
-    let optimized_runs: Vec<String> = text_runs(&optimized)
+    let simple_runs: Vec<String> = text_runs(&simple)
         .into_iter()
         .map(|(text, _)| text)
         .collect();
-    let simple_runs: Vec<String> = text_runs(&simple)
+    let optimized_runs: Vec<String> = text_runs(&optimized)
         .into_iter()
         .map(|(text, _)| text)
         .collect();
 
     assert_ne!(
-        optimized_runs, simple_runs,
+        simple_runs, optimized_runs,
         "the two breakers produced identical lines, so the setting had no effect"
     );
     assert_eq!(
-        optimized_runs.concat().replace(' ', ""),
         simple_runs.concat().replace(' ', ""),
+        optimized_runs.concat().replace(' ', ""),
         "the same words must be present either way; only the breaks differ"
     );
 }

@@ -1,6 +1,6 @@
 ## 1. Breaking
 
-- [ ] 1.1 Ask the engine for the greedy breaker (design D1). Replace
+- [x] 1.1 Ask the engine for the greedy breaker (design D1). Replace
       `the_emitter_asks_for_optimal_line_breaking` and
       `optimal_breaking_actually_changes_where_the_lines_break` with these
       tests:
@@ -15,6 +15,14 @@
       differently, measured in the reference program, to the reference
       corpus. Update the characterisation expectations. Verified by those
       tests, and by `everything_on_the_page_is_where_the_reference_has_it`.
+
+      Outcome: the page asks for `linebreaks: "simple"`. The fox paragraph
+      no longer tells the breakers apart once the stand-in fonts are whole,
+      so the test also sets a second paragraph, whose first line the
+      optimal breaker ends a word early; it fails under that breaker.
+      `filled-lines.adoc`, six paragraphs the breakers set differently and
+      the fox, is in the reference corpus and matches. `long-text` is now
+      compared whole and matches too.
 - [ ] 1.2 Match the reference's break opportunities (design D2). Set a corpus
       of URLs, paths, dashes, `?` and `!` between words, CJK text and a word
       longer than a line in both programs. Hold text together, or add a

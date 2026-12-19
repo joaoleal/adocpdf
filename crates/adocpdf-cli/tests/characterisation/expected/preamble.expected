@@ -3,7 +3,7 @@
 #set strong(delta: 0)
 #show regex("\u{b7}{2,}"): set text(lang: "zh", region: "TW")
 #set text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, fallback: false, ligatures: false, overhang: false, hyphenate: false, costs: (orphan: 100%, widow: 100%))
-#set par(spacing: 0pt, leading: 0.75pt, linebreaks: "optimized", justify: true, justification-limits: (spacing: (min: 100%, max: 150%)))
+#set par(spacing: 0pt, leading: 0.75pt, linebreaks: "simple", justify: true, justification-limits: (spacing: (min: 100%, max: 150%)))
 #set align(left)
 #let folio(at) = {
   let first = 1 + 0
