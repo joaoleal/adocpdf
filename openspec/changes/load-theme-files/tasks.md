@@ -173,4 +173,5 @@ own theme needs.
       `pdf-fontsdir` in either order, give the same colour and typeface in
       both programs. Before, ours used the default theme for the first two
       and stopped on the third.
-- [ ] 7.2 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 7.2 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed on 2026-12-19.
