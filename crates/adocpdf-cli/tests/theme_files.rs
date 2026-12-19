@@ -72,10 +72,15 @@ impl Project {
     }
 
     fn render(&self, extra: &[&str]) -> Rendered {
+        self.render_document("doc.adoc", extra)
+    }
+
+    /// Renders `document`, a path within the project, from the project root.
+    fn render_document(&self, document: &str, extra: &[&str]) -> Rendered {
         let output_path = self.root.join("out.pdf");
         drop(fs::remove_file(&output_path));
         let output: Output = Command::new(env!("CARGO_BIN_EXE_adocpdf"))
-            .arg(self.root.join("doc.adoc"))
+            .arg(self.root.join(document))
             .arg(&output_path)
             .args(["--date", DATE])
             .args(extra)
@@ -233,6 +238,28 @@ fn a_theme_file_named_on_the_command_line_is_read() {
             .faces()
             .iter()
             .any(|face| face.starts_with("AdocpdfMono"))
+    );
+}
+
+#[test]
+fn a_theme_file_is_looked_for_beside_the_document_not_where_the_program_runs() {
+    let project = Project::new()
+        .with("look.yml", "base:\n  font-family: Courier\n")
+        .with("sub/look.yml", "base:\n  font-family: Helvetica\n")
+        .with("sub/book.adoc", &document(":pdf-theme: look.yml"));
+
+    let root = project.root.to_str().unwrap().to_owned();
+    let rendered = project.render_document("sub/book.adoc", &["--project-root", &root]);
+
+    rendered.succeeded();
+    let faces = rendered.faces();
+    assert!(
+        faces.iter().any(|face| face.starts_with("AdocpdfSans")),
+        "{faces:?}"
+    );
+    assert!(
+        !faces.iter().any(|face| face.starts_with("AdocpdfMono")),
+        "{faces:?}"
     );
 }
 

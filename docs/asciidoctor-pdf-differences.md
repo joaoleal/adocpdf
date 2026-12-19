@@ -14,7 +14,7 @@ about most of what it ignores.
 |---|---|
 | [Kept on purpose](#kept-on-purpose) | Differences the user has approved, and nothing else. Each names the test that pins it, or says that there is none. |
 | [Open problems](#open-problems) | Defects and missing work. **None of these is accepted.** |
-| [Not decided yet](#not-decided-yet) | Differences the user has not been asked about. None at present. |
+| [Not decided yet](#not-decided-yet) | Differences waiting for the user's decision. One at present. |
 
 A change that adds, removes or alters a difference updates this file. Only the
 user can move one to the first section.
@@ -531,6 +531,141 @@ Inside, over a page's end.
   where the two edges meet.
 - **Approved:** 2026-12-17. **Test:** none
 
+### A theme value that means nothing keeps the one inherited
+
+```yaml
+extends: default
+base:
+  font-size: abc
+```
+
+- **Asciidoctor PDF:** says nothing, and the body text is gone: the page has
+  the title and no more. A variable that does not exist, `font-size: $nope`,
+  does the same, with a warning that names it.
+- **Ours:** the key is reported with its file and line, and the text is set at
+  the size the default theme gives it, 10.5 points
+- **Why:** a mistake in a theme should be found, not printed as an empty page.
+- **Approved:** 2026-12-17. **Test:**
+  `a_value_that_means_nothing_is_named_and_the_theme_keeps_its_own`,
+  `what_an_author_s_theme_asks_for_in_vain_is_reported_with_its_place`
+
+### Helvetica, Times and Courier are embedded stand-ins
+
+```yaml
+extends: default
+base:
+  font-family: Helvetica
+```
+
+- **Asciidoctor PDF:** names Helvetica in the PDF without embedding it, and the
+  reader supplies it
+- **Ours:** embeds `AdocpdfSans`, a cut of Liberation Sans with Helvetica's
+  width for every character, Adobe's kerning and Adobe's height of a line;
+  Times and Courier the same, from Liberation Serif and Mono. Text stands and
+  breaks where the reference has it. The shapes of the letters are
+  Liberation's.
+- **Why:** the layout engine sets only text whose font it holds. Liberation is
+  free to ship; the fonts it stands in for are not.
+- **Approved:** 2026-12-17. **Test:**
+  `helvetica_needs_no_catalog_and_is_set_in_its_stand_in`,
+  `each_character_is_exactly_as_wide_as_adobe_says`, and the document
+  `stand-ins` of `everything_on_the_page_is_where_the_reference_has_it`
+
+### Characters Helvetica, Times and Courier lack are printed
+
+```asciidoc
+Some body text → ✓ ★ here.
+```
+
+with `base: {font-family: Helvetica}`.
+
+- **Asciidoctor PDF:** `Some body text ¬ ¬ ¬ here.`, and a warning for each
+- **Ours:** `Some body text → ✓ ★ here.`, the three from DejaVu Sans, which
+  stands behind every typeface. A character that no font has is reported once,
+  where it first appears.
+- **Why:** the character the author wrote is worth more than a placeholder.
+- **Approved:** 2026-12-17. **Test:**
+  `a_character_no_typeface_has_is_reported_where_the_source_first_has_it`,
+  `what_no_typeface_has_is_named_once_and_in_order`
+
+### Symbol and ZapfDingbats are reported
+
+```yaml
+extends: default
+base:
+  font-family: Symbol
+```
+
+- **Asciidoctor PDF:** sets the text in the PDF's own Symbol font, so `Doc`
+  prints as `∆οχ`
+- **Ours:** the key is reported, and the text keeps the family it had
+- **Why:** no stand-in ships for these two, whose characters are symbols in
+  the places of letters; text set in one is not the text the author wrote.
+- **Approved:** 2026-12-17. **Test:**
+  `symbol_is_reported_and_the_text_keeps_the_family_it_had`
+
+### A theme file is looked for beside the document
+
+```asciidoc
+= Doc
+:pdf-theme: red-theme.yml
+```
+
+saved as `sub/book.adoc`, with a `red-theme.yml` both in `sub` and in the
+directory above, and run from that directory.
+
+- **Asciidoctor PDF:** takes the `red-theme.yml` of the directory it runs in
+- **Ours:** takes `sub/red-theme.yml`, beside the document
+- **Why:** the same command gives the same PDF wherever it is run from.
+- **Approved:** 2026-12-17. **Test:**
+  `a_theme_file_is_looked_for_beside_the_document_not_where_the_program_runs`
+
+### A theme or a font outside the project root stops the render
+
+```asciidoc
+:pdf-themesdir: /usr/share/themes
+```
+
+- **Asciidoctor PDF:** reads the file
+- **Ours:** no PDF; the path, and who asked for it, are reported. A link that
+  leads out of the root is judged where it leads. `--project-root` widens the
+  root.
+- **Why:** a document does not read what its author did not hand over, which is
+  the rule for every file it names.
+- **Approved:** 2026-12-17. **Test:**
+  `a_theme_file_outside_the_root_stops_the_render`,
+  `a_theme_named_on_the_command_line_outside_the_root_is_refused`,
+  `a_font_through_a_link_out_of_the_root_is_refused`
+
+### Theme files and fonts have size limits
+
+A theme file over 1 MiB, or fonts beyond the limits in
+[theming.md](theming.md#limits).
+
+- **Asciidoctor PDF:** reads them, whatever their size
+- **Ours:** no PDF; the file and the limit are reported
+- **Why:** a document should not be able to make the program read without end.
+- **Approved:** 2026-12-17. **Test:** `a_file_outside_the_root_or_too_large_stops`,
+  `fonts_over_the_limit_stop`, `all_fonts_together_have_a_limit`
+
+### The fallback fonts are not in the WASM module
+
+```asciidoc
+= Doc
+:pdf-theme: default-with-font-fallbacks
+
+日本
+```
+
+- **Asciidoctor PDF:** `日本`, in M+ 1p
+- **Ours:** the same from the program. A build without the `fallback-fonts`
+  feature, as the WASM module is to be, has no fallback fonts: it reports the
+  two characters and prints what the default theme prints.
+- **Why:** the fallback fonts are 2 MB, which every user of the module would
+  download.
+- **Approved:** 2026-12-17. **Test:**
+  `japanese_is_printed_with_the_fallback_fonts_and_reported_without_them`
+
 ## Open problems
 
 None of these is an accepted difference. Each is to be fixed, here or in the
@@ -589,10 +724,73 @@ and the missing content of lists and captions.
 |---|---|
 | `fix-callouts-and-list-markers` | callouts print as plain digits, and their list has bullets; numerals and bullets do not change with depth; numeral styles, negative and reversed counts; `[ordered]` and `[unordered]` description lists; text that runs off the page; a verse line that begins with formatting is joined to the one before, and indents and tabs of a verse are lost |
 | `fix-captions-titles-and-outline` | captions and their numbers; the lead paragraph of a preamble; formatting in the titles of the preface and the contents; the outline's title, depth and open entries; how the PDF opens |
-| `load-theme-files` | theme files, an author's fonts, the attributes that choose a theme |
 | `match-default-page-and-text` | typeface, colours and spacing; the title page; the footer's rule; the abstract, the lead paragraph, captions, contents and inline code; four page attributes |
 | `match-default-blocks` | admonitions, description lists, quotations, verses, code, examples, sidebars, lists and thematic breaks; `%autofit` |
 | `theme-running-content` | what headers and footers say; `noheader`, `pdf-folio-placement`; columns, side margins, indented sections, breaks before parts and chapters |
+
+### Theme keys that wait for a construct
+
+Asciidoctor PDF's themes have keys for tables, headers and footers, images,
+footnotes, the index, source highlighting and more that are read here and
+change nothing yet. A theme that sets one is told so, key by key; the PDF lacks
+what the key would style. [theming.md](theming.md#every-key) lists every key,
+and names the change that brings each.
+
+### A font style of the catalog's own
+
+```yaml
+font:
+  catalog:
+    Brand:
+      normal: brand-regular.ttf
+      light: brand-light.ttf
+base:
+  font-style: light
+```
+
+Asciidoctor PDF sets the text in `brand-light.ttf`: a catalog may name any
+style. Here only `normal`, `bold`, `italic` and `bold_italic` are known; the
+others are reported and the text keeps its style. Found in the RISC-V
+documentation's theme.
+
+### Middle dots side by side are narrower
+
+```asciidoc
+a·····b
+```
+
+Asciidoctor PDF gives each dot its full width. The layout engine takes `·`
+for the punctuation of Chinese and Japanese, and narrows each of two side by
+side: in Helvetica five dots are 10.9 points wide at 12 points, not 16.7. One
+dot alone is as wide as in the reference.
+
+### The base theme's footer is lower
+
+```asciidoc
+= Doc
+:pdf-theme: base
+
+a
+```
+
+The page number is 4.5 points lower than in Asciidoctor PDF (831.75 against
+827.28 from the top of an A4 page). The base theme centres its footer, which
+the default theme does not, and a footer in Helvetica is centred in the
+reference by Adobe's metrics, whose descender Prawn counts as positive. The
+other themes that ship place their footers at the top and are not affected.
+
+### `backend-pdf` is not set
+
+```asciidoc
+ifdef::backend-pdf[]
+Only in the PDF.
+endif::[]
+```
+
+Asciidoctor PDF prints the line: it sets `backend-pdf` and the `filetype`
+`pdf`, and keeps `basebackend-html`. Here the parser's `backend-html5` stands,
+and the line is left out. Published documents use the condition to keep text
+for print only.
 
 ### The local time is always midnight
 
@@ -743,4 +941,23 @@ a
 
 ## Not decided yet
 
-Nothing is waiting for a decision.
+### A line of nothing but code is as far from the next as any
+
+```asciidoc
+A plain line before.
+
+`only code here`
+
+A plain line after.
+```
+
+- **Asciidoctor PDF:** the line of code is 2.2 points closer to the one above
+  than a line of prose would be, and the line after it 1.6 points closer to it:
+  a line is as tall as the faces in it reach, and M+ 1mn reaches less far than
+  Noto Serif
+- **Ours:** every line as far from the next as in plain text, which is the rule
+  approved for [larger or smaller
+  text](#larger-or-smaller-text-in-a-line-leaves-the-lines-evenly-apart)
+- **Asked:** whether that approval covers a line in a face of the same size that
+  reaches less far. Under the base theme the line of Courier is 1.1 points
+  closer in the reference.
