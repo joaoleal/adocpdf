@@ -308,4 +308,6 @@ The user decided these on 2026-12-19 (design D11).
       failing first.
       Outcome, 2026-12-20: every piece after the first is written as
       inside a word, so only the first letter is a capital.
-- [ ] 7.7 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 7.7 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed on 2026-12-20, at 98.03% line coverage,
+      regions 97.41%, functions 97.38%.
