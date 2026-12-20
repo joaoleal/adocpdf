@@ -1630,8 +1630,9 @@ impl<'r> Mapper<'r> {
         // characters, so every space and newline in it is one the author typed.
         // Paragraphs are filled instead — see `inline`.
         let mapped = map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements);
+        // The parser takes the blank lines off its ends, those a mark left
+        // blank included (asciidoc-parser#1595).
         let text = self.reading.without_marks(mapped.text.plain_text());
-        let text = without_blank_ends(&text).to_owned();
         self.text = self.text.saturating_add(text.len());
         text
     }
@@ -1816,16 +1817,6 @@ fn without_marks(text: InlineText, reading: &Reading<'_>) -> InlineText {
             .map(|node| clean(node, reading))
             .collect(),
     )
-}
-
-/// The text without the blank lines it begins and ends with.
-fn without_blank_ends(mut text: &str) -> &str {
-    while let Some((first, rest)) = text.split_once('\n')
-        && first.trim_end().is_empty()
-    {
-        text = rest;
-    }
-    text.trim_end()
 }
 
 /// Whether a block is a section, and not only a heading.
