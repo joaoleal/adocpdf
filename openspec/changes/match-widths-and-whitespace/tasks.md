@@ -219,3 +219,17 @@ The user decided these on 2026-12-19 (design D11).
 
       Outcome, 2026-12-19: all eighteen jobs passed. Line coverage is
       98.01%, regions 97.39%, functions 97.41%.
+
+## 5. Found in the third review
+
+- [ ] 5.1 Divide a first word wider than its line between grapheme
+      clusters, not between code points, with Typst's `Str::clusters()`,
+      so no character is cut in two. No new dependency. Asciidoctor PDF
+      2.3.24 divides by code point (Prawn's `wrap_by_char`), and can cut
+      inside a family emoji or `कि`; the user approved the difference on
+      2026-12-20. Verified by tests, failing first, of `e` with U+0301, a
+      family emoji, a flag and `कि`.
+- [ ] 5.2 Record the difference, and add to the open problems that a
+      character no typeface has counts as no width, so a word of them
+      runs past the margin.
+- [ ] 5.3 Run `scripts/ci/gate.sh`. Verified by it passing.

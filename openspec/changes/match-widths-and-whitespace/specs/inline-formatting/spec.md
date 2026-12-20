@@ -73,3 +73,11 @@ SHALL be measured whole.
 
 - **WHEN** a word is narrower than its place
 - **THEN** it is not divided
+
+#### Scenario: A word of characters made of several code points
+
+- **WHEN** a first line with a style of its own begins with a word wider than
+  the line, made of `e` with a combining acute, a family emoji joined by
+  zero-width joiners, a flag, or the Devanagari `कि`
+- **THEN** the word is divided only between characters, never inside one, and
+  each character is shaped and copied whole
