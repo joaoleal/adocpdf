@@ -266,4 +266,5 @@ The user decided these on 2026-12-19 (design D11).
       with U+093F, and of Thai with U+0E34. The list in `breaks.rs` gives
       way to the clusters in both places it was used: where a wide word
       is cut, and where the engine may end a line.
-- [ ] 6.5 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 6.5 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed on 2026-12-20, at 97.36% line coverage.

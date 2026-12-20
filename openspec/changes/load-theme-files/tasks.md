@@ -248,4 +248,5 @@ own theme needs.
       child's meaningless value. Verified by tests, failing first: a
       parent's `font-color: ~` and a child's `zzz`, and a parent's
       `hyphens: ~` and a child's `en-GB`.
-- [ ] 10.3 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 10.3 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed on 2026-12-20, at 97.36% line coverage.
