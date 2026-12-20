@@ -16,7 +16,7 @@ use adocpdf_domain::limits::{ThemeLimits, raise};
 
 use crate::arithmetic::points;
 use crate::page::four;
-use crate::settings::{Place, Settings};
+use crate::settings::{Place, Setting, Settings};
 use crate::value::Value;
 
 /// A key whose value means nothing for what it sets.
@@ -131,13 +131,13 @@ impl<'a> Reader<'a> {
                 place: setting.place.clone(),
             });
         }
-        setting.earlier.iter().rev().find_map(read)
+        before(setting).find_map(read)
     }
 
     /// What `key` had before its value, as `read` understands it: the latest
     /// earlier value that means something.
     pub(crate) fn inherited<T>(&self, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<T> {
-        self.settings.get(key)?.earlier.iter().rev().find_map(read)
+        before(self.settings.get(key)?).find_map(read)
     }
 
     /// Reports `key` for `why`, though what it has is taken.
@@ -179,10 +179,7 @@ impl<'a> Reader<'a> {
             place: setting.place.clone(),
         });
         drop(meaningless);
-        setting
-            .earlier
-            .iter()
-            .rev()
+        before(setting)
             .map(Value::to_text)
             .find(|text| text.chars().count() <= most)
     }
@@ -412,6 +409,17 @@ fn word(value: &Value) -> Option<&str> {
         Value::Text(text) => Some(text),
         _ => None,
     }
+}
+
+/// What `setting` had before, the latest first, as far as a `~`: a key a
+/// parent theme left empty keeps nothing older, so a value that means
+/// nothing after it leaves the key empty too.
+fn before(setting: &Setting) -> impl Iterator<Item = &Value> {
+    setting
+        .earlier
+        .iter()
+        .rev()
+        .take_while(|value| **value != Value::Null)
 }
 
 /// A number of points, whether calculated or still with its unit.

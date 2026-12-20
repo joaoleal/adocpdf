@@ -864,12 +864,12 @@ mod tests {
         assert_eq!(look.thematic_break.padding.top, pt(1.0));
     }
 
-    /// The theme the default makes with each of `files` read after it, as
-    /// `parent-theme.yml` and then `my-theme.yml`, for a document in
-    /// `language`, and what is reported of it.
+    /// The theme the default makes with each of `files` read after it, the
+    /// last as `my-theme.yml` and those before it as its parents, for a
+    /// document in `language`, and what is reported of it.
     fn after(files: &[&str], language: Option<&str>) -> (Theme, Vec<Meaningless>) {
         let mut settings = library::settings("default").unwrap();
-        let names = ["parent-theme.yml", "my-theme.yml"];
+        let names = ["grandparent-theme.yml", "parent-theme.yml", "my-theme.yml"];
         for (file, name) in files.iter().zip(&names[names.len() - files.len()..]) {
             settings
                 .read(
@@ -921,6 +921,30 @@ mod tests {
         );
         assert!((theme.typography().text.size.points() - 12.0).abs() < 1e-9);
         assert_eq!(places(&reported), [("base_font_size", "my-theme.yml", 2)]);
+    }
+
+    #[test]
+    fn a_value_that_means_nothing_after_a_parent_s_null_keeps_the_null() {
+        let (parent, _) = after(&["base:\n  font-color: ~\n"], None);
+        let (theme, reported) = after(
+            &["base:\n  font-color: ~\n", "base:\n  font-color: zzz\n"],
+            None,
+        );
+        assert_eq!(
+            theme.typography().text.color,
+            parent.typography().text.color
+        );
+        assert_eq!(places(&reported), [("base_font_color", "my-theme.yml", 2)]);
+
+        let (theme, _) = after(
+            &[
+                "base:\n  hyphens: de\n",
+                "base:\n  hyphens: ~\n",
+                "base:\n  hyphens: en-GB\n",
+            ],
+            None,
+        );
+        assert_eq!(language_of(&theme), None);
     }
 
     #[test]

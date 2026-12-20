@@ -234,12 +234,15 @@ own theme needs.
 
 ## 10. Found in the fourth review
 
-- [ ] 10.1 Pin that `:pdf-theme: {docdir}/themes/custom`, a name and not
+- [x] 10.1 Pin that `:pdf-theme: {docdir}/themes/custom`, a name and not
       a file, is reported and the default theme used. Asciidoctor PDF
       2.3.24 joins the name onto the themes directory with `File.join`
       (`theme_loader.rb` line 60), finds no file, reports it and uses the
       default theme. Ours already does the same. Verified by a test.
-- [ ] 10.2 Stop the search for the value a key had before at the first
+      Outcome, 2026-12-20: the reference, rendered, reports
+      `.../data/themes/w/themes/custom-theme.yml` and uses the default
+      theme, with or without `pdf-themesdir`. The test passed as written.
+- [x] 10.2 Stop the search for the value a key had before at the first
       `~`: a value that means nothing after a parent's `~` keeps that `~`.
       Asciidoctor PDF draws a `~` colour as black, and stops on the
       child's meaningless value. Verified by tests, failing first: a

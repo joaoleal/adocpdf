@@ -272,6 +272,33 @@ fn the_document_s_directory_in_its_theme_s_path_is_where_the_theme_is() {
 }
 
 #[test]
+fn a_theme_s_name_with_the_document_s_directory_is_not_found_as_in_the_reference() {
+    let project = Project::new()
+        .with("themes/custom-theme.yml", BRAND)
+        .with_fonts("themes")
+        .with("doc.adoc", &document(":pdf-theme: {docdir}/themes/custom"));
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    assert!(
+        rendered
+            .report
+            .contains(r#"attribute "pdf-theme" with value "{docdir}/themes/custom""#),
+        "{}",
+        rendered.report
+    );
+    assert!(
+        !rendered
+            .faces()
+            .iter()
+            .any(|face| face.starts_with("AdocpdfMono")),
+        "{:?}",
+        rendered.faces()
+    );
+}
+
+#[test]
 fn a_theme_s_path_with_the_document_s_directory_is_not_in_the_themes_directory() {
     // The path is absolute in the reference, so the themes directory, which
     // a name is looked for in, does not apply to it.
