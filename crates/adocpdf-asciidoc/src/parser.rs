@@ -52,7 +52,7 @@ use asciidoc_parser::blocks::{
 use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
 use asciidoc_parser::parser::ModificationContext;
-use asciidoc_parser::warnings::WarningType;
+use asciidoc_parser::warnings::WarningKind;
 use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
 use crate::attributes::{Attributes, leading_number, name_of};
@@ -407,7 +407,7 @@ pub(crate) fn baseline_value(parser: &Parser, name: &str) -> Option<usize> {
     if !parser.is_attribute_set(name) {
         return None;
     }
-    Some(match parser.attribute_value(name) {
+    Some(match &*parser.attribute_value(name) {
         InterpretedValue::Value(value) => value.len(),
         _ => 0,
     })
@@ -625,7 +625,7 @@ impl<'r> Mapper<'r> {
             .collect();
         let mut referred: BTreeMap<_, usize> = BTreeMap::new();
         for warning in parsed.warnings() {
-            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.kind {
+            if let WarningKind::SkippingReferenceToMissingAttribute { name, .. } = &warning.kind {
                 let start = location_of(warning.location);
                 if name == "docdir" && places.contains(&start.line) {
                     continue;
@@ -637,9 +637,9 @@ impl<'r> Mapper<'r> {
                     format!("reference to attribute {name:?}, which is not set"),
                     location,
                 ));
-            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.kind {
+            } else if let WarningKind::MaxBlockNestingExceeded { limit, .. } = &warning.kind {
                 self.skipped.push(SkippedConstruct::in_document(
-                    format!("what is inside more than {depth} blocks"),
+                    format!("what is inside more than {limit} blocks"),
                     location_of(warning.location),
                 ));
             }
@@ -991,10 +991,10 @@ impl<'r> Mapper<'r> {
             SourceBlock::CompoundDelimited(compound) => self.container(compound, block),
 
             SourceBlock::Break(source_break) => {
-                let kind = match source_break.type_() {
+                let kind = match source_break.kind() {
                     BreakType::Page => BreakKind::Page,
                     BreakType::Thematic => BreakKind::Thematic,
-                    // A kind of break added upstream after 0.32: reported, so
+                    // A kind of break added upstream after 0.33: reported, so
                     // that it is not lost without a trace.
                     _ => {
                         self.skip("break".to_owned(), block.span());
@@ -1512,7 +1512,7 @@ impl<'r> Mapper<'r> {
     ) -> Vec<Block> {
         {
             {
-                let kind = match quote.type_() {
+                let kind = match quote.kind() {
                     SourceQuoteType::Verse => QuotationKind::Verse,
                     SourceQuoteType::Quote => QuotationKind::Quote,
                 };
@@ -1638,7 +1638,7 @@ impl<'r> Mapper<'r> {
 
     /// Maps a list and its items.
     fn list(&mut self, list: &SourceList<'_>, block: &SourceBlock<'_>) -> Vec<Block> {
-        let kind = match list.type_() {
+        let kind = match list.kind() {
             SourceListType::Ordered => ListKind::Ordered,
             SourceListType::Description => ListKind::Description,
             // A callout list belongs with the callouts it explains, which are
@@ -1954,7 +1954,7 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
             style,
             "source" | "listing" | "literal" | "pass" | "stem" | "latexmath" | "asciimath"
         ),
-        SourceBlock::Quote(quote) => style == quote.type_().as_str(),
+        SourceBlock::Quote(quote) => style == quote.kind().as_str(),
         SourceBlock::CompoundDelimited(compound) => {
             let kind = match compound.context_kind() {
                 CompoundDelimitedContext::Example => "example",

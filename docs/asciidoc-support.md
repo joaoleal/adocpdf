@@ -17,7 +17,7 @@ code delivers is worse than no document, so the promise is tested.
 
 | Column | Meaning |
 |---|---|
-| **Parser** | Whether `asciidoc-parser` 0.32.0 supports it. It supports nearly everything: its conformance suite mirrors the official language documentation across all sixteen chapters. A gap below is almost always a *rendering* gap. |
+| **Parser** | Whether `asciidoc-parser` 0.33.0 supports it. It supports nearly everything: its conformance suite mirrors the official language documentation across all sixteen chapters. A gap below is almost always a *rendering* gap. |
 | **Status** | `honoured` — rendered. `partial` — rendered incompletely, with what is missing named. `scheduled` — reported as skipped, and planned. `never` — reported as skipped, and not planned, with a reason. |
 | **Tier** | Which change honours it. Tiers 1 and 2 are done. |
 | **Sample** | Minimal source proving the claim, with `\n` for a line break. Required for `honoured` and `partial`; `—` otherwise. |

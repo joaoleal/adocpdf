@@ -34,7 +34,7 @@ use asciidoc_parser::document::InterpretedValue;
 use asciidoc_parser::inlines::Callout;
 use asciidoc_parser::inlines::{
     Anchor, CharRef, Footnote, Image, IndexTerm, InlineNode as ParsedNode, RawOrigin, Ref,
-    RefVariant, Stem, StyleVariant, Styled, UiKind,
+    RefVariant, Stem, StyleVariant, Styled, Ui, UiKind,
 };
 use asciidoc_parser::parser::{
     CharacterReplacementType, InlineRenderer, RenderContext, SpecialCharacter, XrefRenderParams,
@@ -96,7 +96,7 @@ pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> Decoded
 
 /// Maps the inline nodes of a block that may have chosen its substitutions.
 ///
-/// Every parser node kind 0.32 has is matched by name. Upstream marks the
+/// Every parser node kind 0.33 has is matched by name. Upstream marks the
 /// enum `#[non_exhaustive]`, so a kind added later cannot fail to compile
 /// here; it reaches a catch-all arm that keeps its source as text and reports
 /// it, so that it is never silently dropped or wrongly mapped.
@@ -189,7 +189,7 @@ fn may_be_document_defined(source: &str) -> bool {
         || source.contains('{'),
         |name| {
             !matches!(
-                Parser::default().attribute_value(name),
+                &*Parser::default().attribute_value(name),
                 InterpretedValue::Value(value) if value.contains('&')
             )
         },
@@ -305,7 +305,9 @@ impl Builder {
                 self.text(&resolve_references(value));
             }
             ParsedNode::Text { value, .. } => self.text(value),
-            ParsedNode::CharRef { value, location } => self.char_ref(value, location.data()),
+            ParsedNode::CharRef {
+                value, location, ..
+            } => self.char_ref(value, location.data()),
             ParsedNode::Raw { value, origin, .. } => match origin {
                 RawOrigin::Passthrough(passthrough) => match &passthrough.source_text {
                     // A passthrough naming its own substitutions. Its value was
@@ -316,7 +318,10 @@ impl Builder {
                     }
                     None => self.text(value),
                 },
-                RawOrigin::Substitution => self.text(value),
+                // Raw output a substitution produced, and, as upstream advises,
+                // raw output of an origin added after 0.33: either way it is
+                // text, and reaches the model as text.
+                _ => self.text(value),
             },
             ParsedNode::Styled(styled) => self.styled(styled),
             ParsedNode::Ref(reference) => self.reference(reference),
@@ -338,11 +343,12 @@ impl Builder {
                     menu,
                     submenus,
                     item,
+                    ..
                 } => self.unsupported_output(
                     "menu selection",
                     &menu_path(menu, submenus, item.as_deref()),
                 ),
-                // A kind added upstream after 0.32: its source is kept as text,
+                // A kind added upstream after 0.33: its source is kept as text,
                 // and it is named, so that nothing is lost without a trace.
                 _ => self.unsupported_text("user interface macro", node.span().data()),
             },
@@ -369,7 +375,7 @@ impl Builder {
                 self.flush();
                 self.push_node(InlineNode::LineBreak);
             }
-            // A node kind added upstream after 0.32. The compiler cannot point
+            // A node kind added upstream after 0.33. The compiler cannot point
             // it out, because the enum is `#[non_exhaustive]`, so it is kept
             // as the text the author wrote and named in the report. The
             // release notes of each upgrade are where a new kind is found.
@@ -432,7 +438,7 @@ impl Builder {
                 self.nodes(&styled.children);
                 None
             }
-            // A presentation added upstream after 0.32: its text is kept, and
+            // A presentation added upstream after 0.33: its text is kept, and
             // the span is named.
             _ => {
                 self.unsupported_nodes("span style", &styled.children);
@@ -954,15 +960,20 @@ fn push_lines(text: &str, nodes: &mut Vec<InlineNode>) {
 
 /// Renders inline content as the plain text a reader would see.
 ///
-/// Registered with the parser for the two reads that have no tree — a quote's
-/// attribution and citation title. Every method is overridden, and none may
-/// fall through to the inherited default: those defaults emit HTML, and
-/// `image_uri` may read the file a document names.
+/// Registered with the parser for the reads that have no tree: author names
+/// and addresses, and a title set with `:doctitle:`. Every method is
+/// overridden, and none may fall through to the inherited default: those
+/// defaults emit HTML, and `image_uri` may read the file a document names.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlainTextRenderer;
 
 impl InlineRenderer for PlainTextRenderer {
-    fn render_special_character(&self, type_: SpecialCharacter, dest: &mut String) {
+    fn render_special_character(
+        &self,
+        type_: SpecialCharacter,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         dest.push(match type_ {
             SpecialCharacter::Lt => '<',
             SpecialCharacter::Gt => '>',
@@ -970,7 +981,13 @@ impl InlineRenderer for PlainTextRenderer {
         });
     }
 
-    fn render_styled(&self, styled: &Styled<'_>, body: &str, dest: &mut String) {
+    fn render_styled(
+        &self,
+        styled: &Styled<'_>,
+        body: &str,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         match styled.variant {
             StyleVariant::DoubleQuote => {
                 dest.push('\u{201c}');
@@ -989,11 +1006,16 @@ impl InlineRenderer for PlainTextRenderer {
     }
 
     /// Mathematical notation is its expression, as the mapper keeps it.
-    fn render_stem(&self, stem: &Stem<'_>, dest: &mut String) {
+    fn render_stem(&self, stem: &Stem<'_>, _context: &RenderContext, dest: &mut String) {
         dest.push_str(&stem.value);
     }
 
-    fn render_character_replacement(&self, type_: CharacterReplacementType, dest: &mut String) {
+    fn render_character_replacement(
+        &self,
+        type_: CharacterReplacementType,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         match type_ {
             CharacterReplacementType::Copyright => dest.push('\u{a9}'),
             CharacterReplacementType::Registered => dest.push('\u{ae}'),
@@ -1011,13 +1033,13 @@ impl InlineRenderer for PlainTextRenderer {
             CharacterReplacementType::CharacterReference(name) => {
                 resolve_character_reference(&name, dest);
             }
-            // A replacement added upstream after 0.32 writes nothing rather
+            // A replacement added upstream after 0.33 writes nothing rather
             // than the HTML the inherited default would.
             _ => {}
         }
     }
 
-    fn render_line_break(&self, dest: &mut String) {
+    fn render_line_break(&self, _context: &RenderContext, dest: &mut String) {
         dest.push('\n');
     }
 
@@ -1028,8 +1050,8 @@ impl InlineRenderer for PlainTextRenderer {
     fn image_uri(
         &self,
         target_image_path: &str,
-        _context: &RenderContext,
         _asset_dir_key: Option<&str>,
+        _context: &RenderContext,
     ) -> String {
         // Overridden to keep the inherited implementation away from the disk:
         // it may embed the file's bytes as a data URI.
@@ -1044,7 +1066,13 @@ impl InlineRenderer for PlainTextRenderer {
         name.to_owned()
     }
 
-    fn render_link(&self, link: &Ref<'_>, link_text: &str, dest: &mut String) {
+    fn render_link(
+        &self,
+        link: &Ref<'_>,
+        link_text: &str,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         if link_text.is_empty() {
             dest.push_str(&breakable_uri(&link.target));
         } else {
@@ -1053,9 +1081,21 @@ impl InlineRenderer for PlainTextRenderer {
     }
 
     /// An anchor marks a place: it has nothing for a reader to see.
-    fn render_anchor(&self, _anchor: &Anchor<'_>, _reftext: Option<&str>, _dest: &mut String) {}
+    fn render_anchor(
+        &self,
+        _anchor: &Anchor<'_>,
+        _reftext: Option<&str>,
+        _context: &RenderContext,
+        _dest: &mut String,
+    ) {
+    }
 
-    fn render_xref(&self, params: &XrefRenderParams<'_>, dest: &mut String) {
+    fn render_xref(
+        &self,
+        params: &XrefRenderParams<'_>,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         dest.push_str(params.provided_text.unwrap_or(params.target));
     }
 
@@ -1067,31 +1107,33 @@ impl InlineRenderer for PlainTextRenderer {
         &self,
         _index_term: &IndexTerm<'_>,
         visible_term: Option<&str>,
+        _context: &RenderContext,
         dest: &mut String,
     ) {
         dest.push_str(visible_term.unwrap_or_default());
     }
 
-    fn render_button(&self, text: &str, dest: &mut String) {
-        dest.push_str(text);
+    fn render_ui(&self, ui: &Ui<'_>, _context: &RenderContext, dest: &mut String) {
+        match &ui.kind {
+            UiKind::Button(text) => dest.push_str(text),
+            UiKind::Keyboard(keys) => dest.push_str(&join(keys, "+")),
+            UiKind::Menu {
+                menu,
+                submenus,
+                item,
+                ..
+            } => dest.push_str(&menu_path(menu, submenus, item.as_deref())),
+            // A kind added upstream is the text the author typed.
+            _ => dest.push_str(ui.span().data()),
+        }
     }
 
-    fn render_keyboard(&self, keys: &[CowStr<'_>], dest: &mut String) {
-        dest.push_str(&join(keys, "+"));
-    }
-
-    fn render_menu(
+    fn render_footnote(
         &self,
-        menu: &str,
-        submenus: &[CowStr<'_>],
-        menuitem: Option<&str>,
+        footnote: &Footnote<'_>,
         _context: &RenderContext,
         dest: &mut String,
     ) {
-        dest.push_str(&menu_path(menu, submenus, menuitem));
-    }
-
-    fn render_footnote(&self, footnote: &Footnote<'_>, dest: &mut String) {
         if let Some(number) = &footnote.number {
             dest.push('[');
             dest.push_str(number);
@@ -1107,7 +1149,7 @@ mod tests {
 
     use super::*;
     use asciidoc_parser::blocks::{Block, FindBlocks, IsBlock, ListItemMarker};
-    use asciidoc_parser::parser::{ImageFileHandler, ModificationContext};
+    use asciidoc_parser::parser::{ImageContext, ImageFileHandler, ModificationContext};
     use asciidoc_parser::{Parser, SafeMode};
 
     /// A parser configured as production configures its inline handling.
@@ -1936,7 +1978,7 @@ mod tests {
         let document = parser().parse("----\nlet x = 1; <1>\n----");
         let rendered: Vec<&str> = document
             .child_blocks()
-            .filter_map(IsBlock::rendered_html_content)
+            .filter_map(IsBlock::rendered_content)
             .collect();
 
         assert_eq!(rendered, ["let x = 1; 1"]);
@@ -2006,7 +2048,7 @@ mod tests {
     struct CountingImages(Arc<AtomicUsize>);
 
     impl ImageFileHandler for CountingImages {
-        fn resolve_image(&self, _target: &str, _context: &RenderContext) -> Option<Vec<u8>> {
+        fn resolve_image(&self, _context: &ImageContext<'_>) -> Option<Vec<u8>> {
             self.0.fetch_add(1, Ordering::SeqCst);
             None
         }
@@ -2045,7 +2087,7 @@ mod tests {
 
     impl InlineRenderer for Addresses {
         fn render_image(&self, image: &Image<'_>, context: &RenderContext, dest: &mut String) {
-            dest.push_str(&PlainTextRenderer.image_uri(&image.target, context, None));
+            dest.push_str(&PlainTextRenderer.image_uri(&image.target, None, context));
         }
 
         fn render_icon(&self, icon: &Image<'_>, context: &RenderContext, dest: &mut String) {
@@ -2070,7 +2112,7 @@ mod tests {
             );
         let rendered: Vec<&str> = document
             .child_blocks()
-            .filter_map(IsBlock::rendered_html_content)
+            .filter_map(IsBlock::rendered_content)
             .collect();
 
         assert_eq!(rendered, ["An face.png and heart here."]);
