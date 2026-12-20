@@ -123,6 +123,31 @@
 - [x] 6.4 Run `scripts/ci/gate.sh`. *Verified by:* all 18 jobs pass.
       *Outcome:* 18 of 18 pass; line coverage 97.98%.
 
+## 7. On to 0.33.0
+
+- [ ] 7.1 Pin `asciidoc-parser = "=0.33.0"` and move `fuzz/Cargo.lock` to
+      it. Migrate `crates/adocpdf-asciidoc` (design §10). Change no
+      workaround. *Verified by:* `cargo test -p adocpdf-asciidoc -p
+      adocpdf-cli` passes, or each failure is traced to an upstream fix and
+      handled by 7.2.
+- [ ] 7.2 Compare every corpus or test difference with Asciidoctor PDF
+      2.3.24 on the same input. Commit one that moves to the reference on
+      its own, with its reason; leave out one that would add or remove a
+      difference and list it for the user. *Verified by:* the corpus passes;
+      each changed expected file is named in its commit.
+- [ ] 7.3 For each parsing fix in design §10 that the corpus does not
+      exercise, run a sample through adocpdf on 0.32.0 and 0.33.0 and, where
+      they differ, through Asciidoctor PDF. *Verified by:* the samples and
+      the outcome are recorded here.
+- [ ] 7.4 Remove `without_blank_ends` only if a test shows 0.33.0 makes it
+      redundant and fails on 0.32.0 without it. *Verified by:* that test.
+- [ ] 7.5 Update `docs/asciidoc-support.md` (the parser version) and
+      `docs/asciidoctor-pdf-differences.md` for any difference that
+      disappears. *Verified by:* `grep -rn "0\.32" docs/ README.md` finds
+      only history.
+- [ ] 7.6 Run `scripts/ci/gate.sh` and `PROPTEST_CASES=50000 cargo test -p
+      adocpdf-asciidoc --lib properties::`. *Verified by:* both pass.
+
 ## Workflow follow-up
 
 - Archive `settle-the-default-look-review` before this change: the
