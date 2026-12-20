@@ -242,6 +242,63 @@ enum Frame {
     Unsupported(String),
 }
 
+/// Text gathered but not yet committed, and how many line endings it holds.
+///
+/// The count is kept as the text changes, so that the line being written is
+/// known without reading back over everything written before it. Every change
+/// to the text goes through a method here, which is what keeps the two in
+/// step.
+#[derive(Debug, Default)]
+struct Pending {
+    text: String,
+    line_endings: usize,
+}
+
+impl Pending {
+    fn push(&mut self, character: char) {
+        self.line_endings += usize::from(character == '\n');
+        self.text.push(character);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.line_endings += line_endings(text);
+        self.text.push_str(text);
+    }
+
+    fn pop(&mut self) {
+        if self.text.pop() == Some('\n') {
+            self.line_endings -= 1;
+        }
+    }
+
+    /// Removes the characters `drop` matches from the end.
+    fn trim_end(&mut self, drop: fn(char) -> bool) {
+        let kept = self.text.trim_end_matches(drop).len();
+        self.line_endings -= self.text.get(kept..).map_or(0, line_endings);
+        self.text.truncate(kept);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    fn take(&mut self) -> String {
+        self.line_endings = 0;
+        std::mem::take(&mut self.text)
+    }
+}
+
+fn line_endings(text: &str) -> usize {
+    text.matches('\n').count()
+}
+
+/// The line endings in what a node shows as plain text.
+fn node_line_endings(node: &InlineNode) -> usize {
+    let mut written = String::new();
+    node.write_plain_text(&mut written);
+    line_endings(&written)
+}
+
 /// Builds the model's nodes while the parser's tree is walked.
 ///
 /// Text is gathered across adjacent text-bearing nodes and committed only at a
@@ -255,7 +312,10 @@ struct Builder {
     /// A stack of (what opened it, the nodes gathered inside it). The bottom
     /// frame is the content itself and is never popped.
     stack: Vec<(Option<Frame>, Vec<InlineNode>)>,
-    pending: String,
+    pending: Pending,
+    /// The line endings in the text the stack's frames hold, kept as nodes are
+    /// added. Closing a frame moves nodes without changing that text.
+    committed_line_endings: usize,
     unsupported: Vec<String>,
     /// Whether a text node may hold a character reference as typed, which
     /// only an attribute value that had no substitutions applied can.
@@ -264,6 +324,10 @@ struct Builder {
     /// stood, in ascending order; noted only for verbatim text, which is the
     /// only text whose lines are kept.
     held_lines: Option<Vec<usize>>,
+    /// The same lines, found by reading back over the whole text written so
+    /// far, which is what the kept count must agree with.
+    #[cfg(test)]
+    recounted_lines: Option<Vec<usize>>,
 }
 
 impl Builder {
@@ -272,10 +336,13 @@ impl Builder {
             soft_breaks,
             replacements,
             stack: vec![(None, Vec::new())],
-            pending: String::new(),
+            pending: Pending::default(),
+            committed_line_endings: 0,
             unsupported: Vec::new(),
             literal_text: false,
             held_lines: None,
+            #[cfg(test)]
+            recounted_lines: None,
         }
     }
 
@@ -436,7 +503,11 @@ impl Builder {
             // a character like any other; the emitter keeps it out of the
             // text a reader copies, as the reference does.
             CharRef::Replacement(replacement) => self.pending.push_str(replacement),
-            CharRef::Entity(entity) => resolve_entity(entity, &mut self.pending),
+            CharRef::Entity(entity) => {
+                let mut resolved = String::new();
+                resolve_entity(entity, &mut resolved);
+                self.pending.push_str(&resolved);
+            }
             _ => self.unsupported_text("character reference", source),
         }
     }
@@ -591,17 +662,28 @@ impl Builder {
     /// Notes that something which draws nothing, but keeps its line in
     /// verbatim text, stands on the line being written.
     fn hold_line(&mut self) {
-        let Some(held) = &mut self.held_lines else {
-            return;
-        };
+        #[cfg(test)]
+        if self.recounted_lines.is_some() {
+            let line = self.recounted_line();
+            self.recounted_lines.get_or_insert_default().push(line);
+        }
+        if let Some(held) = &mut self.held_lines {
+            held.push(self.committed_line_endings + self.pending.line_endings);
+        }
+    }
+
+    /// The line being written, counted the slow way: by writing out every
+    /// node gathered so far and the text still pending.
+    #[cfg(test)]
+    fn recounted_line(&self) -> usize {
         let mut written = String::new();
         for (_, nodes) in &self.stack {
             for node in nodes {
                 node.write_plain_text(&mut written);
             }
         }
-        written.push_str(&self.pending);
-        held.push(written.matches('\n').count());
+        written.push_str(&self.pending.text);
+        line_endings(&written)
     }
 
     fn open(&mut self, frame: Frame) {
@@ -616,6 +698,7 @@ impl Builder {
 
     fn push_node(&mut self, node: InlineNode) {
         if let Some((_, nodes)) = self.stack.last_mut() {
+            self.committed_line_endings += node_line_endings(&node);
             nodes.push(node);
         }
     }
@@ -626,16 +709,22 @@ impl Builder {
         if self.pending.is_empty() {
             return;
         }
-        let gathered = std::mem::take(&mut self.pending);
+        let gathered = self.pending.take();
         let Some((_, nodes)) = self.stack.last_mut() else {
             return;
         };
 
+        // Filling turns line endings into spaces, and keeping them turns them
+        // into breaks, so what is counted is what was committed.
+        let before = nodes.len();
         match self.soft_breaks {
             SoftBreaks::Fill => nodes.push(InlineNode::Text(fill(&gathered))),
             SoftBreaks::Keep => push_lines(&gathered, nodes),
             SoftBreaks::Preserve => nodes.push(InlineNode::Text(gathered)),
         }
+        self.committed_line_endings += nodes
+            .get(before..)
+            .map_or(0, |added| added.iter().map(node_line_endings).sum());
     }
 
     fn finish(mut self) -> DecodedInline {
@@ -646,8 +735,7 @@ impl Builder {
         // as a character does. Preserved text is left whole: which of its
         // lines end it is decided line by line, by `map_verbatim`'s caller.
         if self.soft_breaks != SoftBreaks::Preserve {
-            let content_length = self.pending.trim_end_matches(is_fillable).len();
-            self.pending.truncate(content_length);
+            self.pending.trim_end(is_fillable);
         }
         self.flush();
         // Every `open` is paired with a `close`, so nothing is left to close
@@ -2654,10 +2742,77 @@ mod tests {
         }
     }
 
+    /// The lines on which an index term or an anchor stood in a document's
+    /// first verbatim block, as the kept count gives them and as reading back
+    /// over the whole text gives them.
+    pub(super) fn held_lines_both_ways(source: &str) -> (Vec<usize>, Vec<usize>) {
+        let document = parser().parse(source);
+        let Some(Block::RawDelimited(raw)) = document.child_blocks().next() else {
+            panic!("the source has no verbatim block first: {source:?}");
+        };
+        let mut builder = Builder::new(SoftBreaks::Preserve, Replacements::Applied);
+        builder.held_lines = Some(Vec::new());
+        builder.recounted_lines = Some(Vec::new());
+        builder.nodes(raw.content().inlines());
+        (
+            builder.held_lines.unwrap_or_default(),
+            builder.recounted_lines.unwrap_or_default(),
+        )
+    }
+
+    #[test]
+    fn pending_text_keeps_its_count_of_line_endings_through_every_change() {
+        let mut pending = Pending::default();
+        let agrees = |pending: &Pending| {
+            assert_eq!(
+                pending.line_endings,
+                line_endings(&pending.text),
+                "{:?}",
+                pending.text
+            );
+        };
+        pending.push('a');
+        pending.push('\n');
+        pending.push_str("b\n\nc\n");
+        agrees(&pending);
+        assert_eq!(pending.line_endings, 4);
+        pending.pop();
+        agrees(&pending);
+        pending.pop();
+        agrees(&pending);
+        assert_eq!(pending.line_endings, 3);
+        pending.push_str("d \n\t\n ");
+        pending.trim_end(is_fillable);
+        agrees(&pending);
+        assert_eq!(pending.text, "a\nb\n\nd");
+        assert_eq!(pending.take(), "a\nb\n\nd");
+        agrees(&pending);
+        assert_eq!(pending.line_endings, 0);
+    }
+
+    #[test]
+    fn the_line_an_index_term_or_anchor_stands_on_is_counted_through_every_construct() {
+        let listing = |body: &str| format!("[subs=normal]\n----\n{body}\n----\n");
+        for (body, lines) in [
+            ("[[a]]\n(((t)))\nx [[b]]", vec![0, 1, 2]),
+            ("*x\n[[a]]*\n_y_ (((t)))", vec![1, 2]),
+            ("x&#10;[[a]]&#x0a;(((t)))", vec![1, 2]),
+            ("\"`x\ny`\" [[a]]\npass:[p\nq] (((t)))", vec![1, 3]),
+            ("+++p\nq+++ [[a]]\nkbd:[k] footnote:[n] [[b]]", vec![1, 2]),
+            // A hard break writes a line ending of its own, before the one typed.
+            ("x +\n[[a]]\n[.r]#y\nz# (((t)))", vec![2, 4]),
+            ("link:u[t\nv] [[a]] \n\n(((t)))   ", vec![1, 3]),
+        ] {
+            let (held, recounted) = held_lines_both_ways(&listing(body));
+            assert_eq!(held, lines, "for {body:?}");
+            assert_eq!(recounted, lines, "for {body:?}");
+        }
+    }
+
     mod properties {
         use proptest::prelude::*;
 
-        use super::{credit_trees, map_plain_text, mapped_all};
+        use super::{credit_trees, held_lines_both_ways, map_plain_text, mapped_all};
         use adocpdf_core::document::{InlineNode, InlineStyle};
 
         /// The range this crate once used to mark inline structure.
@@ -2947,6 +3102,67 @@ mod tests {
 
                     prop_assert!(angles <= allowed, "markup leaked from {:?}", source);
                 }
+            }
+        }
+
+        /// Pieces of a verbatim block's lines: the constructs that hold a
+        /// line, the ones that write text or line endings of their own, and
+        /// the ones that write nothing.
+        const VERBATIM_PIECES: [&str; 32] = [
+            "[[a]]",
+            "(((t)))",
+            "anchor:x[]",
+            "indexterm:[t]",
+            "*[[b]]*",
+            "_(((u)))_",
+            "\"`[[q]]`\"",
+            "'`(((s)))`'",
+            "`c [[d]] e`",
+            "pass:[p\nq]",
+            "pass:q[*[[e]]*]",
+            "+++r\ns+++",
+            "+p+",
+            "&#10;",
+            "&#x0a;",
+            "&amp;",
+            "&lt;",
+            "\\[[f]]",
+            "{empty}",
+            "{nbsp}",
+            " ",
+            "  ",
+            "\t",
+            "x",
+            "--",
+            "...",
+            "footnote:[n]",
+            "link:u[t\nv]",
+            "kbd:[a]",
+            "[.r]#s\nt#",
+            " +",
+            "(((g\nh)))",
+        ];
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(1024))]
+
+            /// The line a held construct stands on, kept as text is written,
+            /// is the line reading back over the whole text finds.
+            #[test]
+            fn the_kept_line_count_agrees_with_a_recount(
+                pieces in proptest::collection::vec(
+                    (prop::sample::select(VERBATIM_PIECES.to_vec()), any::<bool>()),
+                    1..24,
+                )
+            ) {
+                let body: String = pieces
+                    .iter()
+                    .map(|&(piece, ends_line)| if ends_line { format!("{piece}\n") } else { piece.to_owned() })
+                    .collect();
+                let (held, recounted) =
+                    held_lines_both_ways(&format!("[subs=normal]\n----\n{body}\n----\n"));
+
+                prop_assert_eq!(held, recounted, "for {:?}", body);
             }
         }
     }
