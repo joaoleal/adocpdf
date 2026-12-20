@@ -348,3 +348,49 @@ fn a_language_with_a_region_is_given_to_the_engine_as_both_and_divides_words() {
         "dividing words changed no line, so the language had no effect"
     );
 }
+
+/// The markup of an abstract whose first word is wider than the page, made
+/// of `w`s and then `cluster` thirty times.
+fn abstract_with_a_wide_word_ending_in(cluster: &str) -> String {
+    use adocpdf_asciidoc::parser::AsciidocParser;
+    use adocpdf_domain::ports::DocumentParser;
+
+    let source = format!(
+        "[abstract]\n--\n{}{} and more.\n--\n",
+        "w".repeat(90),
+        cluster.repeat(30)
+    );
+    let outcome = AsciidocParser::new()
+        .parse(
+            &source,
+            "abstract.adoc",
+            Date::new(2026, 8, 20).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
+        .expect("the source parses");
+    emitted(&plan_document(&outcome.document, &themes()).expect("the document plans"))
+}
+
+#[test]
+fn a_wide_word_is_divided_into_whole_characters_and_never_inside_one() {
+    use adocpdf_typst::markup::string_literal;
+
+    let mut cut = Vec::new();
+    for (what, cluster) in [
+        ("e with a combining acute", "e\u{301}"),
+        (
+            "a family emoji",
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+        ),
+        ("a flag", "\u{1F1F5}\u{1F1F9}"),
+        ("the Devanagari ki", "\u{915}\u{93F}"),
+    ] {
+        let markup = abstract_with_a_wide_word_ending_in(cluster);
+        let first: String = cluster.chars().take(1).collect();
+        // Each piece the line may end after is a literal of its own.
+        if !markup.contains(&string_literal(cluster)) || markup.contains(&string_literal(&first)) {
+            cut.push(what);
+        }
+    }
+    assert!(cut.is_empty(), "characters cut in two: {cut:?}");
+}

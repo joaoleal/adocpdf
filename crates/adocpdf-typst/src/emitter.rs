@@ -26,6 +26,7 @@ use adocpdf_core::theme::{Theme, ThemeTransition};
 use adocpdf_core::title::Title;
 use adocpdf_core::typography::FontFamily;
 use adocpdf_domain::document_plan::{GroupKind, LayoutPlan, Listing, PlanItem};
+use typst::foundations::{Str, Value};
 
 use crate::boxes::Cut;
 use crate::fonts::Fonts;
@@ -916,6 +917,10 @@ impl Emitter<'_> {
     /// `words`, with a first word wider than any line divided into its
     /// characters, any two of which a line may end between: the reference
     /// fills the first line with as many of them as fit.
+    ///
+    /// A character is a grapheme cluster, as the engine finds them, so an
+    /// accent, a joined emoji, a flag or a Devanagari syllable is never cut
+    /// in two. The reference divides between code points.
     fn divided_where_wide(&self, mut words: Vec<Word>, style: &TextStyle) -> Vec<Word> {
         let Some(first) = words.first() else {
             return words;
@@ -930,12 +935,16 @@ impl Emitter<'_> {
         }
         let first = words.remove(0);
         let gap = || InlineText::from_nodes(vec![InlineNode::text("\u{200b}")]);
-        let mut letters: Vec<Word> = first
-            .text
-            .plain_text()
-            .chars()
+        let letters = first.text.plain_text();
+        let mut letters: Vec<Word> = Str::from(letters)
+            .clusters()
+            .into_iter()
+            .filter_map(|letter| match letter {
+                Value::Str(letter) => Some(letter),
+                _ => None,
+            })
             .map(|letter| Word {
-                text: InlineText::from_nodes(vec![InlineNode::text(letter.to_string())]),
+                text: InlineText::from_nodes(vec![InlineNode::text(letter.as_str())]),
                 space: gap(),
             })
             .collect();

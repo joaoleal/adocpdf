@@ -99,6 +99,40 @@ fn a_word_wider_than_the_page_is_divided_across_an_abstract_s_first_lines_as_in_
     );
 }
 
+/// Characters each made of more than one code point.
+const CLUSTERS: [(&str, &str); 4] = [
+    ("e with a combining acute", "e\u{301}"),
+    (
+        "a family emoji",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+    ),
+    ("a flag", "\u{1F1F5}\u{1F1F9}"),
+    ("the Devanagari ki", "\u{915}\u{93F}"),
+];
+
+#[test]
+fn a_word_wider_than_the_page_is_divided_only_between_whole_characters() {
+    let mut cut = Vec::new();
+    for (what, cluster) in CLUSTERS {
+        let pages = abstract_of(&format!(
+            "{}{} and more.",
+            "w".repeat(90),
+            cluster.repeat(30)
+        ));
+        let lines = pages[0].line_texts();
+        let text: String = pages[0].runs.iter().map(|run| run.text.as_str()).collect();
+
+        assert!(
+            lines.len() >= 2,
+            "{what}: the word is not divided: {lines:?}"
+        );
+        if text.matches(cluster).count() != 30 {
+            cut.push((what, text.escape_unicode().to_string()));
+        }
+    }
+    assert!(cut.is_empty(), "characters cut in two: {cut:#?}");
+}
+
 #[test]
 fn formatting_across_the_end_of_an_abstract_s_first_line_goes_on_in_the_next() {
     let words = "seven or eight ordinary words for each one of these ".repeat(4);

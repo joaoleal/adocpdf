@@ -507,6 +507,27 @@ Words and words [.big]#bigger words# and more words, over several lines.
   `everything_on_the_page_is_where_the_reference_has_it`, which asserts the
   0.40 points exactly
 
+### A word too wide for its line is divided between whole characters
+
+```asciidoc
+[abstract]
+किकिकिकि…किकि and more.
+```
+
+- **Asciidoctor PDF:** divides a first word wider than the line, here
+  sixty `कि`, between code points where the first line has a style of its
+  own, so it can cut a character made of several in two: a Devanagari
+  `कि`, a family emoji joined by zero-width joiners, or a flag. An accent
+  written as a separate code point is not cut in practice, because it has
+  no width.
+- **Ours:** divides it only between characters, so each one is drawn and
+  copied whole
+- **Why:** a character cut in two prints as two broken pieces. The user
+  chose to keep each one whole after seeing the three side by side.
+- **Approved:** 2026-12-20. **Test:**
+  `a_wide_word_is_divided_into_whole_characters_and_never_inside_one`,
+  `a_word_wider_than_the_page_is_divided_only_between_whole_characters`
+
 ### The dots of a contents entry
 
 ```asciidoc
@@ -1094,6 +1115,12 @@ missing content of lists and captions.
 
 The points at which words are divided have not been compared with Asciidoctor
 PDF's, which uses other rules for each language.
+
+### Characters no typeface has
+
+A character that no typeface of the theme has counts as no width. A word
+made of such characters, such as emoji under the default theme, is never
+divided, and runs past the right margin.
 
 ### Theme keys that wait for a construct
 
