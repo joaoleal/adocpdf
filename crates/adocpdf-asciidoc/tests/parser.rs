@@ -808,3 +808,76 @@ fn a_verbatim_paragraph_drops_lines_left_blank_at_its_ends() {
         );
     }
 }
+
+#[test]
+fn an_indented_literal_paragraph_drops_lines_left_blank_at_its_ends() {
+    assert_eq!(
+        first_text("[subs=+attributes]\n {empty}\n code\n {empty}\n"),
+        "code"
+    );
+}
+
+#[test]
+fn an_empty_passthrough_leaves_no_line_at_a_verbatim_blocks_ends() {
+    // Asciidoctor restores passthroughs before it looks for blank lines, so
+    // one that passes nothing through leaves its line blank, and the line
+    // goes.
+    for pass in ["pass:[]", "pass:q[]", "++++++", "+++ +++"] {
+        for source in [
+            format!("[subs=+macros]\n----\n{pass}\ncode\n{pass}\n----\n"),
+            format!("[listing,subs=+macros]\n{pass}\ncode\n{pass}\n"),
+            format!("[subs=+macros]\n {pass}\n code\n {pass}\n"),
+        ] {
+            assert_eq!(first_text(&source), "code", "{source:?}");
+        }
+    }
+}
+
+#[test]
+fn a_line_a_substitution_leaves_blank_goes_from_a_listings_ends() {
+    for line in ["{empty}", "{sp}", "{counter2:x}"] {
+        let source = format!("[subs=+attributes]\n----\n{line}\ncode\n{line}\n----\n");
+        assert_eq!(first_text(&source), "code", "{source:?}");
+    }
+}
+
+#[test]
+fn a_verbatim_block_keeps_the_line_an_index_term_or_anchor_held_at_either_end() {
+    // Asciidoctor looks for blank lines while an index term or an anchor is
+    // still a tag, so the line it stood on is not blank and stays, empty, in
+    // the box.
+    for held in ["(((term)))", "indexterm:[term]", "[[x]]", "anchor:x[]"] {
+        let first = format!("[subs=+macros]\n----\n{held}\ncode\n----\n");
+        assert_eq!(first_text(&first), "\ncode", "{first:?}");
+        let last = format!("[subs=+macros]\n----\ncode\n{held}\n----\n");
+        assert_eq!(first_text(&last), "code\n", "{last:?}");
+        let indented = format!("[subs=+macros]\n {held}\n code\n");
+        assert_eq!(first_text(&indented), "\ncode", "{indented:?}");
+    }
+}
+
+#[test]
+fn trimming_stops_at_the_first_line_an_index_term_holds() {
+    assert_eq!(
+        first_text("[subs=\"+attributes,+macros\"]\n----\n{empty}\n(((t)))\n{empty}\ncode\n----\n"),
+        "\n\ncode"
+    );
+}
+
+#[test]
+fn a_line_showing_a_footnote_or_a_visible_index_term_is_not_blank() {
+    for (shown, text) in [("footnote:[n]", "[1]"), ("indexterm2:[t]", "t")] {
+        let source = format!("[subs=+macros]\n----\n{shown}\ncode\n----\n");
+        assert_eq!(first_text(&source), format!("{text}\ncode"), "{source:?}");
+    }
+}
+
+#[test]
+fn a_line_holding_only_a_no_break_space_stays_at_a_verbatim_blocks_ends() {
+    // Asciidoctor reads a line as blank with Ruby's `rstrip`, which takes
+    // ASCII whitespace only.
+    assert_eq!(
+        first_text("[subs=+attributes]\n----\n{nbsp}\ncode\n{nbsp}\n----\n"),
+        "\u{a0}\ncode\n\u{a0}"
+    );
+}

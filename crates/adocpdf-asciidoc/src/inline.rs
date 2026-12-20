@@ -111,6 +111,42 @@ pub fn map_inlines_under(
     builder.finish()
 }
 
+/// A line of a verbatim block's text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VerbatimLine {
+    /// The characters of the line, without its line ending.
+    pub text: String,
+    /// Whether an index term or an anchor stood on the line.
+    ///
+    /// Neither draws anything here, but Asciidoctor still holds each as a tag
+    /// when it decides which lines at a block's ends are blank, so the line
+    /// stays even when nothing on it is drawn.
+    pub holds_target: bool,
+}
+
+/// Maps the inline nodes of a verbatim block, line by line.
+///
+/// Every character is kept: a verbatim block is read for its characters, so
+/// every space and newline in it is one the author typed. Which lines to drop
+/// from its ends is the caller's decision; each line says whether something
+/// stood on it that keeps it, which the text alone cannot say.
+#[must_use]
+pub fn map_verbatim(nodes: &[ParsedNode<'_>], replacements: Replacements) -> Vec<VerbatimLine> {
+    let mut builder = Builder::new(SoftBreaks::Preserve, replacements);
+    builder.held_lines = Some(Vec::new());
+    builder.nodes(nodes);
+    let held = builder.held_lines.take().unwrap_or_default();
+    let text = builder.finish().text.plain_text();
+
+    text.split('\n')
+        .enumerate()
+        .map(|(index, line)| VerbatimLine {
+            text: line.to_owned(),
+            holds_target: held.binary_search(&index).is_ok(),
+        })
+        .collect()
+}
+
 /// Maps a quote's attribution or citation title.
 ///
 /// Read as a paragraph is, with one addition. An unquoted or double-quoted
@@ -224,6 +260,10 @@ struct Builder {
     /// Whether a text node may hold a character reference as typed, which
     /// only an attribute value that had no substitutions applied can.
     literal_text: bool,
+    /// The lines, counted from zero, on which an index term or an anchor
+    /// stood, in ascending order; noted only for verbatim text, which is the
+    /// only text whose lines are kept.
+    held_lines: Option<Vec<usize>>,
 }
 
 impl Builder {
@@ -235,6 +275,7 @@ impl Builder {
             pending: String::new(),
             unsupported: Vec::new(),
             literal_text: false,
+            held_lines: None,
         }
     }
 
@@ -332,6 +373,7 @@ impl Builder {
             // what a cross-reference to it would show. A bibliography entry's
             // label is in the text already, beside the anchor.
             ParsedNode::Anchor(anchor) => {
+                self.hold_line();
                 self.unsupported_text(&format!("anchor {:?}", anchor.id.as_ref()), "");
             }
             ParsedNode::Ui(ui) => match &ui.kind {
@@ -358,6 +400,7 @@ impl Builder {
             // a run of spaces across it is one run, which an anchor's, which
             // the reference writes as a tag, is not.
             ParsedNode::IndexTerm(term) if term.children.is_empty() => {
+                self.hold_line();
                 self.unsupported.push("index term".to_owned());
             }
             ParsedNode::IndexTerm(term) => self.unsupported_nodes("index term", &term.children),
@@ -545,6 +588,22 @@ impl Builder {
         self.pending.push_str(text);
     }
 
+    /// Notes that something which draws nothing, but keeps its line in
+    /// verbatim text, stands on the line being written.
+    fn hold_line(&mut self) {
+        let Some(held) = &mut self.held_lines else {
+            return;
+        };
+        let mut written = String::new();
+        for (_, nodes) in &self.stack {
+            for node in nodes {
+                node.write_plain_text(&mut written);
+            }
+        }
+        written.push_str(&self.pending);
+        held.push(written.matches('\n').count());
+    }
+
     fn open(&mut self, frame: Frame) {
         self.flush();
         self.stack.push((Some(frame), Vec::new()));
@@ -584,9 +643,12 @@ impl Builder {
         // a closing delimiter, a trailing space. Trimmed before it is filled or
         // split into lines, so a verse cannot end on an empty one. Only text
         // still pending is trimmed — a span or a break ends the content as much
-        // as a character does.
-        let content_length = self.pending.trim_end_matches(is_fillable).len();
-        self.pending.truncate(content_length);
+        // as a character does. Preserved text is left whole: which of its
+        // lines end it is decided line by line, by `map_verbatim`'s caller.
+        if self.soft_breaks != SoftBreaks::Preserve {
+            let content_length = self.pending.trim_end_matches(is_fillable).len();
+            self.pending.truncate(content_length);
+        }
         self.flush();
         // Every `open` is paired with a `close`, so nothing is left to close
         // here; if a pairing were ever missed, its content would still be

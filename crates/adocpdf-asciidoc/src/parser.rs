@@ -58,8 +58,8 @@ use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime
 use crate::attributes::{Attributes, leading_number, name_of};
 use crate::cost::{self, TooCostly};
 use crate::inline::{
-    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_attribution, map_inlines_under,
-    map_plain_text,
+    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, VerbatimLine, map_attribution,
+    map_inlines_under, map_plain_text, map_verbatim,
 };
 use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
 use crate::reading::{
@@ -1629,10 +1629,17 @@ impl<'r> Mapper<'r> {
         // Mapped, but otherwise untouched: a verbatim block is read for its
         // characters, so every space and newline in it is one the author typed.
         // Paragraphs are filled instead — see `inline`.
-        let mapped = map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements);
-        // The parser takes the blank lines off its ends, those a mark left
-        // blank included (asciidoc-parser#1595).
-        let text = self.reading.without_marks(mapped.text.plain_text());
+        let lines: Vec<VerbatimLine> = map_verbatim(content.inlines(), replacements)
+            .into_iter()
+            .map(|line| VerbatimLine {
+                text: self.reading.without_marks(line.text),
+                ..line
+            })
+            .collect();
+        // The parser trims the ends of a delimited block only, and stops at
+        // the first node that is not text (asciidoc-parser#1595), so a line
+        // an empty passthrough or a mark left blank can survive it.
+        let text = without_blank_ends(&lines);
         self.text = self.text.saturating_add(text.len());
         text
     }
@@ -1817,6 +1824,43 @@ fn without_marks(text: InlineText, reading: &Reading<'_>) -> InlineText {
             .map(|node| clean(node, reading))
             .collect(),
     )
+}
+
+/// The lines joined, without those at either end that are blank, and without
+/// the whitespace the last one ends with.
+///
+/// Asciidoctor's rule for verbatim content: after every substitution, a line
+/// at either end that is empty once its trailing whitespace is gone is
+/// dropped. A line an index term or an anchor stood on is not blank, though
+/// nothing on it is drawn. Whitespace is what Ruby's `rstrip` removes, so a
+/// line holding only a no-break space is kept, as there.
+fn without_blank_ends(lines: &[VerbatimLine]) -> String {
+    let is_kept =
+        |line: &VerbatimLine| line.holds_target || !without_trailing_blanks(&line.text).is_empty();
+    let start = lines.iter().position(is_kept).unwrap_or(lines.len());
+    let end = lines
+        .iter()
+        .rposition(is_kept)
+        .map_or(start, |last| last + 1);
+
+    let mut text = String::new();
+    for (index, line) in lines.iter().enumerate().take(end).skip(start) {
+        if index > start {
+            text.push('\n');
+        }
+        if index + 1 == end {
+            text.push_str(without_trailing_blanks(&line.text));
+        } else {
+            text.push_str(&line.text);
+        }
+    }
+    text
+}
+
+/// The text without the whitespace it ends with, as Ruby's `rstrip` reads
+/// whitespace.
+fn without_trailing_blanks(text: &str) -> &str {
+    text.trim_end_matches(['\0', '\t', '\n', '\u{b}', '\u{c}', '\r', ' '])
 }
 
 /// Whether a block is a section, and not only a heading.
