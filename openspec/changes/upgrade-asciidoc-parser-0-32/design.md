@@ -257,8 +257,12 @@ parser closer to Asciidoctor, and so may move a page:
 
 Where our code works around one of these, the workaround goes only with a
 test that fails on 0.32.0 without it. `without_blank_ends` in
-`verbatim_content` is the candidate: it trims what #1595 now trims, and also
-the trailing spaces of the last line, which #1595 does not.
+`verbatim_content` is the candidate: it trims what #1595 now trims. It also
+trims the trailing spaces of the last line, which turned out to reach the
+markup the same way without it. The closing delimiter the reading adds
+after a block left open looked like another, since #1602 builds such a
+block's content, but a block left open inside a conditional in an example
+block still needs it (the counterexample is in `kept_words.txt`).
 
 **Checking the page.** The corpus and the existing tests are run on 0.33.0.
 A difference is compared with Asciidoctor PDF 2.3.24 on the same input. A

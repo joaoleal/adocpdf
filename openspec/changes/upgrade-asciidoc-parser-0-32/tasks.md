@@ -125,28 +125,57 @@
 
 ## 7. On to 0.33.0
 
-- [ ] 7.1 Pin `asciidoc-parser = "=0.33.0"` and move `fuzz/Cargo.lock` to
+- [x] 7.1 Pin `asciidoc-parser = "=0.33.0"` and move `fuzz/Cargo.lock` to
       it. Migrate `crates/adocpdf-asciidoc` (design §10). Change no
       workaround. *Verified by:* `cargo test -p adocpdf-asciidoc -p
       adocpdf-cli` passes, or each failure is traced to an upstream fix and
       handled by 7.2.
-- [ ] 7.2 Compare every corpus or test difference with Asciidoctor PDF
+      *Outcome:* 23 errors, all fixed as design §10 says; no public enum
+      gained a variant. Every test passed unchanged.
+- [x] 7.2 Compare every corpus or test difference with Asciidoctor PDF
       2.3.24 on the same input. Commit one that moves to the reference on
       its own, with its reason; leave out one that would add or remove a
       difference and list it for the user. *Verified by:* the corpus passes;
       each changed expected file is named in its commit.
-- [ ] 7.3 For each parsing fix in design §10 that the corpus does not
+      *Outcome:* the corpus is byte-identical on 0.33.0.
+- [x] 7.3 For each parsing fix in design §10 that the corpus does not
       exercise, run a sample through adocpdf on 0.32.0 and 0.33.0 and, where
       they differ, through Asciidoctor PDF. *Verified by:* the samples and
       the outcome are recorded here.
-- [ ] 7.4 Remove `without_blank_ends` only if a test shows 0.33.0 makes it
+      *Outcome:* samples for each row of the table rendered alike on both,
+      except CRLF: a listing's `\r\n` and a verse line's `\r` are gone
+      from the markup. The pages are pixel-identical at 100 dpi, because
+      the engine read `\r\n` as one line end, so nothing reaches the page
+      and nothing is compared with the reference.
+- [x] 7.4 Remove `without_blank_ends` only if a test shows 0.33.0 makes it
       redundant and fails on 0.32.0 without it. *Verified by:* that test.
-- [ ] 7.5 Update `docs/asciidoc-support.md` (the parser version) and
+      *Outcome:* `without_blank_ends` goes. Without it three tests fail
+      on 0.32.0 (`code_has_no_blank_lines_at_its_ends`, and two where a
+      mark leaves a line blank) and none on 0.33.0 (#1595); trailing
+      spaces on a last line give the same markup either way. The reading
+      was measured too: with it switched off, 70 tests fail on 0.32.0 and
+      63 on 0.33.0. Two rules explain the seven. The closing delimiter the
+      reading adds after a block left open seemed redundant on 0.33.0
+      (#1602): without it five tests fail on 0.32.0 and none on 0.33.0.
+      It was removed, and `every_word_is_set_once_or_reported_where_it_is`
+      at 50,000 cases then found a block left open inside `ifndef` in an
+      example block whose words were lost. The rule stays, and the
+      counterexample is kept in `proptest-regressions/kept_words.txt`.
+      Fencing a code paragraph (#1577) is still needed: without it four
+      tests fail on 0.33.0.
+- [x] 7.5 Update `docs/asciidoc-support.md` (the parser version) and
       `docs/asciidoctor-pdf-differences.md` for any difference that
       disappears. *Verified by:* `grep -rn "0\.32" docs/ README.md` finds
       only history.
-- [ ] 7.6 Run `scripts/ci/gate.sh` and `PROPTEST_CASES=50000 cargo test -p
+      *Outcome:* no difference disappears, so the differences document is
+      unchanged. #53's remaining difference stands (design §10).
+- [x] 7.6 Run `scripts/ci/gate.sh` and `PROPTEST_CASES=50000 cargo test -p
       adocpdf-asciidoc --lib properties::`. *Verified by:* both pass.
+      *Outcome:* 18 of 18 jobs pass; line coverage 98.00%. The properties
+      pass at 50,000 cases, and `kept_words` at 50,000 three times. The
+      first deep run found that `reserved_characters_create_no_structure`
+      gave every reserved character the same stand-in, which turns two
+      roles into one; it failed on 0.32.0 too, and now gives each its own.
 
 ## Workflow follow-up
 
