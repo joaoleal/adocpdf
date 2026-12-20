@@ -782,3 +782,14 @@ fn a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text(
         .collect();
     assert_eq!(ids, ["id \"req-1\"", "id \"req-2\""]);
 }
+
+#[test]
+fn a_listing_keeps_the_line_a_concealed_index_term_left_blank() {
+    // Asciidoctor PDF strips blank lines at a listing's ends before the
+    // index term is converted, so the line the term stood on stays, empty,
+    // at the top of the box.
+    assert_eq!(
+        first_text("[subs=+macros]\n----\n(((term)))\ncode\n----\n"),
+        "\ncode"
+    );
+}
