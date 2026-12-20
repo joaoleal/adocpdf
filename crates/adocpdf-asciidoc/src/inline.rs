@@ -34,7 +34,7 @@ use asciidoc_parser::document::InterpretedValue;
 use asciidoc_parser::inlines::Callout;
 use asciidoc_parser::inlines::{
     Anchor, CharRef, Footnote, Image, IndexTerm, InlineNode as ParsedNode, RawOrigin, Ref,
-    RefVariant, Stem, StyleVariant, Styled, UiKind,
+    RefVariant, Stem, StyleVariant, Styled, Ui, UiKind,
 };
 use asciidoc_parser::parser::{
     CharacterReplacementType, InlineRenderer, RenderContext, SpecialCharacter, XrefRenderParams,
@@ -96,7 +96,7 @@ pub fn map_inlines(nodes: &[ParsedNode<'_>], soft_breaks: SoftBreaks) -> Decoded
 
 /// Maps the inline nodes of a block that may have chosen its substitutions.
 ///
-/// Every parser node kind 0.32 has is matched by name. Upstream marks the
+/// Every parser node kind 0.33 has is matched by name. Upstream marks the
 /// enum `#[non_exhaustive]`, so a kind added later cannot fail to compile
 /// here; it reaches a catch-all arm that keeps its source as text and reports
 /// it, so that it is never silently dropped or wrongly mapped.
@@ -109,6 +109,42 @@ pub fn map_inlines_under(
     let mut builder = Builder::new(soft_breaks, replacements);
     builder.nodes(nodes);
     builder.finish()
+}
+
+/// A line of a verbatim block's text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VerbatimLine {
+    /// The characters of the line, without its line ending.
+    pub text: String,
+    /// Whether an index term or an anchor stood on the line.
+    ///
+    /// Neither draws anything here, but Asciidoctor still holds each as a tag
+    /// when it decides which lines at a block's ends are blank, so the line
+    /// stays even when nothing on it is drawn.
+    pub holds_target: bool,
+}
+
+/// Maps the inline nodes of a verbatim block, line by line.
+///
+/// Every character is kept: a verbatim block is read for its characters, so
+/// every space and newline in it is one the author typed. Which lines to drop
+/// from its ends is the caller's decision; each line says whether something
+/// stood on it that keeps it, which the text alone cannot say.
+#[must_use]
+pub fn map_verbatim(nodes: &[ParsedNode<'_>], replacements: Replacements) -> Vec<VerbatimLine> {
+    let mut builder = Builder::new(SoftBreaks::Preserve, replacements);
+    builder.held_lines = Some(Vec::new());
+    builder.nodes(nodes);
+    let held = builder.held_lines.take().unwrap_or_default();
+    let text = builder.finish().text.plain_text();
+
+    text.split('\n')
+        .enumerate()
+        .map(|(index, line)| VerbatimLine {
+            text: line.to_owned(),
+            holds_target: held.binary_search(&index).is_ok(),
+        })
+        .collect()
 }
 
 /// Maps a quote's attribution or citation title.
@@ -189,7 +225,7 @@ fn may_be_document_defined(source: &str) -> bool {
         || source.contains('{'),
         |name| {
             !matches!(
-                Parser::default().attribute_value(name),
+                &*Parser::default().attribute_value(name),
                 InterpretedValue::Value(value) if value.contains('&')
             )
         },
@@ -206,6 +242,63 @@ enum Frame {
     Unsupported(String),
 }
 
+/// Text gathered but not yet committed, and how many line endings it holds.
+///
+/// The count is kept as the text changes, so that the line being written is
+/// known without reading back over everything written before it. Every change
+/// to the text goes through a method here, which is what keeps the two in
+/// step.
+#[derive(Debug, Default)]
+struct Pending {
+    text: String,
+    line_endings: usize,
+}
+
+impl Pending {
+    fn push(&mut self, character: char) {
+        self.line_endings += usize::from(character == '\n');
+        self.text.push(character);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.line_endings += line_endings(text);
+        self.text.push_str(text);
+    }
+
+    fn pop(&mut self) {
+        if self.text.pop() == Some('\n') {
+            self.line_endings -= 1;
+        }
+    }
+
+    /// Removes the characters `drop` matches from the end.
+    fn trim_end(&mut self, drop: fn(char) -> bool) {
+        let kept = self.text.trim_end_matches(drop).len();
+        self.line_endings -= self.text.get(kept..).map_or(0, line_endings);
+        self.text.truncate(kept);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    fn take(&mut self) -> String {
+        self.line_endings = 0;
+        std::mem::take(&mut self.text)
+    }
+}
+
+fn line_endings(text: &str) -> usize {
+    text.matches('\n').count()
+}
+
+/// The line endings in what a node shows as plain text.
+fn node_line_endings(node: &InlineNode) -> usize {
+    let mut written = String::new();
+    node.write_plain_text(&mut written);
+    line_endings(&written)
+}
+
 /// Builds the model's nodes while the parser's tree is walked.
 ///
 /// Text is gathered across adjacent text-bearing nodes and committed only at a
@@ -219,11 +312,22 @@ struct Builder {
     /// A stack of (what opened it, the nodes gathered inside it). The bottom
     /// frame is the content itself and is never popped.
     stack: Vec<(Option<Frame>, Vec<InlineNode>)>,
-    pending: String,
+    pending: Pending,
+    /// The line endings in the text the stack's frames hold, kept as nodes are
+    /// added. Closing a frame moves nodes without changing that text.
+    committed_line_endings: usize,
     unsupported: Vec<String>,
     /// Whether a text node may hold a character reference as typed, which
     /// only an attribute value that had no substitutions applied can.
     literal_text: bool,
+    /// The lines, counted from zero, on which an index term or an anchor
+    /// stood, in ascending order; noted only for verbatim text, which is the
+    /// only text whose lines are kept.
+    held_lines: Option<Vec<usize>>,
+    /// The same lines, found by reading back over the whole text written so
+    /// far, which is what the kept count must agree with.
+    #[cfg(test)]
+    recounted_lines: Option<Vec<usize>>,
 }
 
 impl Builder {
@@ -232,9 +336,13 @@ impl Builder {
             soft_breaks,
             replacements,
             stack: vec![(None, Vec::new())],
-            pending: String::new(),
+            pending: Pending::default(),
+            committed_line_endings: 0,
             unsupported: Vec::new(),
             literal_text: false,
+            held_lines: None,
+            #[cfg(test)]
+            recounted_lines: None,
         }
     }
 
@@ -305,7 +413,9 @@ impl Builder {
                 self.text(&resolve_references(value));
             }
             ParsedNode::Text { value, .. } => self.text(value),
-            ParsedNode::CharRef { value, location } => self.char_ref(value, location.data()),
+            ParsedNode::CharRef {
+                value, location, ..
+            } => self.char_ref(value, location.data()),
             ParsedNode::Raw { value, origin, .. } => match origin {
                 RawOrigin::Passthrough(passthrough) => match &passthrough.source_text {
                     // A passthrough naming its own substitutions. Its value was
@@ -316,7 +426,10 @@ impl Builder {
                     }
                     None => self.text(value),
                 },
-                RawOrigin::Substitution => self.text(value),
+                // Raw output a substitution produced, and, as upstream advises,
+                // raw output of an origin added after 0.33: either way it is
+                // text, and reaches the model as text.
+                _ => self.text(value),
             },
             ParsedNode::Styled(styled) => self.styled(styled),
             ParsedNode::Ref(reference) => self.reference(reference),
@@ -327,6 +440,7 @@ impl Builder {
             // what a cross-reference to it would show. A bibliography entry's
             // label is in the text already, beside the anchor.
             ParsedNode::Anchor(anchor) => {
+                self.hold_line();
                 self.unsupported_text(&format!("anchor {:?}", anchor.id.as_ref()), "");
             }
             ParsedNode::Ui(ui) => match &ui.kind {
@@ -338,11 +452,12 @@ impl Builder {
                     menu,
                     submenus,
                     item,
+                    ..
                 } => self.unsupported_output(
                     "menu selection",
                     &menu_path(menu, submenus, item.as_deref()),
                 ),
-                // A kind added upstream after 0.32: its source is kept as text,
+                // A kind added upstream after 0.33: its source is kept as text,
                 // and it is named, so that nothing is lost without a trace.
                 _ => self.unsupported_text("user interface macro", node.span().data()),
             },
@@ -352,6 +467,7 @@ impl Builder {
             // a run of spaces across it is one run, which an anchor's, which
             // the reference writes as a tag, is not.
             ParsedNode::IndexTerm(term) if term.children.is_empty() => {
+                self.hold_line();
                 self.unsupported.push("index term".to_owned());
             }
             ParsedNode::IndexTerm(term) => self.unsupported_nodes("index term", &term.children),
@@ -369,7 +485,7 @@ impl Builder {
                 self.flush();
                 self.push_node(InlineNode::LineBreak);
             }
-            // A node kind added upstream after 0.32. The compiler cannot point
+            // A node kind added upstream after 0.33. The compiler cannot point
             // it out, because the enum is `#[non_exhaustive]`, so it is kept
             // as the text the author wrote and named in the report. The
             // release notes of each upgrade are where a new kind is found.
@@ -387,7 +503,11 @@ impl Builder {
             // a character like any other; the emitter keeps it out of the
             // text a reader copies, as the reference does.
             CharRef::Replacement(replacement) => self.pending.push_str(replacement),
-            CharRef::Entity(entity) => resolve_entity(entity, &mut self.pending),
+            CharRef::Entity(entity) => {
+                let mut resolved = String::new();
+                resolve_entity(entity, &mut resolved);
+                self.pending.push_str(&resolved);
+            }
             _ => self.unsupported_text("character reference", source),
         }
     }
@@ -432,7 +552,7 @@ impl Builder {
                 self.nodes(&styled.children);
                 None
             }
-            // A presentation added upstream after 0.32: its text is kept, and
+            // A presentation added upstream after 0.33: its text is kept, and
             // the span is named.
             _ => {
                 self.unsupported_nodes("span style", &styled.children);
@@ -539,6 +659,33 @@ impl Builder {
         self.pending.push_str(text);
     }
 
+    /// Notes that something which draws nothing, but keeps its line in
+    /// verbatim text, stands on the line being written.
+    fn hold_line(&mut self) {
+        #[cfg(test)]
+        if self.recounted_lines.is_some() {
+            let line = self.recounted_line();
+            self.recounted_lines.get_or_insert_default().push(line);
+        }
+        if let Some(held) = &mut self.held_lines {
+            held.push(self.committed_line_endings + self.pending.line_endings);
+        }
+    }
+
+    /// The line being written, counted the slow way: by writing out every
+    /// node gathered so far and the text still pending.
+    #[cfg(test)]
+    fn recounted_line(&self) -> usize {
+        let mut written = String::new();
+        for (_, nodes) in &self.stack {
+            for node in nodes {
+                node.write_plain_text(&mut written);
+            }
+        }
+        written.push_str(&self.pending.text);
+        line_endings(&written)
+    }
+
     fn open(&mut self, frame: Frame) {
         self.flush();
         self.stack.push((Some(frame), Vec::new()));
@@ -551,6 +698,7 @@ impl Builder {
 
     fn push_node(&mut self, node: InlineNode) {
         if let Some((_, nodes)) = self.stack.last_mut() {
+            self.committed_line_endings += node_line_endings(&node);
             nodes.push(node);
         }
     }
@@ -561,16 +709,22 @@ impl Builder {
         if self.pending.is_empty() {
             return;
         }
-        let gathered = std::mem::take(&mut self.pending);
+        let gathered = self.pending.take();
         let Some((_, nodes)) = self.stack.last_mut() else {
             return;
         };
 
+        // Filling turns line endings into spaces, and keeping them turns them
+        // into breaks, so what is counted is what was committed.
+        let before = nodes.len();
         match self.soft_breaks {
             SoftBreaks::Fill => nodes.push(InlineNode::Text(fill(&gathered))),
             SoftBreaks::Keep => push_lines(&gathered, nodes),
             SoftBreaks::Preserve => nodes.push(InlineNode::Text(gathered)),
         }
+        self.committed_line_endings += nodes
+            .get(before..)
+            .map_or(0, |added| added.iter().map(node_line_endings).sum());
     }
 
     fn finish(mut self) -> DecodedInline {
@@ -578,9 +732,11 @@ impl Builder {
         // a closing delimiter, a trailing space. Trimmed before it is filled or
         // split into lines, so a verse cannot end on an empty one. Only text
         // still pending is trimmed — a span or a break ends the content as much
-        // as a character does.
-        let content_length = self.pending.trim_end_matches(is_fillable).len();
-        self.pending.truncate(content_length);
+        // as a character does. Preserved text is left whole: which of its
+        // lines end it is decided line by line, by `map_verbatim`'s caller.
+        if self.soft_breaks != SoftBreaks::Preserve {
+            self.pending.trim_end(is_fillable);
+        }
         self.flush();
         // Every `open` is paired with a `close`, so nothing is left to close
         // here; if a pairing were ever missed, its content would still be
@@ -954,15 +1110,20 @@ fn push_lines(text: &str, nodes: &mut Vec<InlineNode>) {
 
 /// Renders inline content as the plain text a reader would see.
 ///
-/// Registered with the parser for the two reads that have no tree — a quote's
-/// attribution and citation title. Every method is overridden, and none may
-/// fall through to the inherited default: those defaults emit HTML, and
-/// `image_uri` may read the file a document names.
+/// Registered with the parser for the reads that have no tree: author names
+/// and addresses, and a title set with `:doctitle:`. Every method is
+/// overridden, and none may fall through to the inherited default: those
+/// defaults emit HTML, and `image_uri` may read the file a document names.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlainTextRenderer;
 
 impl InlineRenderer for PlainTextRenderer {
-    fn render_special_character(&self, type_: SpecialCharacter, dest: &mut String) {
+    fn render_special_character(
+        &self,
+        type_: SpecialCharacter,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         dest.push(match type_ {
             SpecialCharacter::Lt => '<',
             SpecialCharacter::Gt => '>',
@@ -970,7 +1131,13 @@ impl InlineRenderer for PlainTextRenderer {
         });
     }
 
-    fn render_styled(&self, styled: &Styled<'_>, body: &str, dest: &mut String) {
+    fn render_styled(
+        &self,
+        styled: &Styled<'_>,
+        body: &str,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         match styled.variant {
             StyleVariant::DoubleQuote => {
                 dest.push('\u{201c}');
@@ -989,11 +1156,16 @@ impl InlineRenderer for PlainTextRenderer {
     }
 
     /// Mathematical notation is its expression, as the mapper keeps it.
-    fn render_stem(&self, stem: &Stem<'_>, dest: &mut String) {
+    fn render_stem(&self, stem: &Stem<'_>, _context: &RenderContext, dest: &mut String) {
         dest.push_str(&stem.value);
     }
 
-    fn render_character_replacement(&self, type_: CharacterReplacementType, dest: &mut String) {
+    fn render_character_replacement(
+        &self,
+        type_: CharacterReplacementType,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         match type_ {
             CharacterReplacementType::Copyright => dest.push('\u{a9}'),
             CharacterReplacementType::Registered => dest.push('\u{ae}'),
@@ -1011,13 +1183,13 @@ impl InlineRenderer for PlainTextRenderer {
             CharacterReplacementType::CharacterReference(name) => {
                 resolve_character_reference(&name, dest);
             }
-            // A replacement added upstream after 0.32 writes nothing rather
+            // A replacement added upstream after 0.33 writes nothing rather
             // than the HTML the inherited default would.
             _ => {}
         }
     }
 
-    fn render_line_break(&self, dest: &mut String) {
+    fn render_line_break(&self, _context: &RenderContext, dest: &mut String) {
         dest.push('\n');
     }
 
@@ -1028,8 +1200,8 @@ impl InlineRenderer for PlainTextRenderer {
     fn image_uri(
         &self,
         target_image_path: &str,
-        _context: &RenderContext,
         _asset_dir_key: Option<&str>,
+        _context: &RenderContext,
     ) -> String {
         // Overridden to keep the inherited implementation away from the disk:
         // it may embed the file's bytes as a data URI.
@@ -1044,7 +1216,13 @@ impl InlineRenderer for PlainTextRenderer {
         name.to_owned()
     }
 
-    fn render_link(&self, link: &Ref<'_>, link_text: &str, dest: &mut String) {
+    fn render_link(
+        &self,
+        link: &Ref<'_>,
+        link_text: &str,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         if link_text.is_empty() {
             dest.push_str(&breakable_uri(&link.target));
         } else {
@@ -1053,9 +1231,21 @@ impl InlineRenderer for PlainTextRenderer {
     }
 
     /// An anchor marks a place: it has nothing for a reader to see.
-    fn render_anchor(&self, _anchor: &Anchor<'_>, _reftext: Option<&str>, _dest: &mut String) {}
+    fn render_anchor(
+        &self,
+        _anchor: &Anchor<'_>,
+        _reftext: Option<&str>,
+        _context: &RenderContext,
+        _dest: &mut String,
+    ) {
+    }
 
-    fn render_xref(&self, params: &XrefRenderParams<'_>, dest: &mut String) {
+    fn render_xref(
+        &self,
+        params: &XrefRenderParams<'_>,
+        _context: &RenderContext,
+        dest: &mut String,
+    ) {
         dest.push_str(params.provided_text.unwrap_or(params.target));
     }
 
@@ -1067,31 +1257,33 @@ impl InlineRenderer for PlainTextRenderer {
         &self,
         _index_term: &IndexTerm<'_>,
         visible_term: Option<&str>,
+        _context: &RenderContext,
         dest: &mut String,
     ) {
         dest.push_str(visible_term.unwrap_or_default());
     }
 
-    fn render_button(&self, text: &str, dest: &mut String) {
-        dest.push_str(text);
+    fn render_ui(&self, ui: &Ui<'_>, _context: &RenderContext, dest: &mut String) {
+        match &ui.kind {
+            UiKind::Button(text) => dest.push_str(text),
+            UiKind::Keyboard(keys) => dest.push_str(&join(keys, "+")),
+            UiKind::Menu {
+                menu,
+                submenus,
+                item,
+                ..
+            } => dest.push_str(&menu_path(menu, submenus, item.as_deref())),
+            // A kind added upstream is the text the author typed.
+            _ => dest.push_str(ui.span().data()),
+        }
     }
 
-    fn render_keyboard(&self, keys: &[CowStr<'_>], dest: &mut String) {
-        dest.push_str(&join(keys, "+"));
-    }
-
-    fn render_menu(
+    fn render_footnote(
         &self,
-        menu: &str,
-        submenus: &[CowStr<'_>],
-        menuitem: Option<&str>,
+        footnote: &Footnote<'_>,
         _context: &RenderContext,
         dest: &mut String,
     ) {
-        dest.push_str(&menu_path(menu, submenus, menuitem));
-    }
-
-    fn render_footnote(&self, footnote: &Footnote<'_>, dest: &mut String) {
         if let Some(number) = &footnote.number {
             dest.push('[');
             dest.push_str(number);
@@ -1107,7 +1299,7 @@ mod tests {
 
     use super::*;
     use asciidoc_parser::blocks::{Block, FindBlocks, IsBlock, ListItemMarker};
-    use asciidoc_parser::parser::{ImageFileHandler, ModificationContext};
+    use asciidoc_parser::parser::{ImageContext, ImageFileHandler, ModificationContext};
     use asciidoc_parser::{Parser, SafeMode};
 
     /// A parser configured as production configures its inline handling.
@@ -1936,7 +2128,7 @@ mod tests {
         let document = parser().parse("----\nlet x = 1; <1>\n----");
         let rendered: Vec<&str> = document
             .child_blocks()
-            .filter_map(IsBlock::rendered_html_content)
+            .filter_map(IsBlock::rendered_content)
             .collect();
 
         assert_eq!(rendered, ["let x = 1; 1"]);
@@ -2006,7 +2198,7 @@ mod tests {
     struct CountingImages(Arc<AtomicUsize>);
 
     impl ImageFileHandler for CountingImages {
-        fn resolve_image(&self, _target: &str, _context: &RenderContext) -> Option<Vec<u8>> {
+        fn resolve_image(&self, _context: &ImageContext<'_>) -> Option<Vec<u8>> {
             self.0.fetch_add(1, Ordering::SeqCst);
             None
         }
@@ -2045,7 +2237,7 @@ mod tests {
 
     impl InlineRenderer for Addresses {
         fn render_image(&self, image: &Image<'_>, context: &RenderContext, dest: &mut String) {
-            dest.push_str(&PlainTextRenderer.image_uri(&image.target, context, None));
+            dest.push_str(&PlainTextRenderer.image_uri(&image.target, None, context));
         }
 
         fn render_icon(&self, icon: &Image<'_>, context: &RenderContext, dest: &mut String) {
@@ -2070,7 +2262,7 @@ mod tests {
             );
         let rendered: Vec<&str> = document
             .child_blocks()
-            .filter_map(IsBlock::rendered_html_content)
+            .filter_map(IsBlock::rendered_content)
             .collect();
 
         assert_eq!(rendered, ["An face.png and heart here."]);
@@ -2550,10 +2742,77 @@ mod tests {
         }
     }
 
+    /// The lines on which an index term or an anchor stood in a document's
+    /// first verbatim block, as the kept count gives them and as reading back
+    /// over the whole text gives them.
+    pub(super) fn held_lines_both_ways(source: &str) -> (Vec<usize>, Vec<usize>) {
+        let document = parser().parse(source);
+        let Some(Block::RawDelimited(raw)) = document.child_blocks().next() else {
+            panic!("the source has no verbatim block first: {source:?}");
+        };
+        let mut builder = Builder::new(SoftBreaks::Preserve, Replacements::Applied);
+        builder.held_lines = Some(Vec::new());
+        builder.recounted_lines = Some(Vec::new());
+        builder.nodes(raw.content().inlines());
+        (
+            builder.held_lines.unwrap_or_default(),
+            builder.recounted_lines.unwrap_or_default(),
+        )
+    }
+
+    #[test]
+    fn pending_text_keeps_its_count_of_line_endings_through_every_change() {
+        let mut pending = Pending::default();
+        let agrees = |pending: &Pending| {
+            assert_eq!(
+                pending.line_endings,
+                line_endings(&pending.text),
+                "{:?}",
+                pending.text
+            );
+        };
+        pending.push('a');
+        pending.push('\n');
+        pending.push_str("b\n\nc\n");
+        agrees(&pending);
+        assert_eq!(pending.line_endings, 4);
+        pending.pop();
+        agrees(&pending);
+        pending.pop();
+        agrees(&pending);
+        assert_eq!(pending.line_endings, 3);
+        pending.push_str("d \n\t\n ");
+        pending.trim_end(is_fillable);
+        agrees(&pending);
+        assert_eq!(pending.text, "a\nb\n\nd");
+        assert_eq!(pending.take(), "a\nb\n\nd");
+        agrees(&pending);
+        assert_eq!(pending.line_endings, 0);
+    }
+
+    #[test]
+    fn the_line_an_index_term_or_anchor_stands_on_is_counted_through_every_construct() {
+        let listing = |body: &str| format!("[subs=normal]\n----\n{body}\n----\n");
+        for (body, lines) in [
+            ("[[a]]\n(((t)))\nx [[b]]", vec![0, 1, 2]),
+            ("*x\n[[a]]*\n_y_ (((t)))", vec![1, 2]),
+            ("x&#10;[[a]]&#x0a;(((t)))", vec![1, 2]),
+            ("\"`x\ny`\" [[a]]\npass:[p\nq] (((t)))", vec![1, 3]),
+            ("+++p\nq+++ [[a]]\nkbd:[k] footnote:[n] [[b]]", vec![1, 2]),
+            // A hard break writes a line ending of its own, before the one typed.
+            ("x +\n[[a]]\n[.r]#y\nz# (((t)))", vec![2, 4]),
+            ("link:u[t\nv] [[a]] \n\n(((t)))   ", vec![1, 3]),
+        ] {
+            let (held, recounted) = held_lines_both_ways(&listing(body));
+            assert_eq!(held, lines, "for {body:?}");
+            assert_eq!(recounted, lines, "for {body:?}");
+        }
+    }
+
     mod properties {
         use proptest::prelude::*;
 
-        use super::{credit_trees, map_plain_text, mapped_all};
+        use super::{credit_trees, held_lines_both_ways, map_plain_text, mapped_all};
         use adocpdf_core::document::{InlineNode, InlineStyle};
 
         /// The range this crate once used to mark inline structure.
@@ -2640,13 +2899,47 @@ mod tests {
                 .collect()
         }
 
+        /// The ordinary character that stands in for each once-reserved one
+        /// in `text`, in the order they first appear.
+        ///
+        /// Each distinct character gets its own, from the supplementary
+        /// private-use plane, which the generator never produces: two roles
+        /// named by different characters must stay two roles, and one stand-in
+        /// for all of them would make `[a b]` of them, which is one role
+        /// written twice.
+        fn stand_ins(text: &str) -> Vec<(char, char)> {
+            let mut found: Vec<(char, char)> = Vec::new();
+            for character in text.chars().filter(|&character| is_reserved(character)) {
+                if found.iter().all(|&(reserved, _)| reserved != character) {
+                    let index = u32::try_from(found.len()).unwrap();
+                    let stand_in = char::from_u32(0xF_0000 + index).unwrap();
+                    found.push((character, stand_in));
+                }
+            }
+            found
+        }
+
+        /// The text with each once-reserved character replaced by its own
+        /// stand-in.
+        fn ordinary(text: &str) -> String {
+            let stand_ins = stand_ins(text);
+            text.chars()
+                .map(|character| {
+                    stand_ins
+                        .iter()
+                        .find(|&&(reserved, _)| reserved == character)
+                        .map_or(character, |&(_, stand_in)| stand_in)
+                })
+                .collect()
+        }
+
         /// A skipped-report entry with the same substitution applied, in both
         /// the spellings a report can hold a character in: as itself, and as
         /// the escape a `{:?}`-formatted name writes for one that is not
         /// printable.
-        fn substituted_in_report(report: &str, text: &str, stand_in: char) -> String {
+        fn ordinary_report(report: &str, text: &str) -> String {
             let mut report = report.to_owned();
-            for character in text.chars().filter(|&character| is_reserved(character)) {
+            for (character, stand_in) in stand_ins(text) {
                 report = report
                     .replace(
                         &character.escape_debug().to_string(),
@@ -2700,22 +2993,22 @@ mod tests {
 
             /// A once-reserved character creates no structure. The source is
             /// mapped twice: as written, and with each such character replaced
-            /// by U+F8FF, an ordinary private-use character of the same kind
-            /// — neither a word character nor a space, so constrained
-            /// formatting sees the same boundaries. The two trees must have
+            /// by an ordinary private-use character of the same kind, a
+            /// different one for each — neither a word character nor a space,
+            /// so constrained formatting sees the same boundaries. The two trees must have
             /// the same shape and report the same constructs. A report may
             /// name the character, as a role named by it does, so the reports
             /// are compared with the substitution applied to them too.
             #[test]
             fn reserved_characters_create_no_structure(text in source_text()) {
-                let ordinary = substituted(&text, '\u{f8ff}');
+                let ordinary = ordinary(&text);
 
                 let (typed, typed_skips) = mapped_all(&sentence(&text));
                 let (control, control_skips) = mapped_all(&sentence(&ordinary));
 
                 let typed_skips: Vec<String> = typed_skips
                     .iter()
-                    .map(|report| substituted_in_report(report, &text, '\u{f8ff}'))
+                    .map(|report| ordinary_report(report, &text))
                     .collect();
                 prop_assert_eq!(shape(&typed), shape(&control), "for {:?}", text);
                 prop_assert_eq!(typed_skips, control_skips, "for {:?}", text);
@@ -2809,6 +3102,67 @@ mod tests {
 
                     prop_assert!(angles <= allowed, "markup leaked from {:?}", source);
                 }
+            }
+        }
+
+        /// Pieces of a verbatim block's lines: the constructs that hold a
+        /// line, the ones that write text or line endings of their own, and
+        /// the ones that write nothing.
+        const VERBATIM_PIECES: [&str; 32] = [
+            "[[a]]",
+            "(((t)))",
+            "anchor:x[]",
+            "indexterm:[t]",
+            "*[[b]]*",
+            "_(((u)))_",
+            "\"`[[q]]`\"",
+            "'`(((s)))`'",
+            "`c [[d]] e`",
+            "pass:[p\nq]",
+            "pass:q[*[[e]]*]",
+            "+++r\ns+++",
+            "+p+",
+            "&#10;",
+            "&#x0a;",
+            "&amp;",
+            "&lt;",
+            "\\[[f]]",
+            "{empty}",
+            "{nbsp}",
+            " ",
+            "  ",
+            "\t",
+            "x",
+            "--",
+            "...",
+            "footnote:[n]",
+            "link:u[t\nv]",
+            "kbd:[a]",
+            "[.r]#s\nt#",
+            " +",
+            "(((g\nh)))",
+        ];
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(1024))]
+
+            /// The line a held construct stands on, kept as text is written,
+            /// is the line reading back over the whole text finds.
+            #[test]
+            fn the_kept_line_count_agrees_with_a_recount(
+                pieces in proptest::collection::vec(
+                    (prop::sample::select(VERBATIM_PIECES.to_vec()), any::<bool>()),
+                    1..24,
+                )
+            ) {
+                let body: String = pieces
+                    .iter()
+                    .map(|&(piece, ends_line)| if ends_line { format!("{piece}\n") } else { piece.to_owned() })
+                    .collect();
+                let (held, recounted) =
+                    held_lines_both_ways(&format!("[subs=normal]\n----\n{body}\n----\n"));
+
+                prop_assert_eq!(held, recounted, "for {:?}", body);
             }
         }
     }

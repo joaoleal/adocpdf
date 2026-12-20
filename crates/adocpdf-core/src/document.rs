@@ -652,17 +652,39 @@ pub struct Verbatim {
     kind: VerbatimKind,
     content: String,
     fitted: bool,
+    /// Whether empty content is one empty line rather than none; never set
+    /// for content that is not empty.
+    one_empty_line: bool,
 }
 
 impl Verbatim {
-    /// Creates a verbatim block.
+    /// Creates a verbatim block. Empty content holds no line.
     #[must_use]
     pub fn new(kind: VerbatimKind, content: impl Into<String>) -> Self {
         Self {
             kind,
             content: content.into(),
             fitted: false,
+            one_empty_line: false,
         }
+    }
+
+    /// Marks it as holding a line, however empty that line is.
+    ///
+    /// One empty line and no line at all are both written as the empty
+    /// string, and they are drawn differently: the first is a line's height,
+    /// the second nothing. Content that is not empty holds a line already, so
+    /// for it this changes nothing.
+    #[must_use]
+    pub fn holding_a_line(mut self) -> Self {
+        self.one_empty_line = self.content.is_empty();
+        self
+    }
+
+    /// Whether it holds no line at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.content.is_empty() && !self.one_empty_line
     }
 
     /// Asks for text small enough for its longest line.
@@ -1186,6 +1208,20 @@ mod tests {
 
         assert_eq!(document.title().unwrap().whole().plain_text(), "Report");
         assert_eq!(document.body().len(), 1);
+    }
+
+    #[test]
+    fn empty_verbatim_content_holds_a_line_only_when_marked() {
+        let none = Verbatim::new(VerbatimKind::Listing, "");
+        assert!(none.is_empty());
+        assert!(!none.holding_a_line().is_empty());
+        assert!(!Verbatim::new(VerbatimKind::Listing, "x").is_empty());
+    }
+
+    #[test]
+    fn marking_content_that_is_not_empty_changes_nothing() {
+        let written = Verbatim::new(VerbatimKind::Literal, "code\n");
+        assert_eq!(written.clone().holding_a_line(), written);
     }
 
     #[test]

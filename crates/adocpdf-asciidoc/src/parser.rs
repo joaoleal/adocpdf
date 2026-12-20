@@ -52,14 +52,14 @@ use asciidoc_parser::blocks::{
 use asciidoc_parser::document::{Attribute, InterpretedValue, TocMode};
 use asciidoc_parser::inlines::InlineNode as InlineNodeTree;
 use asciidoc_parser::parser::ModificationContext;
-use asciidoc_parser::warnings::WarningType;
+use asciidoc_parser::warnings::WarningKind;
 use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
 use crate::attributes::{Attributes, leading_number, name_of};
 use crate::cost::{self, TooCostly};
 use crate::inline::{
-    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_attribution, map_inlines_under,
-    map_plain_text,
+    DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, VerbatimLine, map_attribution,
+    map_inlines_under, map_plain_text, map_verbatim,
 };
 use crate::numbering::{self, Assigned, Numbered, Numbering, Rules, is_level_style, real_level};
 use crate::reading::{
@@ -407,7 +407,7 @@ pub(crate) fn baseline_value(parser: &Parser, name: &str) -> Option<usize> {
     if !parser.is_attribute_set(name) {
         return None;
     }
-    Some(match parser.attribute_value(name) {
+    Some(match &*parser.attribute_value(name) {
         InterpretedValue::Value(value) => value.len(),
         _ => 0,
     })
@@ -625,7 +625,7 @@ impl<'r> Mapper<'r> {
             .collect();
         let mut referred: BTreeMap<_, usize> = BTreeMap::new();
         for warning in parsed.warnings() {
-            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.kind {
+            if let WarningKind::SkippingReferenceToMissingAttribute { name, .. } = &warning.kind {
                 let start = location_of(warning.location);
                 if name == "docdir" && places.contains(&start.line) {
                     continue;
@@ -637,9 +637,9 @@ impl<'r> Mapper<'r> {
                     format!("reference to attribute {name:?}, which is not set"),
                     location,
                 ));
-            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.kind {
+            } else if let WarningKind::MaxBlockNestingExceeded { limit, .. } = &warning.kind {
                 self.skipped.push(SkippedConstruct::in_document(
-                    format!("what is inside more than {depth} blocks"),
+                    format!("what is inside more than {limit} blocks"),
                     location_of(warning.location),
                 ));
             }
@@ -991,10 +991,10 @@ impl<'r> Mapper<'r> {
             SourceBlock::CompoundDelimited(compound) => self.container(compound, block),
 
             SourceBlock::Break(source_break) => {
-                let kind = match source_break.type_() {
+                let kind = match source_break.kind() {
                     BreakType::Page => BreakKind::Page,
                     BreakType::Thematic => BreakKind::Thematic,
-                    // A kind of break added upstream after 0.32: reported, so
+                    // A kind of break added upstream after 0.33: reported, so
                     // that it is not lost without a trace.
                     _ => {
                         self.skip("break".to_owned(), block.span());
@@ -1107,16 +1107,18 @@ impl<'r> Mapper<'r> {
         // An indented paragraph is a literal block, not body text: the
         // indentation is the author asking for it to be left alone.
         if simple.style() != SimpleBlockStyle::Paragraph {
-            let content = self.verbatim_content(
-                simple.content(),
-                replacements(simple.attrlist(), Defaults::Verbatim),
-            );
             let kind = match simple.style() {
                 SimpleBlockStyle::Listing => VerbatimKind::Listing,
                 SimpleBlockStyle::Source => VerbatimKind::Source,
                 _ => VerbatimKind::Literal,
             };
-            let verbatim = Verbatim::new(kind, content).fitted(self.is_fitted(block));
+            let verbatim = self
+                .verbatim_content(
+                    kind,
+                    simple.content(),
+                    replacements(simple.attrlist(), Defaults::Verbatim),
+                )
+                .fitted(self.is_fitted(block));
             return self.titled(block, Block::Verbatim(verbatim));
         }
 
@@ -1512,7 +1514,7 @@ impl<'r> Mapper<'r> {
     ) -> Vec<Block> {
         {
             {
-                let kind = match quote.type_() {
+                let kind = match quote.kind() {
                     SourceQuoteType::Verse => QuotationKind::Verse,
                     SourceQuoteType::Quote => QuotationKind::Quote,
                 };
@@ -1599,12 +1601,10 @@ impl<'r> Mapper<'r> {
             _ => VerbatimKind::Listing,
         };
 
-        Some(Verbatim::new(
+        Some(self.verbatim_content(
             kind,
-            self.verbatim_content(
-                raw.content(),
-                replacements(raw.attrlist(), Defaults::Verbatim),
-            ),
+            raw.content(),
+            replacements(raw.attrlist(), Defaults::Verbatim),
         ))
     }
 
@@ -1615,7 +1615,7 @@ impl<'r> Mapper<'r> {
         block.options().contains(&AUTOFIT_OPTION) || self.current.is_set("autofit-option")
     }
 
-    /// The text of a verbatim block, as the author typed it.
+    /// A verbatim block of `kind` holding the text the author typed.
     ///
     /// Verbatim content still passes through the special-character
     /// substitution, so `<` arrives as a character reference node. Mapping it
@@ -1623,22 +1623,38 @@ impl<'r> Mapper<'r> {
     /// other substitution ran unless the block's `subs` asked for it.
     fn verbatim_content(
         &mut self,
+        kind: VerbatimKind,
         content: &asciidoc_parser::content::Content<'_>,
         replacements: Replacements,
-    ) -> String {
+    ) -> Verbatim {
         // Mapped, but otherwise untouched: a verbatim block is read for its
         // characters, so every space and newline in it is one the author typed.
         // Paragraphs are filled instead — see `inline`.
-        let mapped = map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements);
-        let text = self.reading.without_marks(mapped.text.plain_text());
-        let text = without_blank_ends(&text).to_owned();
-        self.text = self.text.saturating_add(text.len());
-        text
+        let lines: Vec<VerbatimLine> = map_verbatim(content.inlines(), replacements)
+            .into_iter()
+            .map(|line| VerbatimLine {
+                text: self.reading.without_marks(line.text),
+                ..line
+            })
+            .collect();
+        // The parser trims the ends of a delimited block only, and stops at
+        // the first node that is not text (asciidoc-parser#1595), so a line
+        // an empty passthrough or a mark left blank can survive it.
+        let kept = without_blank_ends(&lines);
+        self.text = self.text.saturating_add(kept.text.len());
+        let verbatim = Verbatim::new(kind, kept.text);
+        // A lone line an index term or an anchor held is written as nothing,
+        // as no line is, and only the trim knows which of the two it was.
+        if kept.holds_a_line {
+            verbatim.holding_a_line()
+        } else {
+            verbatim
+        }
     }
 
     /// Maps a list and its items.
     fn list(&mut self, list: &SourceList<'_>, block: &SourceBlock<'_>) -> Vec<Block> {
-        let kind = match list.type_() {
+        let kind = match list.kind() {
             SourceListType::Ordered => ListKind::Ordered,
             SourceListType::Description => ListKind::Description,
             // A callout list belongs with the callouts it explains, which are
@@ -1818,14 +1834,52 @@ fn without_marks(text: InlineText, reading: &Reading<'_>) -> InlineText {
     )
 }
 
-/// The text without the blank lines it begins and ends with.
-fn without_blank_ends(mut text: &str) -> &str {
-    while let Some((first, rest)) = text.split_once('\n')
-        && first.trim_end().is_empty()
-    {
-        text = rest;
+/// The lines joined, without those at either end that are blank, and without
+/// the whitespace the last one ends with.
+///
+/// Asciidoctor's rule for verbatim content: after every substitution, a line
+/// at either end that is empty once its trailing whitespace is gone is
+/// dropped. A line an index term or an anchor stood on is not blank, though
+/// nothing on it is drawn. Whitespace is what Ruby's `rstrip` removes, so a
+/// line holding only a no-break space is kept, as there.
+fn without_blank_ends(lines: &[VerbatimLine]) -> KeptLines {
+    let is_kept =
+        |line: &VerbatimLine| line.holds_target || !without_trailing_blanks(&line.text).is_empty();
+    let start = lines.iter().position(is_kept).unwrap_or(lines.len());
+    let end = lines
+        .iter()
+        .rposition(is_kept)
+        .map_or(start, |last| last + 1);
+
+    let mut text = String::new();
+    for (index, line) in lines.iter().enumerate().take(end).skip(start) {
+        if index > start {
+            text.push('\n');
+        }
+        if index + 1 == end {
+            text.push_str(without_trailing_blanks(&line.text));
+        } else {
+            text.push_str(&line.text);
+        }
     }
-    text.trim_end()
+    KeptLines {
+        text,
+        holds_a_line: end > start,
+    }
+}
+
+/// The lines of a verbatim block that the trim kept, joined.
+struct KeptLines {
+    text: String,
+    /// Whether any line was kept, which the text cannot say when the one kept
+    /// line is empty.
+    holds_a_line: bool,
+}
+
+/// The text without the whitespace it ends with, as Ruby's `rstrip` reads
+/// whitespace.
+fn without_trailing_blanks(text: &str) -> &str {
+    text.trim_end_matches(['\0', '\t', '\n', '\u{b}', '\u{c}', '\r', ' '])
 }
 
 /// Whether a block is a section, and not only a heading.
@@ -1954,7 +2008,7 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
             style,
             "source" | "listing" | "literal" | "pass" | "stem" | "latexmath" | "asciimath"
         ),
-        SourceBlock::Quote(quote) => style == quote.type_().as_str(),
+        SourceBlock::Quote(quote) => style == quote.kind().as_str(),
         SourceBlock::CompoundDelimited(compound) => {
             let kind = match compound.context_kind() {
                 CompoundDelimitedContext::Example => "example",

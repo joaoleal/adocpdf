@@ -641,3 +641,71 @@ code
         );
     }
 }
+
+#[test]
+fn an_empty_last_line_of_a_listing_takes_a_lines_height() {
+    // An index term keeps its line, as in Asciidoctor PDF, which draws it.
+    let below = |source: &str| {
+        let pages = layout::render(source);
+        layout::run_containing(&pages[0], "After").y
+    };
+
+    let (held, written) = (
+        below("[subs=+macros]\n----\ncode\n(((term)))\n----\n\nAfter\n"),
+        below("----\ncode\nx\n----\n\nAfter\n"),
+    );
+    assert!((held - written).abs() < 0.01, "{held} against {written}");
+}
+
+#[test]
+fn an_empty_last_line_of_a_fitted_listing_takes_a_lines_height() {
+    let below = |source: &str| {
+        let pages = layout::render(source);
+        layout::run_containing(&pages[0], "After").y
+    };
+
+    let (held, written) = (
+        below("[%autofit,subs=+macros]\n----\ncode\n[[x]]\n----\n\nAfter\n"),
+        below("[%autofit]\n----\ncode\nx\n----\n\nAfter\n"),
+    );
+    assert!((held - written).abs() < 0.01, "{held} against {written}");
+}
+
+#[test]
+fn a_listing_whose_only_line_held_an_index_term_or_anchor_takes_a_lines_height() {
+    let below = |source: &str| {
+        let pages = layout::render(source);
+        layout::run_containing(&pages[0], "After").y
+    };
+
+    let written = below("----\nx\n----\n\nAfter\n");
+    let fitted = below("[%autofit]\n----\nx\n----\n\nAfter\n");
+    for held in ["(((term)))", "[[x]]"] {
+        let source = format!("[subs=+macros]\n----\n{held}\n----\n\nAfter\n");
+        let alone = below(&source);
+        assert!(
+            (alone - written).abs() < 0.01,
+            "{source:?}: {alone} against {written}"
+        );
+        let source = format!("[%autofit,subs=+macros]\n----\n{held}\n----\n\nAfter\n");
+        let alone = below(&source);
+        assert!(
+            (alone - fitted).abs() < 0.01,
+            "{source:?}: {alone} against {fitted}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_listing_takes_less_than_a_lines_height() {
+    let below = |source: &str| {
+        let pages = layout::render(source);
+        layout::run_containing(&pages[0], "After").y
+    };
+
+    let (empty, written) = (
+        below("----\n----\n\nAfter\n"),
+        below("----\nx\n----\n\nAfter\n"),
+    );
+    assert!(written - empty > 5.0, "{empty} against {written}");
+}

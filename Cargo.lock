@@ -238,9 +238,9 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "asciidoc-parser"
-version = "0.32.0"
+version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a4ae43fe901df305f7db10fe993560ff339a23972902aa48f7f4a291ce94b52"
+checksum = "1ab1bee237f0435dedeb1894023ab80fafabfa5cfbb6fd5dcb896f44a10f5c6b"
 dependencies = [
  "ahash",
  "bytecount",

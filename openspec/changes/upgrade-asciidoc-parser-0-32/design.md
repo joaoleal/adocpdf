@@ -206,6 +206,121 @@ style (9 pt, grey, upright), no longer in italic. So emphasis in it is italic
 and strong is bold, as in Asciidoctor PDF, and the upright emphasis that was
 listed under "Not decided yet" before the rebase is gone.
 
+### 10. On to 0.33.0
+
+0.33.0 (2026-12-19) came out while this change was in review. Taking it
+here keeps one breaking upgrade in one change. Its dependency tree is
+0.32.0's; only the version changes in `Cargo.lock`.
+
+**The API.** Built against 0.33.0 unchanged, the crate's library fails with
+23 errors, all in `parser.rs` and `inline.rs`:
+
+- `type_()` is `kind()` on `Break`, `ListBlock` and `QuoteBlock`;
+  `rendered_html_content` is `rendered_content`.
+- `warnings::WarningType` is `WarningKind`, and its payloads have named
+  fields (`SkippingReferenceToMissingAttribute { name, .. }`).
+- Every `InlineRenderer` method takes `&RenderContext` before `dest`;
+  `render_button`, `render_keyboard` and `render_menu` are one `render_ui`;
+  `image_uri` takes `(target, asset_dir_key, context)`;
+  `ImageFileHandler::resolve_image` takes an `ImageContext`.
+- `attribute_value` returns `Cow<'_, InterpretedValue>`.
+- `InlineNode::Text`, `CharRef`, `Raw` and `LineBreak` patterns need `..`,
+  and `RawOrigin`, `SectionType`, `SimpleBlockStyle`, `ContentModel`,
+  `ListItemMarker`, `StemNotation`, `CalloutGuard` and `Fidelity` are
+  `#[non_exhaustive]`.
+
+The migration is mechanical, as in §1. `PlainTextRenderer`'s `render_ui`
+writes for each kind what the three methods wrote. A `RawOrigin` other than
+`Passthrough` is read as text, which is how `Substitution` is read and what
+upstream's notes advise; text reaches the model as text, so no emitter path
+is added. A wildcard arm on another newly `#[non_exhaustive]` enum follows
+§2.
+
+`Parser::attribute_value` is now specified only for the parser's baseline,
+not for what the last document assigned. Both of our reads of it
+(`baseline_value` and `may_be_document_defined`) are of a parser that has
+parsed nothing, so they stay.
+
+**Parsing fixes.** None was asked for by this project. Each brings the
+parser closer to Asciidoctor, and so may move a page:
+
+| Upstream | What changes in the parse |
+|---|---|
+| #1598, #1603, #1604 | CRLF line endings are normalized in verbatim and raw blocks, delimited verse, and table cells |
+| #1595, #1602 | verbatim and raw blocks lose blank edge lines after substitution; an unterminated raw block gets its substitutions |
+| #1578 | indented paragraphs and list text lose the least indent of their lines, not the first line's |
+| #1575, #1576, #1577 | a line after a block attached to a list item stays in the item; an indented block there ends at the next item; an attached verbatim paragraph ends at a sibling marker |
+| #1592 | a standalone line comment is dropped instead of kept as an empty paragraph |
+| #1572, #1573 | a fenced block's info string is split at a comma; `language` and `linenums` are resolved at parse time |
+| #1591 | `MediaBlock::alt()` resolves a block image's alt text, with substitutions |
+| #1623 | `IsBlock::title()` on a `Document` returns the header's title |
+
+Where our code works around one of these, the workaround goes only with a
+test that fails on 0.32.0 without it. `without_blank_ends` in
+`verbatim_content` is the candidate: it trims what #1595 now trims. It also
+trims the trailing spaces of the last line, which turned out to reach the
+markup the same way without it. The closing delimiter the reading adds
+after a block left open looked like another, since #1602 builds such a
+block's content, but a block left open inside a conditional in an example
+block still needs it (the counterexample is in `kept_words.txt`).
+
+**The blank ends of a verbatim block, again.** Removing
+`without_blank_ends` was premature. Upstream's `strip_blank_edge_lines`
+runs only for a delimited raw or verbatim block, and stops at the first
+node that is not text. So an indented literal paragraph whose first and
+last lines are `{empty}` keeps both, and a listing whose first line is
+`pass:[]` keeps it, where Asciidoctor PDF and 0.32.0 drop them.
+
+Asciidoctor's rule is in `Block#content` for the verbatim content model:
+after every substitution, passthroughs restored, the lines at either end
+that are blank are dropped. An index term or an anchor is still a tag at
+that point, not yet nothing, so a line that held one is not blank, and
+stays: `(((term)))` and `[[x]]` on a first or last line leave an empty
+line in the box. Our own trim kept the first and dropped the second, and
+0.33.0 keeps a term's line only at the top.
+
+The trim comes back, for every verbatim block, applied after mapping and
+after the marks of the reading are taken out. Whether a line held an
+index term or an anchor comes from the tree: the mapper notes the line
+each one sat on as it walks the parser's nodes, and hands the text over
+line by line with that note beside each line. Nothing is read back out
+of the text. The trailing spaces of the last line are trimmed, as
+before, so nothing else on the page moves. Whitespace here is what Ruby's
+`rstrip` removes, ASCII only: a line holding a no-break space is not
+blank in Asciidoctor PDF, and our old trim dropped it.
+
+A kept line at the end is empty, so the content ends with a newline, and
+the engine draws an empty last line of a `raw` element as no line at all.
+The emitter's show rule for the last line puts a zero-width space before
+it when it is empty, so it takes a line's height as any other line does.
+The rule is only written so for content that ends with a newline; every
+other block's markup is unchanged.
+
+**A block of one empty line.** A listing whose only line held an index
+term or an anchor keeps that line, and its content is the empty string:
+one empty line and no line at all are written the same. Asciidoctor PDF
+draws a box one line tall; we drew an empty one. The fact is in the
+trim, which knows whether it kept a line, so it goes into the model
+there: `Verbatim` records that its empty content is one line, and says
+whether it holds any line. A character standing in for the line would
+be content the author did not write. The emitter's last-line rule
+treats empty content that holds a line as it treats content ending in a
+newline; an empty listing holds none, and its markup is unchanged.
+
+**Checking the page.** The corpus and the existing tests are run on 0.33.0.
+A difference is compared with Asciidoctor PDF 2.3.24 on the same input. A
+difference that moves to the reference is committed on its own with its
+reason. A difference that would add or remove a departure from the reference
+is not decided here: it is left out and listed for the user.
+
+**Sections (#53).** `section.rs` changed only in names. A section after
+`:sectnums:` set inside an unnumbered one is still `1.1`, so §4 stands.
+
+**Source locations.** 0.33.0 adds `Display` for `Warning` (line and column
+of the preprocessed source) and lets `child_blocks()` give `&Block<'src>`,
+so a child's `Span<'src>` outlives the borrow. Neither changes what this
+change maps; both are noted for `map-pdf-positions-to-source`.
+
 ### Dependency direction and the guard
 
 No new crate and no new edge. `asciidoc-parser` stays confined to

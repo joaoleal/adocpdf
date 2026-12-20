@@ -213,8 +213,8 @@ what it misses:
   and two panics, one of them an inline `image:` or `icon:` macro written with
   no target. All five are fixed in 0.31.3. Under 0.31.3 it found a
   `debug_assert!` tripped by a title with non-ASCII text before an unset
-  attribute, fixed in 0.32.0, which this workspace pins. Every reproducer stays
-  as a permanent test that the document renders. Panic
+  attribute, fixed in 0.32.0. This workspace pins 0.33.0. Every reproducer
+  stays as a permanent test that the document renders. Panic
   containment at the parse call stays too, for whatever upstream fails on next.
 
   The job tolerates what that containment already covers, and the reason is

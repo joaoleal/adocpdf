@@ -20,10 +20,19 @@ problem:
 Each was verified against the published 0.32.0 from a scratch binary outside
 this workspace (design, *What was verified*).
 
+Upstream released 0.33.0 on 2026-12-19, before this change merged, so the
+change goes on to 0.33.0 rather than leaving a second breaking upgrade for
+later. 0.33.0 finishes upstream's API cleanup before 1.0 and fixes a set of
+parsing differences from Asciidoctor (design §10). It fixes none of our open
+issues: #53's remaining difference, a section after `:sectnums:` set inside
+an unnumbered one numbered `1.1`, is unchanged, because the numbering code
+in `section.rs` changed only in its names.
+
 ## What Changes
 
-- Upgrade `asciidoc-parser` from 0.31.3 to 0.32.0, in the workspace and in
-  `fuzz/Cargo.lock`, and migrate `crates/adocpdf-asciidoc` to its API.
+- Upgrade `asciidoc-parser` from 0.31.3 to 0.32.0, then to 0.33.0, in the
+  workspace and in `fuzz/Cargo.lock`, and migrate `crates/adocpdf-asciidoc`
+  to its API.
 - **Attribution and citation title from the inline tree (#41).** A quote's
   attribution and citation title are mapped from `attribution_inlines()` and
   `citetitle_inlines()`, like any other inline content, instead of from a
@@ -56,6 +65,22 @@ this workspace (design, *What was verified*).
 - Every `match` on an upstream enum that 0.32.0 marks `#[non_exhaustive]` gains
   a wildcard arm. An inline node kind added upstream is reported and its source
   text kept, rather than failing to compile (design §2).
+- **Then 0.33.0.** Upgrade from 0.32.0 to 0.33.0 and migrate to its API: the
+  renamed accessors and `WarningKind`, the uniform `InlineRenderer`
+  signatures and `render_ui`, `ImageFileHandler` taking an `ImageContext`,
+  borrowed attribute values, and the enums and struct variants it marks
+  `#[non_exhaustive]` (design §10). A `RawOrigin` the crate cannot name is
+  read as text, as upstream advises, and as `Substitution` already is.
+- **Parsing fixes in 0.33.0 that can reach the page** (design §10): CRLF line
+  endings in verbatim, verse and table cell content; blank lines at the edges
+  of verbatim and raw blocks; indentation stripped by the least indent;
+  lines and indented blocks after a block attached to a list item; a verbatim
+  paragraph attached to an item ending at the next item; a standalone line
+  comment; a fenced code block's info string, and `linenums` and language
+  precedence on source blocks. Each that changes the corpus or an existing
+  test is compared with Asciidoctor PDF 2.3.24. One that moves to the
+  reference is committed with its reason; one that would add or remove a
+  difference is left out and listed for the user.
 
 ## Capabilities
 
@@ -125,5 +150,5 @@ None.
   with its reason.
 - **Docs:** `AGENTS.md` ("Structure never travels in-band"),
   `docs/asciidoc-support.md`, `docs/asciidoctor-pdf-differences.md`.
-- **Dependency:** `asciidoc-parser` 0.32.0, `MIT OR Apache-2.0`, already
-  allowed by `deny.toml`.
+- **Dependency:** `asciidoc-parser` 0.33.0, `MIT OR Apache-2.0`, already
+  allowed by `deny.toml`. 0.33.0 adds no dependency to 0.32.0's tree.
