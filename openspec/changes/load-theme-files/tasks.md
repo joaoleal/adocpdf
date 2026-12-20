@@ -231,3 +231,18 @@ own theme needs.
       and the PDF written.
 - [x] 9.3 Run `scripts/ci/gate.sh`. Verified by it passing.
       All eighteen jobs passed on 2026-12-20, at 97.42% line coverage.
+
+## 10. Found in the fourth review
+
+- [ ] 10.1 Pin that `:pdf-theme: {docdir}/themes/custom`, a name and not
+      a file, is reported and the default theme used. Asciidoctor PDF
+      2.3.24 joins the name onto the themes directory with `File.join`
+      (`theme_loader.rb` line 60), finds no file, reports it and uses the
+      default theme. Ours already does the same. Verified by a test.
+- [ ] 10.2 Stop the search for the value a key had before at the first
+      `~`: a value that means nothing after a parent's `~` keeps that `~`.
+      Asciidoctor PDF draws a `~` colour as black, and stops on the
+      child's meaningless value. Verified by tests, failing first: a
+      parent's `font-color: ~` and a child's `zzz`, and a parent's
+      `hyphens: ~` and a child's `en-GB`.
+- [ ] 10.3 Run `scripts/ci/gate.sh`. Verified by it passing.

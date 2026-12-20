@@ -68,6 +68,12 @@ as `transparent`. A colour SHALL never be read as a number or a comment.
 - **THEN** the report names it, with its file and line
 - **AND** the key keeps the value it would have without that line
 
+#### Scenario: A value that means nothing after a parent's `~`
+
+- **WHEN** `brand` sets `base: font-color: ~`, and a theme that extends it
+  sets `base: font-color: zzz`
+- **THEN** the text is drawn as under `brand`, and the key is reported
+
 #### Scenario: A value that means nothing after a parent's
 
 - **WHEN** `brand` sets `base: font-size: 12`, and a theme that extends it sets
@@ -169,6 +175,11 @@ mean that file. `{docdir}` SHALL be the document's directory.
 
 - **WHEN** a header sets `pdf-fontsdir` to `{docdir}/fonts;{docdir}/more`
 - **THEN** fonts are looked for in both directories beside the document
+
+- **WHEN** a header sets `pdf-theme` to `{docdir}/themes/custom`, a name and
+  not a file
+- **THEN** the name is reported as a theme that cannot be found, and the
+  default theme is used, as in Asciidoctor PDF
 
 #### Scenario: The command line wins
 

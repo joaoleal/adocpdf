@@ -356,6 +356,29 @@ the `ABOUT-` files say they were rescaled, and how.
   `Prawn::Errors::CannotFit` past six on A4. Ours keeps it for the outer
   three, puts the label above the text deeper in, and goes on rendering.
 
+**D12. Where a word too wide for its line is cut**, decided by the user on
+2026-12-20 ("select the most correct"):
+
+- **Asciidoctor PDF** cuts it between code points: Prawn's `wrap_by_char`
+  (`line_wrap.rb` lines 305 to 308) walks the token with `each_char`. It
+  can cut a Devanagari `कि` or a family emoji in two.
+- **Typst** never cuts it. Its breaker (`typst-layout` 0.15.1,
+  `inline/linebreak.rs`, `breakpoints`) ends a line only at a UAX #14
+  break opportunity, from the ICU segmenter, or where it hyphenates. A
+  word with none is set whole on its line and runs past the margin.
+- **Chosen:** cut it inside the margin, as the reference does, but only
+  between grapheme clusters, the extended clusters of UAX #29, which are
+  what a reader takes for one character. One rule serves every place a
+  word is cut: the first line of an abstract and ordinary paragraphs both
+  ask Typst's `Str::clusters()`, and the hand-written list of joining
+  characters in `breaks.rs` goes, since it missed Devanagari and Thai
+  vowel signs.
+- **A character no typeface has** is counted as wide as the engine draws
+  it: one .notdef box for each code point of its cluster, as Typst's
+  `shape_tofus` draws them. For a family emoji with no font that is five
+  boxes where the reference draws three, the font having the joiner.
+  Accepted by the user on 2026-12-20.
+
 ## Boundaries
 
 - **Injection:** the new pieces are fixed markup (D8). Text still goes through

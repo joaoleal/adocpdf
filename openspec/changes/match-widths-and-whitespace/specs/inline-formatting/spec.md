@@ -74,6 +74,12 @@ SHALL be measured whole.
 - **WHEN** a word is narrower than its place
 - **THEN** it is not divided
 
+#### Scenario: A word of characters made of several code points in a paragraph
+
+- **WHEN** a paragraph holds a word wider than the page, made of the
+  Devanagari `कि` or of Thai with vowel signs above or below its letters
+- **THEN** each line ends between two characters, never inside one
+
 #### Scenario: A word of characters no typeface has
 
 - **WHEN** a word wider than its place is made of characters no typeface of
