@@ -27,10 +27,21 @@ fn raw(verbatim: &Verbatim) -> String {
 
 /// Code set with the arguments `text`, `half` the leading between its lines on
 /// each side of one, and `room` at the end of the last.
+///
+/// The engine draws an empty last line as no line at all, where the reference
+/// draws a line's height: one is left when an index term or an anchor stood
+/// alone on it. A zero-width space gives it the text a line's height comes
+/// from. Only content ending in an empty line gets one, so the markup of every
+/// other block is unchanged.
 fn set_code(verbatim: &Verbatim, text: &str, room: &str, half: f64) -> String {
+    let last = if verbatim.content().ends_with('\n') {
+        format!("sym.zws + it + {room}")
+    } else {
+        format!("it + {room}")
+    };
     format!(
         "show raw: set text({text})\n  \
-         show raw.line: it => if it.number == it.count {{ it + {room} }} else {{ it }}\n  \
+         show raw.line: it => if it.number == it.count {{ {last} }} else {{ it }}\n  \
          set par(leading: {}, justify: false)\n  {}",
         points(half),
         raw(verbatim),
