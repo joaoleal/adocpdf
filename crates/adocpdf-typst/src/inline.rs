@@ -37,6 +37,9 @@ pub(crate) struct Inline<'a> {
     /// Whether each run of spaces, tabs and line feeds is set as one space,
     /// as the reference sets prose.
     collapses: bool,
+    /// Whether the text begins inside a word, as a piece of a divided one
+    /// does.
+    continues: bool,
 }
 
 /// Whether bold and italic in the source are added to the face of the text they
@@ -60,6 +63,16 @@ impl<'a> Inline<'a> {
             breaks: Cell::new(State::default()),
             tokens: RefCell::new(Tokens::new(widest)),
             collapses: true,
+            continues: false,
+        }
+    }
+
+    /// The same, for text that begins inside a word: so a word divided into
+    /// pieces is capitalized once, and not every piece.
+    pub(crate) fn continuing_a_word(self) -> Self {
+        Self {
+            continues: true,
+            ..self
         }
     }
 
@@ -95,7 +108,7 @@ impl<'a> Inline<'a> {
             flipped: false,
         };
         let write = || {
-            self.within_a_word.set(false);
+            self.within_a_word.set(self.continues);
             self.breaks.set(State::default());
             self.tokens.borrow_mut().restart();
             self.nodes(text.nodes(), &surroundings)
@@ -432,6 +445,9 @@ pub(crate) struct Word {
     pub(crate) text: InlineText,
     /// Empty where the text ends, or the source breaks the line.
     pub(crate) space: InlineText,
+    /// Whether the text continues the word before it: a piece of a word
+    /// divided between its characters.
+    pub(crate) continues: bool,
 }
 
 /// Divides text into its words. One that ends with a line break is where the
@@ -445,6 +461,7 @@ pub(crate) fn words(text: &InlineText) -> Vec<Word> {
         .map(|(word, space)| Word {
             text: InlineText::from_nodes(word),
             space: InlineText::from_nodes(space.into_iter().collect()),
+            continues: false,
         })
         .collect()
 }
@@ -681,6 +698,7 @@ mod tests {
         let word = |text: Vec<InlineNode>, space: Vec<InlineNode>| Word {
             text: InlineText::from_nodes(text),
             space: InlineText::from_nodes(space),
+            continues: false,
         };
         assert_eq!(
             words(&text),

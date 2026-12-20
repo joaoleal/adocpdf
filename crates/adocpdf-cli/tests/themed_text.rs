@@ -213,6 +213,52 @@ fn a_word_of_characters_only_a_fallback_font_has_is_divided_inside_the_margin() 
     }
 }
 
+/// The pages of an abstract of `text` under a theme whose abstract's first
+/// line is in `case`.
+fn abstract_in_case(text: &str, case: LetterCase) -> Vec<Page> {
+    let themes = changed(|look| look.abstract_block.first_line.letter_case = Some(case));
+    layout::render_with(&format!("[abstract]\n--\n{text}\n--\n"), &themes)
+}
+
+#[test]
+fn a_word_too_wide_only_in_capitals_starts_a_line_of_its_own_after_the_first_word() {
+    let pages = abstract_in_case(
+        &format!("Short {} and more.", "a".repeat(60)),
+        LetterCase::Uppercase,
+    );
+    let lines = pages[0].line_texts();
+
+    // The reference ends the first line before a word wider than a line.
+    assert_eq!(lines[0].trim_end(), "SHORT", "{lines:?}");
+    assert_eq!(past_the_margin(&pages), []);
+}
+
+#[test]
+fn a_first_word_too_wide_only_in_capitals_is_divided_inside_the_margin() {
+    let pages = abstract_in_case(
+        &format!("{} and more.", "a".repeat(60)),
+        LetterCase::Uppercase,
+    );
+    let lines = pages[0].line_texts();
+
+    assert!(lines.len() >= 2, "{lines:?}");
+    assert!(lines[0].starts_with("AAAA"), "{lines:?}");
+    assert_eq!(past_the_margin(&pages), []);
+}
+
+#[test]
+fn a_divided_first_word_is_capitalized_once() {
+    let pages = abstract_in_case(
+        &format!("{} and more.", "a".repeat(90)),
+        LetterCase::Capitalize,
+    );
+    let lines = pages[0].line_texts();
+
+    assert!(lines.len() >= 2, "{lines:?}");
+    assert!(lines[0].starts_with("Aaaa"), "{lines:?}");
+    assert_eq!(pages[0].text().matches('A').count(), 1, "{lines:?}");
+}
+
 #[test]
 fn formatting_across_the_end_of_an_abstract_s_first_line_goes_on_in_the_next() {
     let words = "seven or eight ordinary words for each one of these ".repeat(4);

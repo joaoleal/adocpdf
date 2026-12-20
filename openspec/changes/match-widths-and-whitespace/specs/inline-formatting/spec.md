@@ -93,6 +93,8 @@ SHALL be measured whole.
   capitalizes it, and the first word is too wide for the line in that case
 - **THEN** the word is divided inside the margin, and a capitalized word has
   one capital, at its start
+- **AND** where a later word is too wide in that case, the first line ends
+  before it
 
 #### Scenario: Characters measured as the engine draws them
 

@@ -303,6 +303,18 @@ impl Emitter<'_> {
         Inline::new(self.styles, self.theme.look(), self.widest()).write(text, style, formatting)
     }
 
+    /// The same, for text that begins inside a word, as a piece of a divided
+    /// one does where it does.
+    fn piece(&self, text: &InlineText, style: &TextStyle, continues: bool) -> String {
+        let inline = Inline::new(self.styles, self.theme.look(), self.widest());
+        let inline = if continues {
+            inline.continuing_a_word()
+        } else {
+            inline
+        };
+        inline.write(text, style, Formatting::Replaces)
+    }
+
     /// How wide a line of the place being written into is, which no line in
     /// it is wider than.
     pub(crate) fn widest(&self) -> f64 {
@@ -858,26 +870,34 @@ impl Emitter<'_> {
         let words = self.divided_where_wide(words(text), &style);
         // A line the source ends is never longer than that, and one the
         // reference ends before a word wider than any line stops there too.
-        let most = words
+        let ended = words
             .iter()
             .position(|word| word.text.nodes().contains(&InlineNode::LineBreak))
             .map_or(words.len(), |last| last + 1);
-        let most = words
+        let before_wide = words
             .iter()
             .skip(1)
             .position(|word| self.is_wide(&word.text, &style))
-            .map_or(most, |wide| most.min(wide + 1));
-        let in_first = |text: &InlineText| {
-            let content = self.inline(text, &style, Formatting::Replaces);
+            .map_or(words.len(), |wide| wide + 1);
+        let most = ended.min(before_wide);
+        // The line ends before a word wider than any line even where every
+        // word before it fits, as the source's own break ends it already.
+        let ends = before_wide < ended;
+        let in_first = |text: &InlineText, continues: bool| {
+            let content = self.piece(text, &style, continues);
             self.styles.text(&content, &around, &style, false)
         };
-        let in_rest = |text: &InlineText| self.inline(text, &around, Formatting::Replaces);
+        let in_rest = |text: &InlineText, continues: bool| self.piece(text, &around, continues);
         // A pair for each word, since the space after the last one on the line
-        // is not set.
-        let pairs = |words: &[Word], write: &dyn Fn(&InlineText) -> String| {
+        // is not set. A piece of a divided word is written as inside it, so
+        // the word is capitalized once.
+        let pairs = |words: &[Word], write: &dyn Fn(&InlineText, bool) -> String| {
             let pairs: Vec<_> = words
                 .iter()
-                .map(|word| format!("({}, {}),", write(&word.text), write(&word.space)))
+                .map(|word| {
+                    let text = write(&word.text, word.continues);
+                    format!("({text}, {}),", write(&word.space, true))
+                })
                 .collect();
             format!("({})", pairs.join(" "))
         };
@@ -891,7 +911,7 @@ impl Emitter<'_> {
              while few < many {{\n    let half = calc.div-euclid(few + many + 1, 2)\n    \
              if measure(begin(half)).width <= line.width {{ few = half }} \
              else {{ many = half - 1 }}\n  }}\n  \
-             par(begin(few) + if few < first.len() {{ linebreak(justify: {}) }} \
+             par(begin(few) + if {ends} or few < first.len() {{ linebreak(justify: {}) }} \
              + rest.slice(few).flatten().join())\n}})",
             self.alignment() == Alignment::Justify,
         );
@@ -901,10 +921,11 @@ impl Emitter<'_> {
         };
     }
 
-    /// Whether `text` is wider than any line, set in `style`.
+    /// Whether `text` is wider than any line, set in `style` and in the
+    /// letters' case it asks for: a word that fits in small letters may not
+    /// in capitals.
     fn is_wide(&self, text: &InlineText, style: &TextStyle) -> bool {
-        let across: f64 = self.styles.widths(&text.plain_text(), style).iter().sum();
-        across > self.widest()
+        self.width_of(text, style) > self.widest()
     }
 
     /// `words`, with a first word wider than any line divided into its
@@ -914,6 +935,10 @@ impl Emitter<'_> {
     /// A character is a grapheme cluster, as the engine finds them, so an
     /// accent, a joined emoji, a flag or a Devanagari syllable is never cut
     /// in two. The reference divides between code points.
+    ///
+    /// The word is measured in the letters' case of the first line, and its
+    /// pieces are capitalized as one word. Where the first line changes the
+    /// letters' case, the reference writes a page no reader can open.
     fn divided_where_wide(&self, mut words: Vec<Word>, style: &TextStyle) -> Vec<Word> {
         let Some(first) = words.first() else {
             return words;
@@ -936,9 +961,11 @@ impl Emitter<'_> {
                 Value::Str(letter) => Some(letter),
                 _ => None,
             })
-            .map(|letter| Word {
+            .enumerate()
+            .map(|(at, letter)| Word {
                 text: InlineText::from_nodes(vec![InlineNode::text(letter.as_str())]),
                 space: gap(),
+                continues: at > 0,
             })
             .collect();
         if let Some(last) = letters.last_mut() {

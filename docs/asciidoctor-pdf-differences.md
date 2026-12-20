@@ -550,6 +550,59 @@ Words and words [.big]#bigger words# and more words, over several lines.
   `a_word_of_characters_no_typeface_has_is_divided_inside_the_margin`,
   which counts the five boxes when it divides the word
 
+### A first line in capitals that a word does not fit
+
+```yaml
+abstract:
+  first-line-text-transform: uppercase
+```
+
+```asciidoc
+[abstract]
+--
+Short aaaa…aaaa and more.
+--
+```
+
+- **Asciidoctor PDF:** writes a broken page. When a word of the first
+  line of an abstract is wider than the line in the case the theme gives
+  that line, here sixty `a` as capitals, it writes `Inf Tw` into the page.
+  A PDF reader reports the error and shows nothing past the title. The
+  same happens with `capitalize`, and whether the word is the first one or
+  a later one. Without the transform, or with words that fit, it works.
+- **Ours:** measures the words in the case the first line sets them in.
+  The first line ends before a word too wide for it, so here it is
+  `SHORT`, and the rest follows in the case of the text around it. A first
+  word too wide for the line is divided between whole characters, as
+  above.
+- **Why:** there is no working page to match. The user chose the result a
+  first line in capitals should have.
+- **Approved:** 2026-12-20. **Test:**
+  `a_word_too_wide_only_in_capitals_starts_a_line_of_its_own_after_the_first_word`,
+  `a_first_word_too_wide_only_in_capitals_is_divided_inside_the_margin`
+
+### A divided first word is capitalized once
+
+```yaml
+abstract:
+  first-line-text-transform: capitalize
+```
+
+```asciidoc
+[abstract]
+--
+aaaa…aaaa
+--
+```
+
+- **Asciidoctor PDF:** writes a broken page, as in the entry above.
+- **Ours:** divides the word, here ninety `a`, and capitalizes it once, as
+  a whole: `Aaaa…` on the first line, and the rest in small letters.
+  Capitalizing each piece would print a capital for every character.
+- **Why:** as above. The user chose that the word stays one word when it
+  is divided.
+- **Approved:** 2026-12-20. **Test:** `a_divided_first_word_is_capitalized_once`
+
 ### The dots of a contents entry
 
 ```asciidoc

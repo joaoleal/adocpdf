@@ -291,12 +291,21 @@ The user decided these on 2026-12-19 (design D11).
       alone, the shaper having composed `é`; measured apart, the mark
       went to the last resort. The shipped families have a face in every
       style, so the test of 7.3 uses a catalog of one regular face.
-- [ ] 7.5 Measure the first word of a first line with a letter case of
+- [x] 7.5 Measure the first word of a first line with a letter case of
       its own in that case, so a word too wide only in capitals is
       divided. Approved by the user on 2026-12-20: Asciidoctor PDF writes
       a broken page here, `Tw Inf`, and shows nothing past the title.
       Verified by a test, failing first.
-- [ ] 7.6 Capitalize a divided first word once, as a whole, across its
+      Outcome, 2026-12-20: a first word alone was already divided, by the
+      breaks every run of text gets, so its test passed before the fix and
+      is kept as a pin. What failed was a later word too wide only in
+      capitals: the line was not ended before it, and the word ran on in
+      small letters after `SHORT`. Asciidoctor PDF writes `Inf Tw` there
+      too. The words are now measured in the first line's case, and the
+      line ends before such a word even where every word before it fits.
+- [x] 7.6 Capitalize a divided first word once, as a whole, across its
       pieces, and not each piece. Approved with 7.5. Verified by a test,
       failing first.
+      Outcome, 2026-12-20: every piece after the first is written as
+      inside a word, so only the first letter is a capital.
 - [ ] 7.7 Run `scripts/ci/gate.sh`. Verified by it passing.
