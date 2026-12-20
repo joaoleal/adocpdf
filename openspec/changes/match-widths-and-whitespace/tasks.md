@@ -268,3 +268,23 @@ The user decided these on 2026-12-19 (design D11).
       is cut, and where the engine may end a line.
 - [x] 6.5 Run `scripts/ci/gate.sh`. Verified by it passing.
       All eighteen jobs passed on 2026-12-20, at 97.36% line coverage.
+
+## 7. Found in the fifth review
+
+- [ ] 7.1 Let a run's first character continue the character the run
+      before it ended in: a combining mark or a skin tone after a change
+      of formatting, as in `*xxe*\u{301}` or `*👍*🏽`. The list the clusters
+      replaced looked across runs; the clusters did not. Verified by a
+      test, failing first.
+- [ ] 7.2 Count every Default_Ignorable_Code_Point at no width, whether
+      the font has it or not, as the engine hides them, with Typst's own
+      `typst::text::is_default_ignorable`. Verified by tests, failing
+      first, of `a` with U+E0100 and with U+034F.
+- [ ] 7.3 Measure text whose family has no face in the style asked for in
+      the family's nearest face, as Typst's `FontBook::select` does, and
+      not in the last resort. Verified by a test, failing first.
+- [ ] 7.4 Measure a character the font lacks a part of in its composed
+      form, in the same font, before the next: the engine composes `e`
+      and U+0301 into the `é` of M+ 1mn, which has no U+0301. Verified by
+      a test, failing first.
+- [ ] 7.5 Run `scripts/ci/gate.sh`. Verified by it passing.

@@ -87,6 +87,14 @@ SHALL be measured whole.
 - **THEN** each is counted as wide as the box drawn for it, and the word is
   divided inside the margin
 
+#### Scenario: Characters measured as the engine draws them
+
+- **WHEN** a word holds a character the engine never draws, such as a
+  variation selector, a mark the font has only in a composed letter, or
+  text in a style its family has no face for
+- **THEN** it is counted as the engine draws it: no width, the composed
+  letter, or the family's nearest face
+
 #### Scenario: A word of characters only a fallback font has
 
 - **WHEN** a word wider than its place is made of characters only a fallback
