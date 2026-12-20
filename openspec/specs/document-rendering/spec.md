@@ -1073,3 +1073,224 @@ paragraph, SHALL NOT limit what the system can render.
 
 - **WHEN** a paragraph holds 20,000 formatted words
 - **THEN** it renders
+
+### Requirement: A document is converted for PDF
+
+The system SHALL define the attributes Asciidoctor PDF defines for its
+backend, with the values it gives them, and SHALL let a document change those
+it lets a document change, and no others.
+
+#### Scenario: Text kept for print is printed
+
+- **WHEN** a document has `ifdef::backend-pdf[]`, a line, and `endif::[]`
+- **THEN** the line is printed
+
+#### Scenario: Text kept for HTML is not
+
+- **WHEN** a document has `ifdef::backend-html5[]`, a line, and `endif::[]`
+- **THEN** the line is not printed
+
+#### Scenario: The values read back as there
+
+- **WHEN** a document prints `{backend}`, `{outfilesuffix}` and `{filetype}`
+- **THEN** it prints `pdf`, `.pdf` and `pdf`
+
+#### Scenario: A document cannot change the backend
+
+- **WHEN** a document's header says `:backend: html5`
+- **THEN** `ifdef::backend-pdf[]` content is printed and `ifdef::backend-html5[]`
+  content is not
+
+#### Scenario: A document can unset a flag
+
+- **WHEN** a document says `:backend-pdf!:`
+- **THEN** `ifdef::backend-pdf[]` content after it is not printed
+
+#### Scenario: The doctype joins the flags
+
+- **WHEN** a book has `ifdef::backend-pdf-doctype-book[]` and
+  `ifdef::basebackend-html-doctype-book[]` content
+- **THEN** both are printed
+- **AND** `ifdef::backend-pdf-doctype-article[]` content is not
+
+### Requirement: A footer stands where Asciidoctor PDF puts it
+
+The system SHALL place a footer's text, at the top, the middle or the bottom
+of the footer, where Asciidoctor PDF places it under the same theme.
+
+#### Scenario: The base theme's footer
+
+- **WHEN** a document is rendered with `pdf-theme: base`
+- **THEN** its page number is where Asciidoctor PDF puts it, to half a point
+
+#### Scenario: A centred footer of the default theme
+
+- **WHEN** a theme extends `default` and sets `footer: vertical-align: middle`
+- **THEN** the page number is where Asciidoctor PDF puts it, to half a point
+
+### Requirement: Media is reported only for what is not done
+
+The system SHALL NOT report `:media: print` or `:media: screen`. It SHALL
+report `:media: prepress`, saying that the blank pages that start a chapter
+on a right-hand page and the alternating inner and outer margins are not
+done.
+
+#### Scenario: Print
+
+- **WHEN** a document sets `:media: print` and names no theme
+- **THEN** it is set in `default-for-print`, and `media` is not reported
+
+#### Scenario: Prepress
+
+- **WHEN** a document sets `:media: prepress`
+- **THEN** `media` is reported, with what of prepress is not done
+
+### Requirement: A box divided by a page is marked without slowing layout
+
+The system SHALL mark the edges where a page divides a box as before, and the
+cost of laying out a box SHALL NOT grow with the number of boxes in the
+document.
+
+#### Scenario: A box over two pages
+
+- **WHEN** an example block runs from one page onto the next
+- **THEN** dashes are drawn along its edges at the foot of the first page and
+  the head of the second, as before
+
+#### Scenario: Many boxes
+
+- **WHEN** a document has 3,000 example blocks
+- **THEN** it renders in about half the time it took with a script in every
+  box, or less
+
+### Requirement: What a document stands for is bounded
+
+The system SHALL refuse a document whose text, once its attribute references
+are replaced, is longer than its source by more than the render's
+`reference-growth` limit, and one whose references could stand for more than
+its `reference-estimate` limit. These limits default to 1 MiB and 16 MiB. It
+SHALL refuse a document with more than 2,000 attribute entries, a fixed limit
+that cannot be set. Each refusal SHALL name the limit passed, its value and,
+if the limit can be set, how to raise it.
+
+#### Scenario: A long attribute referred to many times
+
+- **WHEN** a 66 KB document refers 20,000 times to a 4 KB attribute, with no
+  limit given
+- **THEN** it is refused in under 2 seconds, before it is parsed, naming
+  the limit of 16 MiB
+
+#### Scenario: Fewer references to a long attribute
+
+- **WHEN** a document refers 300 times to a 4 KB attribute, with no limit
+  given
+- **THEN** it is refused, naming the limit of 1 MiB
+
+#### Scenario: A few references
+
+- **WHEN** a document refers ten times to a 4 KB attribute
+- **THEN** it renders
+
+#### Scenario: Many attribute entries
+
+- **WHEN** a document has 2,001 attribute entries, with no limit given
+- **THEN** it is refused before it is parsed, naming the limit of 2,000
+
+#### Scenario: A limit raised from the command line
+
+- **WHEN** a document whose references could stand for 20 MiB is rendered
+  with `--limit reference-estimate=32MiB --limit reference-growth=32MiB`
+- **THEN** it is not refused for either limit
+
+#### Scenario: The entry limit cannot be set
+
+- **WHEN** the command line has `--limit attribute-entries=3000`
+- **THEN** the program exits with the usage code, naming the unknown limit
+
+#### Scenario: A limit lowered from the command line
+
+- **WHEN** a document of ten references to a 4 KB attribute is rendered with
+  `--limit reference-growth=1024`
+- **THEN** it is refused, naming the limit of 1024 bytes
+
+### Requirement: What is counted before parsing is what the parser takes
+
+Before parsing, the system SHALL count a reference only by what its name
+could be set to and only where the parser could replace it, and an entry
+only where the parser could read one, and SHALL never count less than the
+parser takes. A document that quotes code holding braces or entry lines
+SHALL NOT be refused for them.
+
+#### Scenario: Braces in code
+
+- **WHEN** a document holds a listing of 4,200 lines of f-strings and URL
+  templates, or a long `:description:` and 900 lines of `url /users/{id}`
+- **THEN** it renders
+
+#### Scenario: Entry lines that are not entries
+
+- **WHEN** a document has 1,100 listings each holding an entry line, 500
+  entry lines in a comment block and 500 under a conditional left out
+- **THEN** it renders
+
+### Requirement: Settling conditionals is bounded by a limit that can be set
+
+The system SHALL settle a document's conditionals at most as many times as
+the render's `conditional-rounds` limit, 16 by default, as it does today
+with a fixed 16. The limit SHALL be set as any other.
+
+#### Scenario: More rounds allowed
+
+- **WHEN** a document is rendered with `--limit conditional-rounds=32`
+- **THEN** its conditionals are settled up to 32 times
+
+#### Scenario: No rounds given
+
+- **WHEN** a document is rendered without that limit
+- **THEN** its PDF is byte-identical to the one rendered before this change
+
+### Requirement: A render's limits are set from outside it
+
+The system SHALL take each configurable limit of a render from the request,
+with today's value as its default. It SHALL NOT let a document or a theme
+change one. It SHALL refuse a request that names an unknown limit, gives a
+value that is not a whole number of the limit's unit, or names a limit twice,
+before reading any file. Identical inputs with identical limits SHALL produce
+identical output.
+
+#### Scenario: No limit given
+
+- **WHEN** a document is rendered without any `--limit`
+- **THEN** every limit has the value it had before this change, and the PDF is
+  byte-identical to the one rendered before this change
+
+#### Scenario: An unknown limit
+
+- **WHEN** the command line has `--limit reference-grwoth=10`
+- **THEN** the program exits with the usage code, naming the unknown limit and
+  listing the known ones, and reads no file
+
+#### Scenario: A value that is not a number
+
+- **WHEN** the command line has `--limit font-files=many` or
+  `--limit font-files=-1`
+- **THEN** the program exits with the usage code, naming the limit and the
+  value
+
+#### Scenario: A limit given twice
+
+- **WHEN** the command line has `--limit font-files=10 --limit font-files=20`
+- **THEN** the program exits with the usage code, naming the limit
+
+#### Scenario: A document cannot raise a limit
+
+- **WHEN** a document whose text outgrows its source by 2 MiB also sets
+  `:reference-growth: 4MiB`, `:limit-reference-growth: 4MiB` and
+  `:adocpdf-limits: reference-growth=4MiB`
+- **THEN** it is refused, naming the limit of 1 MiB
+
+#### Scenario: Sizes with a unit
+
+- **WHEN** the command line has `--limit reference-growth=2MiB`
+- **THEN** the limit is 2,097,152 bytes, and `2KiB` and a bare `2048` are read
+  as 2,048 bytes

@@ -16,11 +16,16 @@ until `match-default-blocks`.
 
 ## 2. Text
 
-- [ ] 2.1 Add `TextStyle` and its emission, and the base, page and paragraph
+- [x] 2.1 Add `TextStyle` and its emission, and the base, page and paragraph
       keys, with the line height of D3. Verified by the comparison for a page of
       paragraphs, by the pitch with and without inline code, and by the
       inventory of keys.
       Open: the inventory of keys, which is `docs/theming.md`.
+      Done, checked on main at e4d4a0e: `docs/theming.md` lists every key
+      under "Every key", and `theme_keys.rs`
+      (`every_key_called_honoured_changes_what_is_set`) keeps it true. The
+      keys it marks "not yet", such as `base_line_height_length`, are
+      reported to the author.
 - [ ] 2.2 Style headings, inline code, marks and roles, with letter case and
       decoration (design D4), removing the matching constants. Verified by the
       comparison for six heading levels and by a test for each scenario of roles.
@@ -53,12 +58,16 @@ until `match-default-blocks`.
 
 ## 4. The default
 
-- [ ] 4.1 Make the reference's default theme ours: remove the old values, and
+- [x] 4.1 Make the reference's default theme ours: remove the old values, and
       every DejaVu face but Sans Regular, which becomes the last resort. Verified
       by `★ שלום 😀` printing and no other character using that face, by the comparison
       with no known difference left for what this change covers, and by the
       size of the program before and after in the pull request.
       Open: the size of the program, and what waits for the two changes above.
+      Done, checked on main at e4d4a0e: DejaVuSans.ttf is the only DejaVu
+      face left; `characters_the_theme_s_typeface_lacks_come_from_the_last_resort`
+      prints `★ שלום 😀`; `reference.rs` compares the corpus with no list of
+      known differences; PR #58 gives the binary's growth, about 2.9 MB.
 
 ## 5. Records
 
@@ -67,6 +76,12 @@ until `match-default-blocks`.
       embedded fonts, following "Rules for the diagrams" in
       `docs/architecture/README.md`. Verified by the inventory tests and by
       looking at every view in light and in dark.
+      Done, checked on main at e4d4a0e: `docs/theming.md`,
+      `docs/asciidoc-support.md`, `LICENSING.md`, README and AGENTS.md.
+      Open: the diagrams. `docs/architecture/model.c4` still says the
+      built-in themes sit behind the engine wall to check font families,
+      and the user has put the diagrams on hold until the theme crate is
+      split.
 - [x] 5.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
       differences: move what it fixes, and add the characters
       Noto Serif lacks. Verified by rendering each
@@ -80,7 +95,12 @@ until `match-default-blocks`.
       of the page", and "Characters a typeface lacks are printed" has Noto
       Serif's case, rendered in both programs: the reference prints a box
       for `★`. The four approved differences were already there.
-- [ ] 5.3 Attach pictures of the corpus from both programs, side by side, to the
+- [x] 5.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.
-- [ ] 5.4 Run `scripts/ci/gate.sh`. Verified by it passing.
+      Done: the user decided on 2026-12-20 that the differences recorded
+      one by one in `docs/asciidoctor-pdf-differences.md` are enough, with
+      no side-by-side corpus page.
+- [x] 5.4 Run `scripts/ci/gate.sh`. Verified by it passing.
+      Done: all eighteen jobs passed on 2026-12-20 on the last code commit
+      of PR #58, at 98.03% line coverage.
