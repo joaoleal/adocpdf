@@ -64,9 +64,11 @@ unboxed item in a checklist, and numbered captions. The inventory of keys is
 
 ## 4. Records
 
-- [ ] 4.1 Update `docs/theming.md`, `docs/asciidoc-support.md` and README's
+- [x] 4.1 Update `docs/theming.md`, `docs/asciidoc-support.md` and README's
       pictures. Verified by the inventory tests.
       Done: `docs/asciidoc-support.md`. README has no pictures to update.
+      Done, checked on main at e4d4a0e: `docs/theming.md` lists the block
+      keys, and `theme_keys.rs` and `support_inventory.rs` pass.
 - [x] 4.2 Update `docs/asciidoctor-pdf-differences.md` from design.md's list of
       differences: move what it fixes, and put the approved difference under
       "Kept on purpose". Verified by rendering each
@@ -78,4 +80,6 @@ unboxed item in a checklist, and numbered captions. The inventory of keys is
 - [ ] 4.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.
-- [ ] 4.4 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 4.4 Run `scripts/ci/gate.sh`. Verified by it passing.
+      Done: all eighteen jobs passed on 2026-12-20 on the last code commit
+      of PR #58, at 98.03% line coverage.
