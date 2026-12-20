@@ -99,9 +99,14 @@ fn a_verbatim_block_adds_nothing_unless_it_names_its_substitutions() {
 }
 
 /// What the line `{zz}` adds to a document, where `zz` is ten characters.
+///
+/// `zz` is defined before the sample, not after it: a sample that leaves a
+/// conditional or a block open would otherwise leave the definition out
+/// too, and the reference would add nothing whether its line was left out
+/// or not.
 fn added_by_reference(source: &str) -> usize {
     let referred = |line: &str| {
-        let source = format!("{}:zz: vvvvvvvvvv\n", source.replace(":e: x", line));
+        let source = format!(":zz: vvvvvvvvvv\n\n{}", source.replace(":e: x", line));
         counted(&source).referred
     };
     referred("{zz}").saturating_sub(referred("x"))
@@ -148,6 +153,7 @@ fn a_conditional_leaves_lines_out_only_when_it_certainly_does() {
         "ifdef::backend-pdf[:e: x]\n",
         "////\nifdef::never[]\n////\n:e: x\nendif::[]\n",
         "ifdef::never[]  \n:e: x\nendif::[]\n",
+        "ifndef::never[]\n:e: x\n",
     ] {
         assert!(!left_out(source), "{source:?}");
     }
