@@ -2682,13 +2682,47 @@ mod tests {
                 .collect()
         }
 
+        /// The ordinary character that stands in for each once-reserved one
+        /// in `text`, in the order they first appear.
+        ///
+        /// Each distinct character gets its own, from the supplementary
+        /// private-use plane, which the generator never produces: two roles
+        /// named by different characters must stay two roles, and one stand-in
+        /// for all of them would make `[a b]` of them, which is one role
+        /// written twice.
+        fn stand_ins(text: &str) -> Vec<(char, char)> {
+            let mut found: Vec<(char, char)> = Vec::new();
+            for character in text.chars().filter(|&character| is_reserved(character)) {
+                if found.iter().all(|&(reserved, _)| reserved != character) {
+                    let index = u32::try_from(found.len()).unwrap();
+                    let stand_in = char::from_u32(0xF_0000 + index).unwrap();
+                    found.push((character, stand_in));
+                }
+            }
+            found
+        }
+
+        /// The text with each once-reserved character replaced by its own
+        /// stand-in.
+        fn ordinary(text: &str) -> String {
+            let stand_ins = stand_ins(text);
+            text.chars()
+                .map(|character| {
+                    stand_ins
+                        .iter()
+                        .find(|&&(reserved, _)| reserved == character)
+                        .map_or(character, |&(_, stand_in)| stand_in)
+                })
+                .collect()
+        }
+
         /// A skipped-report entry with the same substitution applied, in both
         /// the spellings a report can hold a character in: as itself, and as
         /// the escape a `{:?}`-formatted name writes for one that is not
         /// printable.
-        fn substituted_in_report(report: &str, text: &str, stand_in: char) -> String {
+        fn ordinary_report(report: &str, text: &str) -> String {
             let mut report = report.to_owned();
-            for character in text.chars().filter(|&character| is_reserved(character)) {
+            for (character, stand_in) in stand_ins(text) {
                 report = report
                     .replace(
                         &character.escape_debug().to_string(),
@@ -2742,22 +2776,22 @@ mod tests {
 
             /// A once-reserved character creates no structure. The source is
             /// mapped twice: as written, and with each such character replaced
-            /// by U+F8FF, an ordinary private-use character of the same kind
-            /// — neither a word character nor a space, so constrained
-            /// formatting sees the same boundaries. The two trees must have
+            /// by an ordinary private-use character of the same kind, a
+            /// different one for each — neither a word character nor a space,
+            /// so constrained formatting sees the same boundaries. The two trees must have
             /// the same shape and report the same constructs. A report may
             /// name the character, as a role named by it does, so the reports
             /// are compared with the substitution applied to them too.
             #[test]
             fn reserved_characters_create_no_structure(text in source_text()) {
-                let ordinary = substituted(&text, '\u{f8ff}');
+                let ordinary = ordinary(&text);
 
                 let (typed, typed_skips) = mapped_all(&sentence(&text));
                 let (control, control_skips) = mapped_all(&sentence(&ordinary));
 
                 let typed_skips: Vec<String> = typed_skips
                     .iter()
-                    .map(|report| substituted_in_report(report, &text, '\u{f8ff}'))
+                    .map(|report| ordinary_report(report, &text))
                     .collect();
                 prop_assert_eq!(shape(&typed), shape(&control), "for {:?}", text);
                 prop_assert_eq!(typed_skips, control_skips, "for {:?}", text);

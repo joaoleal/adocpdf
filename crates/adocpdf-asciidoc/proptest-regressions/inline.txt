@@ -14,3 +14,4 @@ cc c596670e6d18d38e8a2d64c707feaf12bd013791564a8f9e74ad3641b935663a # shrinks to
 cc 79d0a62fd72bb3b77b0e333e7d1c0e1121a5826b208d043335acdf67a33e2fe1 # shrinks to text = "[#\u{fdd0}]`©`"
 cc f7e37fedb247e264bad9059b17e95c69fd2884bc099f08d2ea85c097768b9a56 # shrinks to text = "&#92;&#00;"
 cc adb06725c21218386702c101f2b4ca0fde643dce1f7beafe275a22255674d935 # shrinks to text = "{lt}"
+cc 1324f0f88a83245f714296ba65f761059bf8fe6c4d485ecd44a1708c6710ad7f # shrinks to text = "[\u{f8ff} \u{fdd0}]+*+`"
