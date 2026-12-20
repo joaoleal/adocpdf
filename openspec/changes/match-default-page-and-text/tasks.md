@@ -95,9 +95,12 @@ until `match-default-blocks`.
       of the page", and "Characters a typeface lacks are printed" has Noto
       Serif's case, rendered in both programs: the reference prints a box
       for `★`. The four approved differences were already there.
-- [ ] 5.3 Attach pictures of the corpus from both programs, side by side, to the
+- [x] 5.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.
+      Done: the user decided on 2026-12-20 that the differences recorded
+      one by one in `docs/asciidoctor-pdf-differences.md` are enough, with
+      no side-by-side corpus page.
 - [x] 5.4 Run `scripts/ci/gate.sh`. Verified by it passing.
       Done: all eighteen jobs passed on 2026-12-20 on the last code commit
       of PR #58, at 98.03% line coverage.

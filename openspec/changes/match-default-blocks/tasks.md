@@ -77,9 +77,12 @@ unboxed item in a checklist, and numbered captions. The inventory of keys is
       Done: the approved difference. Open: what it fixes.
       Done with `load-theme-files`: the change's row is gone from "The look
       of the page"; "A box in a box, divided by a page" was already there.
-- [ ] 4.3 Attach pictures of the corpus from both programs, side by side, to the
+- [x] 4.3 Attach pictures of the corpus from both programs, side by side, to the
       pull request and ask the user about any difference left. Verified by the
       user's answer to each.
+      Done: the user decided on 2026-12-20 that the differences recorded
+      one by one in `docs/asciidoctor-pdf-differences.md` are enough, with
+      no side-by-side corpus page.
 - [x] 4.4 Run `scripts/ci/gate.sh`. Verified by it passing.
       Done: all eighteen jobs passed on 2026-12-20 on the last code commit
       of PR #58, at 98.03% line coverage.
