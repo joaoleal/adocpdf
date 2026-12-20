@@ -177,7 +177,7 @@
       gave every reserved character the same stand-in, which turns two
       roles into one; it failed on 0.32.0 too, and now gives each its own.
 
-- [ ] 7.7 Trim the blank ends of every verbatim block again, after mapping
+- [x] 7.7 Trim the blank ends of every verbatim block again, after mapping
       and after the reading's marks, keeping a line that held an index term
       or an anchor (design §10, "The blank ends of a verbatim block,
       again"). Write the failing tests first: an indented literal paragraph
@@ -191,6 +191,15 @@
       by:* those tests, the two
       already on the branch, the gate, and `PROPTEST_CASES=50000 cargo test
       -p adocpdf-asciidoc --lib properties::`.
+      *Outcome:* 30 samples, each block between two paragraphs, draw a box
+      of the same height as Asciidoctor PDF at 60 dpi. Two more cases
+      surfaced and were matched: a line holding only `{nbsp}` stays, and
+      an index term or an anchor on the last line keeps an empty line,
+      which needed the emitter change. One thing seen and left: in an
+      indented literal paragraph `{nbsp}` is set as the text `&#160;`,
+      where the reference draws a no-break space; it is not about blank
+      ends. 18 of 18 jobs pass; line coverage 97.34%. The properties pass
+      at 50,000 cases.
 
 ## Workflow follow-up
 
