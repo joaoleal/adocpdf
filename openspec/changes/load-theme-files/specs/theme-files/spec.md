@@ -68,17 +68,43 @@ as `transparent`. A colour SHALL never be read as a number or a comment.
 - **THEN** the report names it, with its file and line
 - **AND** the key keeps the value it would have without that line
 
+#### Scenario: A value that means nothing after a parent's
+
+- **WHEN** `brand` sets `base: font-size: 12`, and a theme that extends it sets
+  `base: font-size: abc`
+- **THEN** the text is 12 points, and the key is reported with its file and
+  line
+
 ### Requirement: A theme names the language words are divided in
 
 `base_hyphens` SHALL name a language as the reference's hyphenation library
-names it, `en_us` or `de`, with a hyphen read as an underscore and any case;
-`true`, `en` and an empty name SHALL mean `en_us`.
+names it, `en_us` or `de`, with a hyphen read as an underscore and any case.
+`true`, an empty name and any value but text SHALL mean the document's `lang`,
+read the same way; `en`, and a document with no `lang`, SHALL mean `en_us`.
 
 #### Scenario: A language as the reference names it
 
 - **WHEN** a theme sets `base: hyphens: en_us` and justified text
 - **THEN** the PDF is written, and long words are divided at the end of a
   line by English rules
+
+#### Scenario: The document's language
+
+- **WHEN** a document sets `:lang: de` and its theme sets `base: hyphens: true`
+- **THEN** words are divided by German rules
+
+#### Scenario: A document's language the reference does not know
+
+- **WHEN** a document sets `:lang: xx` and its theme sets `base: hyphens: true`
+- **THEN** the report names the key, with its file and line, and the language
+- **AND** the PDF is written, with the value the key would have without that
+  line
+
+#### Scenario: A language the parent theme gave
+
+- **WHEN** `brand` sets `base: hyphens: de`, and a theme that extends it sets
+  `base: hyphens: en-GB`
+- **THEN** words are divided by German rules, and the key is reported
 
 #### Scenario: A language the reference does not know
 

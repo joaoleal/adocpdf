@@ -212,3 +212,19 @@ own theme needs.
 - [x] 8.7 Run `scripts/ci/gate.sh`. Verified by it passing.
       All eighteen jobs passed on 2026-12-19, at 97.39% line coverage.
 
+## 9. Found in the third review
+
+- [ ] 9.1 Give a value that means nothing the value its key had before that
+      line, from the author's parent theme where it has one, and not the one
+      that shipped. This is the approved rule for every key. Verified by
+      tests, failing first: a parent's `font-size: 12` and a child's
+      `font-size: abc` give 12 points, and a parent's `hyphens: de` and a
+      child's `hyphens: en-GB` divide words in German.
+- [ ] 9.2 Carry the document's `lang` to the theme, and read
+      `base_hyphens: true`, an empty value or any value but text as that
+      language, as Asciidoctor PDF 2.3.24 does (`converter.rb` line 417).
+      A `lang` the reference does not know is reported, as a name in the
+      theme is. Verified by tests, failing first: `:lang: de` with
+      `hyphens: true` divides words in German, and `:lang: xx` is reported
+      and the PDF written.
+- [ ] 9.3 Run `scripts/ci/gate.sh`. Verified by it passing.
