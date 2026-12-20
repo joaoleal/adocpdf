@@ -857,6 +857,28 @@ fn a_verbatim_block_keeps_the_line_an_index_term_or_anchor_held_at_either_end() 
 }
 
 #[test]
+fn a_listing_whose_only_line_held_an_index_term_or_anchor_holds_that_line() {
+    // Its content is empty, as an empty listing's is, but the line is kept,
+    // and Asciidoctor PDF draws it.
+    let verbatim = |source: &str| match parse(source).document.body().first() {
+        Some(Block::Verbatim(verbatim)) => verbatim.clone(),
+        other => panic!("unexpected first block {other:?} from {source:?}"),
+    };
+    for held in ["(((term)))", "[[x]]"] {
+        for source in [
+            format!("[subs=+macros]\n----\n{held}\n----\n"),
+            format!("[subs=+macros]\n {held}\n"),
+        ] {
+            let held = verbatim(&source);
+            assert_eq!(held.content(), "", "{source:?}");
+            assert!(!held.is_empty(), "{source:?}");
+        }
+    }
+    assert!(verbatim("----\n----\n").is_empty());
+    assert!(verbatim("[subs=+attributes]\n----\n{empty}\n----\n").is_empty());
+}
+
+#[test]
 fn trimming_stops_at_the_first_line_an_index_term_holds() {
     assert_eq!(
         first_text("[subs=\"+attributes,+macros\"]\n----\n{empty}\n(((t)))\n{empty}\ncode\n----\n"),

@@ -31,10 +31,12 @@ fn raw(verbatim: &Verbatim) -> String {
 /// The engine draws an empty last line as no line at all, where the reference
 /// draws a line's height: one is left when an index term or an anchor stood
 /// alone on it. A zero-width space gives it the text a line's height comes
-/// from. Only content ending in an empty line gets one, so the markup of every
-/// other block is unchanged.
+/// from. Only content ending in an empty line gets one, or empty content that
+/// holds a line, so the markup of every other block is unchanged.
 fn set_code(verbatim: &Verbatim, text: &str, room: &str, half: f64) -> String {
-    let last = if verbatim.content().ends_with('\n') {
+    let content = verbatim.content();
+    let ends_empty = content.ends_with('\n') || (content.is_empty() && !verbatim.is_empty());
+    let last = if ends_empty {
         format!("sym.zws + it + {room}")
     } else {
         format!("it + {room}")

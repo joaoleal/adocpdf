@@ -1107,16 +1107,18 @@ impl<'r> Mapper<'r> {
         // An indented paragraph is a literal block, not body text: the
         // indentation is the author asking for it to be left alone.
         if simple.style() != SimpleBlockStyle::Paragraph {
-            let content = self.verbatim_content(
-                simple.content(),
-                replacements(simple.attrlist(), Defaults::Verbatim),
-            );
             let kind = match simple.style() {
                 SimpleBlockStyle::Listing => VerbatimKind::Listing,
                 SimpleBlockStyle::Source => VerbatimKind::Source,
                 _ => VerbatimKind::Literal,
             };
-            let verbatim = Verbatim::new(kind, content).fitted(self.is_fitted(block));
+            let verbatim = self
+                .verbatim_content(
+                    kind,
+                    simple.content(),
+                    replacements(simple.attrlist(), Defaults::Verbatim),
+                )
+                .fitted(self.is_fitted(block));
             return self.titled(block, Block::Verbatim(verbatim));
         }
 
@@ -1599,12 +1601,10 @@ impl<'r> Mapper<'r> {
             _ => VerbatimKind::Listing,
         };
 
-        Some(Verbatim::new(
+        Some(self.verbatim_content(
             kind,
-            self.verbatim_content(
-                raw.content(),
-                replacements(raw.attrlist(), Defaults::Verbatim),
-            ),
+            raw.content(),
+            replacements(raw.attrlist(), Defaults::Verbatim),
         ))
     }
 
@@ -1615,7 +1615,7 @@ impl<'r> Mapper<'r> {
         block.options().contains(&AUTOFIT_OPTION) || self.current.is_set("autofit-option")
     }
 
-    /// The text of a verbatim block, as the author typed it.
+    /// A verbatim block of `kind` holding the text the author typed.
     ///
     /// Verbatim content still passes through the special-character
     /// substitution, so `<` arrives as a character reference node. Mapping it
@@ -1623,9 +1623,10 @@ impl<'r> Mapper<'r> {
     /// other substitution ran unless the block's `subs` asked for it.
     fn verbatim_content(
         &mut self,
+        kind: VerbatimKind,
         content: &asciidoc_parser::content::Content<'_>,
         replacements: Replacements,
-    ) -> String {
+    ) -> Verbatim {
         // Mapped, but otherwise untouched: a verbatim block is read for its
         // characters, so every space and newline in it is one the author typed.
         // Paragraphs are filled instead — see `inline`.
@@ -1639,9 +1640,16 @@ impl<'r> Mapper<'r> {
         // The parser trims the ends of a delimited block only, and stops at
         // the first node that is not text (asciidoc-parser#1595), so a line
         // an empty passthrough or a mark left blank can survive it.
-        let text = without_blank_ends(&lines);
-        self.text = self.text.saturating_add(text.len());
-        text
+        let kept = without_blank_ends(&lines);
+        self.text = self.text.saturating_add(kept.text.len());
+        let verbatim = Verbatim::new(kind, kept.text);
+        // A lone line an index term or an anchor held is written as nothing,
+        // as no line is, and only the trim knows which of the two it was.
+        if kept.holds_a_line {
+            verbatim.holding_a_line()
+        } else {
+            verbatim
+        }
     }
 
     /// Maps a list and its items.
@@ -1834,7 +1842,7 @@ fn without_marks(text: InlineText, reading: &Reading<'_>) -> InlineText {
 /// dropped. A line an index term or an anchor stood on is not blank, though
 /// nothing on it is drawn. Whitespace is what Ruby's `rstrip` removes, so a
 /// line holding only a no-break space is kept, as there.
-fn without_blank_ends(lines: &[VerbatimLine]) -> String {
+fn without_blank_ends(lines: &[VerbatimLine]) -> KeptLines {
     let is_kept =
         |line: &VerbatimLine| line.holds_target || !without_trailing_blanks(&line.text).is_empty();
     let start = lines.iter().position(is_kept).unwrap_or(lines.len());
@@ -1854,7 +1862,18 @@ fn without_blank_ends(lines: &[VerbatimLine]) -> String {
             text.push_str(&line.text);
         }
     }
-    text
+    KeptLines {
+        text,
+        holds_a_line: end > start,
+    }
+}
+
+/// The lines of a verbatim block that the trim kept, joined.
+struct KeptLines {
+    text: String,
+    /// Whether any line was kept, which the text cannot say when the one kept
+    /// line is empty.
+    holds_a_line: bool,
 }
 
 /// The text without the whitespace it ends with, as Ruby's `rstrip` reads
