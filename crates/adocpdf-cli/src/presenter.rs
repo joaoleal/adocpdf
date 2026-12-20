@@ -12,7 +12,40 @@
 //! The duplication is deliberate: a wire shape should carry numbers, and how a
 //! terminal spells a position is a presentation choice.
 
+use adocpdf_domain::limits::RAISE;
 use adocpdf_shared::render::{RenderReportDto, SkippedConstructDto};
+
+/// A message as this command line says it.
+///
+/// A limit is named the same way in every delivery mechanism, and how to
+/// raise it is not: the adapters end a message with "raise the limit NAME",
+/// and here that becomes the option that does it.
+pub(crate) fn spoken(message: &str) -> String {
+    let mut spoken = String::with_capacity(message.len());
+    let mut rest = message;
+
+    while let Some(at) = rest.find(RAISE) {
+        let (before, after) = rest.split_at(at);
+        let after = after.strip_prefix(RAISE).unwrap_or(after);
+        let name_length = after
+            .find(|character: char| !(character.is_ascii_lowercase() || character == '-'))
+            .unwrap_or(after.len());
+        let (name, after) = after.split_at(name_length);
+
+        spoken.push_str(before);
+        if name.is_empty() {
+            spoken.push_str(RAISE);
+        } else {
+            spoken.push_str("raise it with --limit ");
+            spoken.push_str(name);
+            spoken.push_str("=N");
+        }
+        rest = after;
+    }
+    spoken.push_str(rest);
+
+    spoken
+}
 
 /// Prints what was produced, and anything that was left out.
 ///
@@ -51,11 +84,25 @@ fn omission_lines(report: &RenderReportDto) -> Vec<String> {
     lines
 }
 
-/// One omission, named and placed.
+/// One omission, named and placed. Something in a theme file is placed by the
+/// file and the line, since a theme's value is all of its line.
 fn omission_line(skipped: &SkippedConstructDto) -> String {
-    format!(
-        "adocpdf: skipped {} at line {}, column {}",
-        skipped.construct, skipped.line, skipped.column
+    skipped.file.as_ref().map_or_else(
+        || {
+            format!(
+                "adocpdf: skipped {} at line {}, column {}",
+                spoken(&skipped.construct),
+                skipped.line,
+                skipped.column
+            )
+        },
+        |file| {
+            format!(
+                "adocpdf: skipped {} at {file} line {}",
+                spoken(&skipped.construct),
+                skipped.line
+            )
+        },
     )
 }
 
@@ -68,6 +115,7 @@ mod tests {
             construct: construct.to_owned(),
             line,
             column,
+            file: None,
         }
     }
 
@@ -128,6 +176,54 @@ mod tests {
         assert_eq!(
             omission_line(&skipped("admonition", 42, 7)),
             "adocpdf: skipped admonition at line 42, column 7"
+        );
+    }
+
+    #[test]
+    fn something_in_a_theme_file_is_placed_by_the_file_and_the_line() {
+        let in_theme = SkippedConstructDto {
+            file: Some("themes/my-theme.yml".to_owned()),
+            ..skipped("theme key \"base_font_colr\", which is not known", 3, 1)
+        };
+        assert_eq!(
+            omission_line(&in_theme),
+            "adocpdf: skipped theme key \"base_font_colr\", which is not known \
+             at themes/my-theme.yml line 3"
+        );
+    }
+
+    #[test]
+    fn a_limit_is_raised_with_the_option_that_sets_it() {
+        assert_eq!(
+            spoken(
+                "more than 1048576 bytes of text added by references; \
+                 raise the limit reference-growth"
+            ),
+            "more than 1048576 bytes of text added by references; \
+             raise it with --limit reference-growth=N"
+        );
+    }
+
+    #[test]
+    fn every_limit_named_in_a_message_is_spoken_and_the_rest_kept() {
+        assert_eq!(
+            spoken("a (raise the limit font-files), b (raise the limit theme-depth)."),
+            "a (raise it with --limit font-files=N), b (raise it with --limit theme-depth=N)."
+        );
+        assert_eq!(spoken("nothing to raise"), "nothing to raise");
+        assert_eq!(spoken("raise the limit "), "raise the limit ");
+    }
+
+    #[test]
+    fn a_report_of_a_limit_says_how_to_raise_it() {
+        assert_eq!(
+            omission_line(&skipped(
+                "section theme \"big\" (past it; raise the limit theme-values)",
+                3,
+                1
+            )),
+            "adocpdf: skipped section theme \"big\" (past it; \
+             raise it with --limit theme-values=N) at line 3, column 1"
         );
     }
 }

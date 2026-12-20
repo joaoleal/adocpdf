@@ -12,7 +12,12 @@ use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 fn parse(source: &str) -> ParseOutcome {
     AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses")
 }
 
@@ -239,6 +244,7 @@ fn input_that_looks_malformed_still_produces_a_document() {
             "=== \n\n[[[\n\n****\nunclosed\n",
             "broken.adoc",
             Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
         )
         .expect("parsing must return a document rather than an error");
 

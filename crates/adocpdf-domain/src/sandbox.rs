@@ -45,6 +45,11 @@ pub trait PathResolver {
 
     /// Whether `path` names a directory.
     fn is_directory(&self, path: &Path) -> bool;
+
+    /// Whether `path` names something that exists and is neither a regular
+    /// file nor a directory: a FIFO, a socket, a device. Opening one to read
+    /// can wait forever for a writer, or never reach an end.
+    fn is_special(&self, path: &Path) -> bool;
 }
 
 /// The directory every readable and writable path must sit inside.
@@ -103,6 +108,9 @@ impl ProjectRoot {
     }
 }
 
+/// Why a path that is neither a file nor a directory is not read.
+const NOT_A_FILE: &str = "it is not a regular file";
+
 /// A path that has been proven to sit inside the project root.
 ///
 /// Holding one is the evidence that confinement was checked. Adapters accept
@@ -147,6 +155,54 @@ impl SandboxedPath {
         })
     }
 
+    /// Resolves a path to be read, checks that it lies inside the root, and
+    /// that it is not something other than a file or a directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::PathOutsideRoot`] as [`SandboxedPath::resolve`]
+    /// does, and [`DomainError::InputUnreadable`] for a path that names a
+    /// FIFO, a socket or a device, which is never opened.
+    pub fn readable(
+        requested: &Path,
+        root: &ProjectRoot,
+        resolver: &dyn PathResolver,
+    ) -> Result<Self, DomainError> {
+        let path = Self::resolve(requested, root, resolver)?;
+        if resolver.is_special(&path.resolved) {
+            return Err(DomainError::InputUnreadable {
+                path: path.requested,
+                reason: NOT_A_FILE.to_owned(),
+            });
+        }
+        Ok(path)
+    }
+
+    /// Resolves a path to be written, checks that it lies inside the root,
+    /// and that it is a regular file, a directory, or nothing yet: opening a
+    /// FIFO to write waits for a reader as opening one to read waits for a
+    /// writer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::PathOutsideRoot`] as [`SandboxedPath::resolve`]
+    /// does, and [`DomainError::OutputUnwritable`] for a path that names a
+    /// FIFO, a socket or a device, which is never opened.
+    pub fn writable(
+        requested: &Path,
+        root: &ProjectRoot,
+        resolver: &dyn PathResolver,
+    ) -> Result<Self, DomainError> {
+        let path = Self::resolve(requested, root, resolver)?;
+        if resolver.is_special(&path.resolved) {
+            return Err(DomainError::OutputUnwritable {
+                path: path.requested,
+                reason: NOT_A_FILE.to_owned(),
+            });
+        }
+        Ok(path)
+    }
+
     /// The resolved location.
     #[must_use]
     pub fn as_path(&self) -> &Path {
@@ -175,6 +231,7 @@ mod tests {
     struct FakeResolver {
         locations: BTreeMap<String, PathBuf>,
         directories: Vec<PathBuf>,
+        special: Vec<PathBuf>,
     }
 
     impl FakeResolver {
@@ -182,6 +239,7 @@ mod tests {
             Self {
                 locations: BTreeMap::new(),
                 directories: Vec::new(),
+                special: Vec::new(),
             }
         }
 
@@ -192,6 +250,11 @@ mod tests {
 
         fn with_directory(mut self, path: &str) -> Self {
             self.directories.push(PathBuf::from(path));
+            self
+        }
+
+        fn with_special(mut self, path: &str) -> Self {
+            self.special.push(PathBuf::from(path));
             self
         }
     }
@@ -206,6 +269,10 @@ mod tests {
 
         fn is_directory(&self, path: &Path) -> bool {
             self.directories.iter().any(|d| d == path)
+        }
+
+        fn is_special(&self, path: &Path) -> bool {
+            self.special.iter().any(|d| d == path)
         }
     }
 
@@ -229,6 +296,48 @@ mod tests {
             SandboxedPath::resolve(Path::new("project/book.adoc"), &root, &resolver).unwrap();
 
         assert_eq!(path.as_path(), Path::new("/home/user/project/book.adoc"));
+    }
+
+    #[test]
+    fn something_that_is_not_a_file_is_refused_for_reading_and_never_opened() {
+        let resolver = project_resolver()
+            .resolving("project/pipe.adoc", "/home/user/project/pipe.adoc")
+            .resolving("project/book.adoc", "/home/user/project/book.adoc")
+            .with_special("/home/user/project/pipe.adoc");
+        let root = root_of(&resolver, "project");
+
+        let error =
+            SandboxedPath::readable(Path::new("project/pipe.adoc"), &root, &resolver).unwrap_err();
+
+        assert_eq!(
+            error,
+            DomainError::InputUnreadable {
+                path: "project/pipe.adoc".to_owned(),
+                reason: "it is not a regular file".to_owned(),
+            }
+        );
+        assert!(SandboxedPath::readable(Path::new("project/book.adoc"), &root, &resolver).is_ok());
+    }
+
+    #[test]
+    fn something_that_is_not_a_file_is_refused_for_writing_and_a_new_file_is_not() {
+        let resolver = project_resolver()
+            .resolving("project/pipe.pdf", "/home/user/project/pipe.pdf")
+            .resolving("project/new.pdf", "/home/user/project/new.pdf")
+            .with_special("/home/user/project/pipe.pdf");
+        let root = root_of(&resolver, "project");
+
+        let error =
+            SandboxedPath::writable(Path::new("project/pipe.pdf"), &root, &resolver).unwrap_err();
+
+        assert_eq!(
+            error,
+            DomainError::OutputUnwritable {
+                path: "project/pipe.pdf".to_owned(),
+                reason: "it is not a regular file".to_owned(),
+            }
+        );
+        assert!(SandboxedPath::writable(Path::new("project/new.pdf"), &root, &resolver).is_ok());
     }
 
     #[test]

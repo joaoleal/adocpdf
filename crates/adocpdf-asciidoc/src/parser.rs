@@ -38,6 +38,7 @@ use adocpdf_core::settings::Setting;
 use adocpdf_core::theme::ThemeId;
 use adocpdf_core::title::Title;
 use adocpdf_domain::error::{DomainError, SourceLocation};
+use adocpdf_domain::limits::{DocumentLimits, raise, size};
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome, SkippedConstruct};
 use asciidoc_parser::attributes::{Attrlist, ElementAttribute};
 use asciidoc_parser::blocks::FindBlocks;
@@ -54,6 +55,7 @@ use asciidoc_parser::warnings::WarningType;
 use asciidoc_parser::{Document as SourceDocument, HasSpan, Parser, ReferenceTime, SafeMode, Span};
 
 use crate::attributes::{Attributes, leading_number, name_of};
+use crate::cost::{self, TooCostly};
 use crate::inline::{
     DecodedInline, PlainTextRenderer, Replacements, SoftBreaks, map_inlines_under, map_plain_text,
 };
@@ -90,11 +92,6 @@ const ABSTRACT_STYLE: &str = "abstract";
 /// What some editors put at the start of a file to say that it is Unicode.
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
-/// How many times a document's conditionals are settled at most. Each time after
-/// the first, at least one more of them is right for good, and one time more is
-/// enough for all but a few documents.
-const MOST_ROUNDS: usize = 16;
-
 /// Parses AsciiDoc with the upstream parser.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AsciidocParser;
@@ -108,11 +105,32 @@ impl AsciidocParser {
 }
 
 impl DocumentParser for AsciidocParser {
-    fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError> {
+    /// `limits` bound what references add to the text, before parsing as
+    /// estimated and after it as counted, and how many times conditionals are
+    /// settled: each time after the first, at least one more of them is right
+    /// for good. An attribute reference stands for up to 4,096 bytes, and
+    /// laying text out costs some 270 bytes of memory for each, so a short
+    /// document referring many times to a long attribute could stand for
+    /// gigabytes. A document's own text costs what it costs.
+    fn parse(
+        &self,
+        source: &str,
+        origin: &str,
+        today: Date,
+        limits: &DocumentLimits,
+    ) -> Result<ParseOutcome, DomainError> {
         let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        let resolved = Resolved::of(source, origin, today)?;
+        let referred = refuse_costly(source, origin, today, limits.reference_estimate)?;
+        let doctype = doctype_of(source, origin, today)?;
+        let resolved = Resolved::of(
+            source,
+            origin,
+            today,
+            doctype.as_deref(),
+            limits.conditional_rounds,
+        )?;
         let reading = Reading::of(&resolved.text);
-        let mut parser = new_parser(origin, today);
+        let mut parser = new_parser(origin, today, doctype.as_deref());
         if let Some(mark) = reading.mark() {
             parser = parser.with_intrinsic_attribute(mark, "", ModificationContext::ApiOnly);
         }
@@ -120,29 +138,9 @@ impl DocumentParser for AsciidocParser {
 
         let mut mapper = Mapper::new(&parsed, &reading);
         let document = mapper.document(&parsed);
+        mapper.refuse_grown(source, origin, referred, limits.reference_growth)?;
 
-        // An unresolved attribute reference is not a block the mapper walks
-        // past — the parser reports it as a warning, with the name and the
-        // place it was referenced. Both are better than anything reconstructed
-        // from the rendered text afterwards.
-        let mut referred: BTreeMap<_, usize> = BTreeMap::new();
-        for warning in parsed.warnings() {
-            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
-                let start = location_of(warning.source);
-                let before = referred.entry((start, name.as_str())).or_default();
-                let location = mapper.referred_at(start, name, *before);
-                *before += 1;
-                mapper.skipped.push(SkippedConstruct {
-                    construct: format!("reference to attribute {name:?}, which is not set"),
-                    location,
-                });
-            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
-                mapper.skipped.push(SkippedConstruct {
-                    construct: format!("what is inside more than {depth} blocks"),
-                    location: location_of(warning.source),
-                });
-            }
-        }
+        mapper.report_warnings(&parsed);
 
         for skipped in &mut mapper.skipped {
             skipped.location = reading.location(skipped.location);
@@ -161,7 +159,14 @@ impl DocumentParser for AsciidocParser {
         for found in &mut skipped {
             found.location = resolved.location(found.location);
         }
-        Ok(ParseOutcome { document, skipped })
+        let theme = settings::of_the_theme(&mapper.header, |name| {
+            resolved.location(reading.location(entry_location(&parsed, name)))
+        });
+        Ok(ParseOutcome {
+            document,
+            theme,
+            skipped,
+        })
     }
 }
 
@@ -174,7 +179,13 @@ struct Resolved<'src> {
 }
 
 impl<'src> Resolved<'src> {
-    fn of(source: &'src str, origin: &str, today: Date) -> Result<Self, DomainError> {
+    fn of(
+        source: &'src str,
+        origin: &str,
+        today: Date,
+        doctype: Option<&str>,
+        most_rounds: usize,
+    ) -> Result<Self, DomainError> {
         let resolves = |line: &str| is_directive(line.strip_prefix('\\').unwrap_or(line));
         if !source.lines().any(resolves) {
             return Ok(Self {
@@ -183,8 +194,8 @@ impl<'src> Resolved<'src> {
             });
         }
         let mut commented = Commented::of(source, None);
-        let mut lines = Self::settle(&commented, origin, today)?;
-        for _ in 1..MOST_ROUNDS {
+        let mut lines = Self::settle(&commented, origin, today, doctype)?;
+        for _ in 1..most_rounds {
             // What is left out decides where blocks end, and that decides what
             // else is left out further down.
             let settled: Settled = lines.iter().cloned().collect();
@@ -193,7 +204,7 @@ impl<'src> Resolved<'src> {
                 break;
             }
             commented = next;
-            lines = Self::settle(&commented, origin, today)?;
+            lines = Self::settle(&commented, origin, today, doctype)?;
         }
 
         let mut text = String::with_capacity(source.len());
@@ -219,8 +230,9 @@ impl<'src> Resolved<'src> {
         commented: &Commented,
         origin: &str,
         today: Date,
+        doctype: Option<&str>,
     ) -> Result<Vec<(usize, String)>, DomainError> {
-        let mut parser = new_parser(origin, today);
+        let mut parser = new_parser(origin, today, doctype);
         let parsed = contain(origin, || parser.parse(&commented.text))?;
         let lines = (1..).zip(parsed.span().data().lines());
         Ok(lines
@@ -241,10 +253,72 @@ impl<'src> Resolved<'src> {
     }
 }
 
-/// The parser as this renderer sets it up, for the document at `origin`.
-fn new_parser(origin: &str, today: Date) -> Parser {
+/// The doctype the header of `source` declares, where the source mentions a
+/// flag joined to one and so needs it before it is parsed; `None` where it
+/// mentions none.
+///
+/// # Errors
+///
+/// As [`contain`]: the parser panicking on the source.
+fn doctype_of(source: &str, origin: &str, today: Date) -> Result<Option<String>, DomainError> {
+    if !source.contains("-doctype-") {
+        return Ok(None);
+    }
+    let mut parser = new_parser(origin, today, None);
+    let parsed = contain(origin, || parser.parse(source))?;
+    let header = Attributes::of_header(parsed.header());
+    Ok(Some(
+        header.value("doctype").unwrap_or("article").to_owned(),
+    ))
+}
+
+/// The attributes Asciidoctor PDF defines for its backend that a document may
+/// change or unset, with their values. `backend` and `outfilesuffix` it may
+/// not, and are set apart.
+const FOR_PDF: [(&str, &str); 4] = [
+    ("backend-pdf", ""),
+    ("basebackend-html", ""),
+    ("filetype-pdf", ""),
+    ("htmlsyntax", "html"),
+];
+
+/// Every doctype, for the flags the parser would join to `basebackend-pdf`.
+const DOCTYPES: [&str; 4] = ["article", "book", "manpage", "inline"];
+
+/// Converts for PDF, as Asciidoctor PDF does. The parser derives the flags
+/// from `backend` and lets no document touch them, and derives
+/// `basebackend-pdf` where the reference has `basebackend-html`; an attribute
+/// set here is read before anything derived, so each flag is set as the
+/// reference sets it, and may be changed as there.
+fn for_pdf(parser: Parser, doctype: Option<&str>) -> Parser {
+    use ModificationContext::{Anywhere, ApiOnly};
+    let mut parser = parser
+        .with_intrinsic_attribute("backend", "pdf", ApiOnly)
+        .with_intrinsic_attribute("outfilesuffix", ".pdf", ApiOnly)
+        .with_intrinsic_attribute_bool("basebackend-pdf", false, Anywhere);
+    for (name, value) in FOR_PDF {
+        parser = parser.with_intrinsic_attribute(name, value, Anywhere);
+    }
+    // The parser joins `backend` to the doctype the API gave it, not the one
+    // the header declares, so each joined flag is set or unset here.
+    for each in DOCTYPES {
+        let name = format!("basebackend-pdf-doctype-{each}");
+        parser = parser.with_intrinsic_attribute_bool(name, false, Anywhere);
+        if let Some(doctype) = doctype {
+            for joined in ["backend-pdf", "basebackend-html"] {
+                let name = format!("{joined}-doctype-{each}");
+                parser = parser.with_intrinsic_attribute_bool(name, each == doctype, Anywhere);
+            }
+        }
+    }
+    parser
+}
+
+/// The parser as this renderer sets it up, for the document at `origin`,
+/// whose doctype is `doctype` where it matters before the parse.
+pub(crate) fn new_parser(origin: &str, today: Date, doctype: Option<&str>) -> Parser {
     let name = Path::new(origin).file_stem().unwrap_or_default();
-    Parser::default()
+    let parser = Parser::default()
         // The most restrictive mode: no includes, no file-reading macros.
         // A document must not be able to widen its own access.
         .with_safe_mode(SafeMode::Secure)
@@ -271,13 +345,15 @@ fn new_parser(origin: &str, today: Date) -> Parser {
             "attribute-missing",
             "warn",
             ModificationContext::ApiOrDocumentBody,
-        )
+        );
+    for_pdf(parser, doctype)
 }
 
 /// Runs `operation`, turning a panic inside it into a refusal of `origin`.
 ///
-/// No input is refused before parsing: the parser returns on every input, and
-/// no character a document can type means structure here. This covers the
+/// No input is refused before parsing for what it holds, only for what it
+/// would cost (see `cost`): the parser returns on every input, and no
+/// character a document can type means structure here. This covers the
 /// one way left for a component to fail: by panicking. `asciidoc-parser` 0.29 did, on
 /// an inline image macro with no target and on one shape of block attribute
 /// list; 0.31.3 fixed both. One is known in 0.31.3, and only in a debug build:
@@ -302,6 +378,52 @@ fn new_parser(origin: &str, today: Date) -> Parser {
 /// # Errors
 ///
 /// Returns [`DomainError::ParseFailed`] when `operation` panics.
+/// Refuses a document that would cost too much to parse, before it is, and
+/// gives the bytes its references could add.
+fn refuse_costly(
+    source: &str,
+    origin: &str,
+    today: Date,
+    most_referred: usize,
+) -> Result<usize, DomainError> {
+    let parser = new_parser(origin, today, None);
+    let baseline = |name: &str| baseline_value(&parser, name);
+    let reason = match cost::judge(source, &baseline, most_referred) {
+        Ok(referred) => return Ok(referred),
+        Err(TooCostly::Entries(entries)) => format!(
+            "it has more than {} attribute entries ({entries})",
+            cost::MOST_ENTRIES
+        ),
+        Err(TooCostly::Referred) => format!(
+            "its attribute references could stand for more than {} of text; {}",
+            size(u64::try_from(most_referred).unwrap_or(u64::MAX)),
+            raise("reference-estimate")
+        ),
+    };
+    Err(refused(origin, reason))
+}
+
+/// The length of the value `parser` has for `name` before a document begins,
+/// if it has one set.
+pub(crate) fn baseline_value(parser: &Parser, name: &str) -> Option<usize> {
+    if !parser.is_attribute_set(name) {
+        return None;
+    }
+    Some(match parser.attribute_value(name) {
+        InterpretedValue::Value(value) => value.len(),
+        _ => 0,
+    })
+}
+
+/// A document refused for what it would cost.
+fn refused(origin: &str, reason: String) -> DomainError {
+    DomainError::ParseFailed {
+        path: origin.to_owned(),
+        location: SourceLocation::START,
+        reason,
+    }
+}
+
 fn contain<T>(origin: &str, operation: impl FnOnce() -> T) -> Result<T, DomainError> {
     // `AssertUnwindSafe` because whatever the operation borrowed is dropped on
     // the error path and never read after a panic; nothing observes whatever
@@ -341,6 +463,8 @@ struct Mapper<'r> {
     /// Whether the document shows a footer, if it has said so by the last
     /// block walked.
     footer: Option<bool>,
+    /// The bytes of text put in the model so far.
+    text: usize,
 }
 
 /// The level Asciidoctor expects the next section to be written at.
@@ -449,9 +573,79 @@ impl<'r> Mapper<'r> {
             footer: settings::shows_footer(&header),
             current: header.clone(),
             header,
+            text: 0,
         };
         mapper.contents.pending = mapper.requested_contents(parsed);
         mapper
+    }
+
+    /// Refuses a document whose references have made its text more than
+    /// `most_growth` bytes longer than its source.
+    ///
+    /// The text can outgrow its source without a reference: a title is
+    /// counted where it is printed, and a typographic quote is longer than
+    /// the apostrophe it replaces. That is the document's own text. So the
+    /// growth charged is at most `referred`, what the references the author
+    /// wrote could add, and a document without one is never refused.
+    fn refuse_grown(
+        &self,
+        source: &str,
+        origin: &str,
+        referred: usize,
+        most_growth: usize,
+    ) -> Result<(), DomainError> {
+        let grown = self.text.saturating_sub(source.len()).min(referred);
+        if grown > most_growth {
+            return Err(refused(
+                origin,
+                format!(
+                    "its attribute references make its text more than {} longer than its \
+                     source; {}",
+                    size(u64::try_from(most_growth).unwrap_or(u64::MAX)),
+                    raise("reference-growth")
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Reports what the parser warned of: references to attributes that are
+    /// not set, and blocks nested too deep.
+    fn report_warnings(&mut self, parsed: &SourceDocument<'_>) {
+        // An unresolved attribute reference is not a block the mapper walks
+        // past — the parser reports it as a warning, with the name and the
+        // place it was referenced. Both are better than anything reconstructed
+        // from the rendered text afterwards.
+        //
+        // `{docdir}` in the attributes that name where themes and fonts are
+        // is the one exception: Asciidoctor PDF puts the document's directory
+        // there itself, and so does the theme.
+        let places: Vec<u32> = settings::WITH_DOCDIR
+            .iter()
+            .filter(|name| self.header.get(name).is_some())
+            .map(|name| entry_location(parsed, name).line)
+            .collect();
+        let mut referred: BTreeMap<_, usize> = BTreeMap::new();
+        for warning in parsed.warnings() {
+            if let WarningType::SkippingReferenceToMissingAttribute(name) = &warning.warning {
+                let start = location_of(warning.source);
+                if name == "docdir" && places.contains(&start.line) {
+                    continue;
+                }
+                let before = referred.entry((start, name.as_str())).or_default();
+                let location = self.referred_at(start, name, *before);
+                *before += 1;
+                self.skipped.push(SkippedConstruct::in_document(
+                    format!("reference to attribute {name:?}, which is not set"),
+                    location,
+                ));
+            } else if let WarningType::MaxBlockNestingExceeded(depth) = &warning.warning {
+                self.skipped.push(SkippedConstruct::in_document(
+                    format!("what is inside more than {depth} blocks"),
+                    location_of(warning.source),
+                ));
+            }
+        }
     }
 
     /// Maps the whole document.
@@ -693,8 +887,8 @@ impl<'r> Mapper<'r> {
 
     /// Reports an attribute that asks for something nothing here does.
     fn report_attribute(&mut self, entry: &Attribute<'_>) {
-        if settings::goes_unhonoured(entry) {
-            self.skip(format!("attribute {:?}", name_of(entry)), entry.span());
+        if let Some(construct) = settings::unhonoured(entry) {
+            self.skip(construct, entry.span());
         }
     }
 
@@ -785,11 +979,11 @@ impl<'r> Mapper<'r> {
             SourceBlock::Section(source_section) => self.section(source_section),
 
             SourceBlock::RawDelimited(raw) => {
-                match self.verbatim(raw) {
-                    // A comment maps to nothing, and nothing cannot carry a title.
-                    mapped if mapped.is_empty() => mapped,
-                    mut mapped => self.titled(block, mapped.remove(0)),
-                }
+                // A comment maps to nothing, and nothing cannot carry a title.
+                self.verbatim(raw).map_or_else(Vec::new, |verbatim| {
+                    let verbatim = verbatim.fitted(self.is_fitted(block));
+                    self.titled(block, Block::Verbatim(verbatim))
+                })
             }
 
             SourceBlock::Admonition(admonition) => self.admonition(admonition, block),
@@ -918,7 +1112,8 @@ impl<'r> Mapper<'r> {
                 SimpleBlockStyle::Source => VerbatimKind::Source,
                 _ => VerbatimKind::Literal,
             };
-            return self.titled(block, Block::Verbatim(Verbatim::new(kind, content)));
+            let verbatim = Verbatim::new(kind, content).fitted(self.is_fitted(block));
+            return self.titled(block, Block::Verbatim(verbatim));
         }
 
         let text = self.inline_with(
@@ -932,10 +1127,13 @@ impl<'r> Mapper<'r> {
         }
 
         let presentation = Self::paragraph_presentation(block);
-        self.titled(
-            block,
-            Block::Paragraph(Paragraph::new(text).with_presentation(presentation)),
-        )
+        let paragraph = Block::Paragraph(Paragraph::new(text).with_presentation(presentation));
+        // An abstract may be one paragraph, as it may be an open block.
+        if block.declared_style() == Some(ABSTRACT_STYLE) {
+            let abstract_block = Container::new(ContainerKind::Abstract, vec![paragraph]);
+            return self.titled(block, Block::Container(abstract_block));
+        }
+        self.titled(block, paragraph)
     }
 
     /// Reads a paragraph's attribute list for how it asked to be set.
@@ -1279,9 +1477,27 @@ impl<'r> Mapper<'r> {
                     self.children(admonition.child_blocks())
                 };
 
-                self.titled(block, Block::Admonition(Admonition::new(kind, body)))
+                let caption = self.admonition_caption(kind, block);
+                let admonition = Admonition::new(kind, body).with_caption(caption);
+                self.titled(block, Block::Admonition(admonition))
             }
         }
+    }
+
+    /// What an admonition is labelled with: its own `caption`, or the
+    /// document's caption for its kind where it stands, or the caption of its
+    /// kind. Text and nothing else, as in Asciidoctor PDF, which prints a
+    /// caption's `*` and `<` as they are.
+    fn admonition_caption(&mut self, kind: AdmonitionKind, block: &SourceBlock<'_>) -> InlineText {
+        let own = block
+            .attrlist()
+            .and_then(|attrlist| attrlist.named_attribute("caption"))
+            .map(|caption| caption.value().to_owned());
+        let name = format!("{}-caption", kind.caption().to_ascii_lowercase());
+        let caption = own
+            .or_else(|| self.current.value(&name).map(str::to_owned))
+            .unwrap_or_else(|| kind.caption().to_owned());
+        self.plain(&caption)
     }
 
     /// Maps a quotation, prose or verse, with whatever attribution it carries.
@@ -1361,10 +1577,13 @@ impl<'r> Mapper<'r> {
     /// A comment block is dropped and *not* reported: the author asked for it
     /// to be left out, so naming it as a skipped construct would report the
     /// renderer doing exactly what was asked.
-    fn verbatim(&self, raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>) -> Vec<Block> {
+    fn verbatim(
+        &mut self,
+        raw: &asciidoc_parser::blocks::RawDelimitedBlock<'_>,
+    ) -> Option<Verbatim> {
         let context = raw.resolved_context().to_string();
         if context == COMMENT_CONTEXT {
-            return Vec::new();
+            return None;
         }
 
         let kind = match context.as_str() {
@@ -1376,13 +1595,20 @@ impl<'r> Mapper<'r> {
             _ => VerbatimKind::Listing,
         };
 
-        vec![Block::Verbatim(Verbatim::new(
+        Some(Verbatim::new(
             kind,
             self.verbatim_content(
                 raw.content(),
                 replacements(raw.attrlist(), Defaults::Verbatim),
             ),
-        ))]
+        ))
+    }
+
+    /// Whether the text of a verbatim block is made small enough for its
+    /// longest line, because the block asks for it or the document does for
+    /// every one.
+    fn is_fitted(&self, block: &SourceBlock<'_>) -> bool {
+        block.options().contains(&AUTOFIT_OPTION) || self.current.is_set("autofit-option")
     }
 
     /// The text of a verbatim block, as the author typed it.
@@ -1392,7 +1618,7 @@ impl<'r> Mapper<'r> {
     /// gives back the character; there is no structure to find, because no
     /// other substitution ran unless the block's `subs` asked for it.
     fn verbatim_content(
-        &self,
+        &mut self,
         content: &asciidoc_parser::content::Content<'_>,
         replacements: Replacements,
     ) -> String {
@@ -1401,7 +1627,9 @@ impl<'r> Mapper<'r> {
         // Paragraphs are filled instead — see `inline`.
         let mapped = map_inlines_under(content.inlines(), SoftBreaks::Preserve, replacements);
         let text = self.reading.without_marks(mapped.text.plain_text());
-        without_blank_ends(&text).to_owned()
+        let text = without_blank_ends(&text).to_owned();
+        self.text = self.text.saturating_add(text.len());
+        text
     }
 
     /// Maps a list and its items.
@@ -1533,12 +1761,11 @@ impl<'r> Mapper<'r> {
 
     fn decoded(&mut self, decoded: DecodedInline, location: SourceLocation) -> InlineText {
         for construct in decoded.unsupported {
-            self.skipped.push(SkippedConstruct {
-                construct,
-                location,
-            });
+            self.skipped
+                .push(SkippedConstruct::in_document(construct, location));
         }
 
+        self.text = self.text.saturating_add(length(decoded.text.nodes()));
         without_marks(decoded.text, self.reading)
     }
 
@@ -1547,11 +1774,21 @@ impl<'r> Mapper<'r> {
     }
 
     fn skip_at(&mut self, construct: String, location: SourceLocation) {
-        self.skipped.push(SkippedConstruct {
-            construct,
-            location,
-        });
+        self.skipped
+            .push(SkippedConstruct::in_document(construct, location));
     }
+}
+
+/// The bytes of text in some inline nodes.
+fn length(nodes: &[InlineNode]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node {
+            InlineNode::Text(text) => text.len(),
+            InlineNode::Styled { children, .. } => length(children),
+            InlineNode::LineBreak => 1,
+        })
+        .fold(0, usize::saturating_add)
 }
 
 /// The text without what the reading put in it to have it read as text.
@@ -1652,6 +1889,10 @@ const COMMENT_CONTEXT: &str = "comment";
 /// The option that turns every line ending in a paragraph into a break.
 const HARD_BREAKS_OPTION: &str = "hardbreaks";
 
+/// The option that makes the text of a verbatim block small enough for its
+/// longest line.
+const AUTOFIT_OPTION: &str = "autofit";
+
 /// The IDs the author gave a block, each once, in the order they were written.
 ///
 /// Read from the anchor and the attribute list, never from `IsBlock::id`: for
@@ -1700,7 +1941,10 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
         | SourceBlock::Media(_)
         // Only its style makes it one.
         | SourceBlock::Admonition(_) => true,
-        SourceBlock::Simple(_) => matches!(style, "source" | "listing" | "literal"),
+        SourceBlock::Simple(simple) => {
+            matches!(style, "source" | "listing" | "literal")
+                || (style == ABSTRACT_STYLE && simple.style() == SimpleBlockStyle::Paragraph)
+        }
         // What it holds is set as it is written, whichever of these it is.
         SourceBlock::RawDelimited(_) => matches!(
             style,
@@ -1711,6 +1955,7 @@ fn is_honoured_style(block: &SourceBlock<'_>, style: &str) -> bool {
             let kind = match compound.context_kind() {
                 CompoundDelimitedContext::Example => "example",
                 CompoundDelimitedContext::Sidebar => "sidebar",
+                CompoundDelimitedContext::Open if style == ABSTRACT_STYLE => ABSTRACT_STYLE,
                 CompoundDelimitedContext::Open => "open",
             };
             style == kind
@@ -1737,9 +1982,10 @@ fn is_honoured_role(block: &SourceBlock<'_>, role: &str) -> bool {
         && (role == LEAD_ROLE || Alignment::from_role(role).is_some())
 }
 
-/// Whether the parser has already done what `option` asks of this block.
+/// Whether what `option` asks of this block is done.
 ///
-/// Only `hardbreaks`, and only on a block whose own text the attribute list
+/// `autofit` is, on a block whose text is kept as written. So is `hardbreaks`,
+/// by the parser, but only on a block whose own text the attribute list
 /// governs: a paragraph, or one an attribute list turned into an admonition,
 /// a quote or a verse. On a container, a list or a `NOTE:` paragraph the
 /// parser leaves the line endings alone, so there it is reported.
@@ -1750,13 +1996,20 @@ fn is_applied_option(block: &SourceBlock<'_>, option: &str) -> bool {
             .is_some_and(|attrlist| attrlist.block_style().is_some())
     };
 
-    option == HARD_BREAKS_OPTION
-        && match block {
+    match option {
+        AUTOFIT_OPTION => match block {
+            SourceBlock::Simple(simple) => simple.style() != SimpleBlockStyle::Paragraph,
+            SourceBlock::RawDelimited(_) => true,
+            _ => false,
+        },
+        HARD_BREAKS_OPTION => match block {
             SourceBlock::Simple(simple) => simple.style() == SimpleBlockStyle::Paragraph,
             SourceBlock::Admonition(admonition) => admonition.content().is_some() && styled(),
             SourceBlock::Quote(quote) => quote.content().is_some() && styled(),
             _ => false,
-        }
+        },
+        _ => false,
+    }
 }
 
 /// Names a block the way an author would recognise it.

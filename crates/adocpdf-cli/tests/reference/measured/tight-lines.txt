@@ -1,0 +1,36 @@
+text 1 221.76 64.84 151.77 27.00 NotoSerif-Bold 333333 "Tight Lines"
+text 1 48.24 111.82 52.49 22.00 NotoSerif-Bold 333333 "First"
+text 1 48.24 141.00 498.80 10.50 NotoSerif 333333 "Before you take the boat out, read this page. It says what to check, what to carry, and what to do"
+text 1 48.24 156.78 123.12 10.50 NotoSerif 333333 "when the weather turns."
+text 1 56.88 184.56 3.29 10.50 NotoSerif 333333 "•"
+text 1 66.24 184.56 480.80 10.50 NotoSerif 333333 "The forecast for the whole day, and not only for the hour in which you leave, because the wind"
+text 1 66.24 200.34 109.22 10.50 NotoSerif 333333 "along this coast turns."
+text 1 70.68 222.12 7.49 10.50 NotoSerif 333333 "1."
+text 1 84.24 222.12 462.80 10.50 NotoSerif 333333 "Wait for ten seconds, then press the starter until the engine runs by itself and the water"
+text 1 84.24 237.90 99.68 10.50 NotoSerif 333333 "pump can be heard."
+text 1 84.24 265.68 41.37 10.50 NotoSerif-Bold 333333 "Bearing"
+text 1 99.24 284.46 447.80 10.50 NotoSerif 333333 "The direction in which you go, as a number of degrees from the north. Write it down"
+text 1 99.24 300.24 120.87 10.50 NotoSerif 333333 "each time you change it."
+text 1 52.68 328.02 7.49 10.50 NotoSerif 333333 "1."
+text 1 66.24 328.02 109.26 10.50 NotoSerif-Italic 333333 "Which side gives way?"
+text 1 66.24 346.80 441.77 10.50 NotoSerif 333333 "The one that sees the other boat at its right side, and that has to slow down or turn away."
+text 1 48.24 373.99 55.17 9.98 NotoSerif-Italic 333333 "A short title"
+shape 1 48.24 381.61 498.80 55.56 fill FFFFFF
+shape 1 48.24 381.61 498.80 55.56 stroke EEEEEE 0.75
+text 1 60.24 405.58 474.80 10.50 NotoSerif 333333 "At a bearing of a hundred and twenty degrees and four knots, an hour takes you two miles east"
+text 1 60.24 421.35 123.94 10.50 NotoSerif 333333 "and a mile south of here."
+shape 1 48.24 449.17 498.80 55.56 fill EEEEEE
+shape 1 48.24 449.17 498.80 55.56 stroke E1E1E1 0.50
+text 1 63.24 473.14 468.80 10.50 NotoSerif 333333 "Water, a light, and a rope as long as the boat. Nobody has ever complained of having too"
+text 1 63.24 488.92 56.79 10.50 NotoSerif 333333 "much rope."
+shape 1 126.94 516.73 0.00 39.56 stroke EEEEEE 0.50
+text 1 60.24 540.59 54.70 10.50 NotoSerif-Bold 333333 "WARNING"
+text 1 138.94 532.69 396.10 10.50 NotoSerif 333333 "Never start the engine with the cover closed. The fumes collect under it, and"
+text 1 138.94 548.47 323.72 10.50 NotoSerif 333333 "one spark is enough to set them on fire while you stand beside it."
+shape 1 50.24 568.29 0.00 90.14 stroke EEEEEE 4.00
+text 1 62.24 586.10 472.80 13.00 NotoSerif 333333 "I had already found that it was not good to be alone, and so made"
+text 1 62.24 605.64 472.80 13.00 NotoSerif 333333 "companionship with what there was around me, sometimes with the"
+text 1 62.24 625.18 345.24 13.00 NotoSerif 333333 "universe and sometimes with my own insignificant self."
+text 1 62.24 652.16 215.17 9.00 NotoSerif 999999 "— Joshua Slocum, Sailing Alone Around the World"
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

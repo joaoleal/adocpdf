@@ -1,0 +1,6 @@
+text 1 171.43 64.84 252.42 27.00 NotoSerif-Bold 333333 "Converted for PDF"
+text 1 48.24 95.48 186.06 10.50 NotoSerif 333333 "Backend pdf, file type pdf, suffix .pdf."
+text 1 48.24 123.26 71.03 10.50 NotoSerif 333333 "Kept for print."
+text 1 48.24 151.04 185.43 10.50 NotoSerif 333333 "Kept for whatever is based on HTML."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

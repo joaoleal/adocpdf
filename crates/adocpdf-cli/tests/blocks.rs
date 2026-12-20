@@ -10,13 +10,19 @@ mod layout;
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{
-    AdmonitionKind, Block, BreakKind, ContainerKind, ListKind, QuotationKind, VerbatimKind,
+    AdmonitionKind, Block, BreakKind, ContainerKind, InlineText, ListKind, QuotationKind,
+    VerbatimKind,
 };
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 fn parse(source: &str) -> ParseOutcome {
     AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses")
 }
 
@@ -130,7 +136,10 @@ fn every_admonition_kind_is_recognised_in_paragraph_form() {
         };
 
         assert_eq!(admonition.kind(), expected);
-        assert_eq!(admonition.kind().label(), marker);
+        assert_eq!(
+            admonition.caption(),
+            &InlineText::new(admonition.kind().caption())
+        );
         assert_eq!(text_of(&Block::Admonition(admonition)), "Mind this.");
     }
 }
@@ -161,15 +170,11 @@ fn a_quote_carries_its_attribution_and_citation() {
 
     assert_eq!(quotation.kind(), QuotationKind::Quote);
     assert_eq!(
-        quotation
-            .attribution()
-            .map(adocpdf_core::InlineText::plain_text),
+        quotation.attribution().map(InlineText::plain_text),
         Some("Ursula K. Le Guin".to_owned())
     );
     assert_eq!(
-        quotation
-            .citation()
-            .map(adocpdf_core::InlineText::plain_text),
+        quotation.citation().map(InlineText::plain_text),
         Some("The Dispossessed".to_owned())
     );
 }
@@ -203,6 +208,7 @@ fn each_container_kind_is_recognised() {
         ("****\nInside.\n****\n", ContainerKind::Sidebar),
         ("--\nInside.\n--\n", ContainerKind::Open),
         ("[abstract]\n--\nInside.\n--\n", ContainerKind::Abstract),
+        ("[abstract]\nInside.\n", ContainerKind::Abstract),
     ] {
         let Block::Container(container) = first(source) else {
             panic!("expected a container for {source:?}");
@@ -352,9 +358,7 @@ fn a_description_list_pairs_terms_with_descriptions() {
     assert_eq!(list.kind(), ListKind::Description);
     assert_eq!(list.items().len(), 2);
     assert_eq!(
-        list.items()[0]
-            .term()
-            .map(adocpdf_core::InlineText::plain_text),
+        list.items()[0].term().map(InlineText::plain_text),
         Some("first".to_owned())
     );
     assert!(text_of(&Block::List(list)).contains("the first thing"));
@@ -399,8 +403,7 @@ fn inline_formatting_works_inside_every_container() {
 
 mod rendered {
     use super::layout;
-    use adocpdf_core::theme::{Theme, ThemeSet, built_in_default_theme};
-    use adocpdf_core::typography::{FontFamily, Typography};
+    use adocpdf_core::theme::ThemeSet;
 
     /// Renders a source document and returns the text of each page.
     ///
@@ -422,22 +425,19 @@ mod rendered {
             .families()
     }
 
-    /// A theme whose monospace family is deliberately *not* the engine's own
-    /// default, so that a rule which fails to name it is visible.
+    /// Themes whose code is in a family that is deliberately *not* the engine's
+    /// own default for it, so that a rule which fails to name it is visible.
     ///
-    /// `DejaVu Sans` is a proportional face and a strange choice for verbatim
-    /// text. That is the point: both families are embedded, so the theme is
-    /// valid, and only a renderer that honours the theme will use it.
+    /// Noto Serif is a proportional face and a strange choice for verbatim
+    /// text. That is the point: the theme is valid, and only a renderer that
+    /// honours it will use that face.
     fn theme_with_proportional_verbatim() -> ThemeSet {
-        let default = built_in_default_theme();
-        let typography = Typography::new(
-            default.typography().family().clone(),
-            default.typography().size(),
-            default.typography().leading(),
-        )
-        .with_monospace_family(FontFamily::new("DejaVu Sans").expect("a real family"));
+        let themes = layout::built_in_themes();
+        let default = themes.default_theme();
+        let mut look = default.look().clone();
+        look.code.block.text.family = Some(default.typography().text.family.clone());
 
-        ThemeSet::new(Theme::new(*default.geometry(), typography))
+        ThemeSet::new(default.clone().with_look(look)).with_fonts(themes.fonts().clone())
     }
 
     #[test]
@@ -610,7 +610,7 @@ code
         assert!(
             families
                 .iter()
-                .any(|family| family.eq_ignore_ascii_case("DejaVu Sans")),
+                .any(|family| family.eq_ignore_ascii_case("Noto Serif")),
             "the theme's monospace family must reach the page, got: {families:?}"
         );
         assert!(

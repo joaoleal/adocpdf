@@ -1,0 +1,25 @@
+= Breaks and Captions
+:pdf-theme: base
+// The base theme gives a thematic break no colour: the rule is black and
+// half a point thick. It sets admonition labels in capitals, whatever the
+// caption. (Its capitals skip what is between angle brackets, as if a tag:
+// a caption with them is not compared here.)
+
+Above the break.
+
+'''
+
+Below the break.
+
+NOTE: A note.
+
+:tip-caption: Hinweis
+
+TIP: A tip with the document's caption.
+
+[NOTE,caption=Eigen]
+A note with a caption of its own.
+
+:caution-caption: *Bold* & co.
+
+CAUTION: A caution whose caption has markup characters.

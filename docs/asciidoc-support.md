@@ -60,8 +60,9 @@ roles and the last of its IDs, so any other ID, and every option, is lost
 before this renderer sees it.
 
 A style that nothing acts on is reported, as `block style "abstract"` is for
-`[abstract]` on a paragraph or an open block, and the block's text is set
-without it. So are `[partintro]` and a name this renderer does not know. Where
+`[abstract]` on an example, and the block's text is set without it. So are
+`[partintro]` and a name this renderer does not know. `[abstract]` on a
+paragraph or an open block makes it an abstract, as in Asciidoctor PDF. Where
 a list or a section cannot have the style, as with `[verse]` over one, the
 report says `list style` or `section style`.
 
@@ -141,6 +142,7 @@ verse block, put a line ending on the page.
 | Listing block | `----` | yes | honoured | 1 | `----\ncode here\n----` |
 | Fenced code block | ` ``` ` | yes | honoured | 1 | "```\ncode here\n```" |
 | Source block | `[source,lang]` | yes | honoured | 1 | `[source,rust]\n----\nfn main() {}\n----` |
+| Code made to fit | `[%autofit]` `:autofit-option:` | yes | honoured | 1 | `[%autofit]\n----\ncode here\n----` |
 | Passthrough block | `++++` | yes | honoured | 1 | `++++\nliteral\n++++` |
 | Block title | `.Title` | yes | honoured | 1 | `.A Title\n----\ncode\n----` |
 | Comment | `//` `////` | yes | honoured | 1 | `// a comment\n\nText.` |
@@ -166,10 +168,16 @@ verse block, put a line ending on the page.
 | Source highlighting | `:source-highlighter:` | yes | scheduled | 5 | — |
 | Callouts | `<1>` | yes | scheduled | 5 | — |
 
+**Code that is too wide** breaks inside its box. With the `autofit` option on
+the block, or the `autofit-option` attribute set for every block after it, the
+text is made smaller first, until its longest line fits or it has the least
+size the theme allows.
+
 **A page break inside a block** (`<<<` in an example, a sidebar, a quote, an
 open block, an admonition or a list item) divides the block, which goes on on
 the next page. A border or a background is drawn down to the foot of the first.
-A break that closes a block moves what follows it.
+A break that closes a block moves what follows it, and the box still reaches the
+foot of the page.
 
 A break that **opens** a block is made twice, as in Asciidoctor PDF: the block
 begins on a new page, where only its title and an empty box are, and its
@@ -193,6 +201,10 @@ ends with a break goes after the break.
 | Custom marker, start | `[circle]` `[start=4]` | yes | honoured | 1 | `[circle]\n* one\n* two` |
 | Horizontal, Q&A lists | `[horizontal]` `[qanda]` | yes | honoured | 1 | `[horizontal]\nTerm:: A description\nOther:: Another` |
 | Checklist | `* [x]` | yes | honoured | 1 | `* [x] done\n* [ ] todo` |
+
+**Where a description goes.** On the lines below its term, indented, as in
+Asciidoctor PDF. With `[horizontal]` it is beside its term, in a column of its
+own, and with `[qanda]` the terms are numbered questions.
 
 **One list or two.** A block title or an attribute list after a blank line
 begins a new list, with its own title, marker and starting number, also where
@@ -269,7 +281,8 @@ as strings, so formatting inside one is not kept.
 
 These belong to the theme, whose defaults are Asciidoctor PDF's, and a document
 attribute overrides each one. `title-page`, `nofooter`, `pagenums` and
-`notitle` are Asciidoctor's attributes. The rest are only theme keys there, so
+`notitle` are Asciidoctor's attributes, and the last four Asciidoctor PDF's. The
+rest are only theme keys there, so
 the attribute is the theme key with hyphens.
 
 | Attribute | Theme setting | Default | Values |
@@ -284,10 +297,15 @@ the attribute is the theme key with hyphens.
 | `page-numbering-start-at` | `page_numbering_start_at` | `body` | `cover`, `title`, `toc`, `after-toc`, `body`, or a page of the body from 1 |
 | `running-content-start-at` | `running_content_start_at` | `body` | the same |
 | `nofooter`, `pagenums!` | the footer | shown | set, or unset |
+| `pdf-page-size` | `page_size` | `A4` | a name Asciidoctor PDF knows, or two lengths: `[8in, 10in]`, `8in x 10in` |
+| `pdf-page-layout` | `page_layout` | `portrait` | `portrait`, `landscape` |
+| `pdf-page-margin` | `page_margin` | `[0.5in, 0.67in, 0.67in, 0.67in]` | one to four lengths, from the top and clockwise |
+| `text-align` | `base_text_align` | `justify` | `left`, `center`, `right`, `justify` |
 
 The document's attribute wins over its theme, and its theme over the default. A
-section's own theme has no say in any of them. The themes are built in, and
-there is no theme file yet; once there is, it will expose the theme side.
+section's own theme has no say in any of them, but it brings its own page: the
+last four do not change that one. Each theme key is described in
+[theming.md](theming.md).
 
 - They are read in the header only. One in the body, or one whose value means
   nothing, is reported, and the theme's setting stands. `nofooter` and
@@ -327,10 +345,14 @@ the two in one. What is set before the title is divided with it, so with `:`
 for a separator `Extra` is beneath `Appendix A`. An empty separator divides
 nothing.
 
-**Covers, logos, backgrounds, page sizes and theme files** are asked for with
-attributes nothing acts on yet (`front-cover-image`, `title-logo-image`,
-`page-background-image`, `pdf-page-size`, `pdf-theme`, `outlinelevels` and
-their like). Each is reported.
+**Theme files** are chosen with `pdf-theme`, `pdf-themesdir` and
+`pdf-fontsdir`, or with `--theme` on the command line, which wins; a section
+names its own with `[theme=…]`. [theming.md](theming.md) says how a theme is
+found, what it may read and what is reported.
+
+**Covers, logos and backgrounds** are asked for with attributes nothing acts on
+yet (`front-cover-image`, `title-logo-image`, `page-background-image`,
+`outlinelevels` and their like). Each is reported.
 
 **Section numbering** follows Asciidoctor PDF rather than the parser. A special
 section, meaning one with a style such as `[preface]` or `[glossary]`, takes no
@@ -478,7 +500,10 @@ and body; there is no such thing in a PDF.
 Two rules sit outside this table and apply to every tier. Everything read or
 written stays inside the project root, judged by where a path resolves rather
 than how it is spelled — so an include pointing outside the root is refused
-however it is scheduled here.
+however it is scheduled here. What is read must also be a regular file: a named
+pipe, a socket or a device, as the document, a theme or a font, is refused
+without being opened, since reading one could wait for ever. The same holds
+for the output, which may otherwise be a regular file or a new one.
 
 Second, a document is refused if the parser fails abruptly while reading it.
 The two cases found by fuzzing `asciidoc-parser` 0.29, an inline `image:`

@@ -328,10 +328,8 @@ impl<'src> Changes<'src> {
     /// Reports what is in the line and will not be set.
     pub(super) fn report(&mut self, construct: String, line: &Line<'_>) {
         let location = SourceLocation::new(one_based(line.number), 1);
-        self.skipped.push(SkippedConstruct {
-            construct,
-            location,
-        });
+        self.skipped
+            .push(SkippedConstruct::in_document(construct, location));
     }
 
     /// Writes the source out with the changes made.

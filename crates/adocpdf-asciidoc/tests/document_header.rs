@@ -12,7 +12,12 @@ use adocpdf_domain::ports::{Date, DocumentParser};
 
 fn document(source: &str) -> Document {
     let outcome = AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses");
     assert!(
         outcome.skipped.is_empty(),

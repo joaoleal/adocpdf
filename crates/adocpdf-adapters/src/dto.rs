@@ -11,15 +11,21 @@
 use std::path::{Path, PathBuf};
 
 use adocpdf_domain::render_document::{RenderReport, RenderRequest};
+use adocpdf_domain::supplied_fonts::SuppliedFonts;
 use adocpdf_shared::render::{RenderReportDto, RenderRequestDto};
+
+use crate::limits::{self, LimitError};
 
 /// Turns a boundary request into a domain request.
 ///
 /// When the caller supplies no project root, the input file's parent directory
 /// becomes the root. An input with no parent — a bare file name — takes the
 /// current directory.
-#[must_use]
-pub fn to_domain_request(dto: &RenderRequestDto) -> RenderRequest {
+///
+/// # Errors
+///
+/// Returns [`LimitError`] when a limit is unknown, malformed or given twice.
+pub fn to_domain_request(dto: &RenderRequestDto) -> Result<RenderRequest, LimitError> {
     let input = PathBuf::from(&dto.input);
 
     let project_root = dto.project_root.as_ref().map_or_else(
@@ -32,11 +38,15 @@ pub fn to_domain_request(dto: &RenderRequestDto) -> RenderRequest {
         PathBuf::from,
     );
 
-    RenderRequest {
+    Ok(RenderRequest {
         input,
         output: PathBuf::from(&dto.output),
         project_root,
-    }
+        theme: dto.theme.clone(),
+        // The command line's build carries the stand-ins; nothing is handed in.
+        supplied_fonts: SuppliedFonts::new(),
+        limits: limits::read(&dto.limits)?,
+    })
 }
 
 /// Turns a domain report into a boundary report.
@@ -52,6 +62,7 @@ pub fn from_domain_report(report: &RenderReport) -> RenderReportDto {
                 construct: skipped.construct.clone(),
                 line: skipped.location.line,
                 column: skipped.location.column,
+                file: skipped.file.clone(),
             })
             .collect(),
         forced_page_breaks: u32::try_from(report.forced_page_breaks).unwrap_or(u32::MAX),
@@ -71,9 +82,11 @@ mod tests {
             input: "/project/book.adoc".to_owned(),
             output: "/project/book.pdf".to_owned(),
             project_root: Some("/project".to_owned()),
+            theme: None,
+            limits: Vec::new(),
         };
 
-        let request = to_domain_request(&dto);
+        let request = to_domain_request(&dto).unwrap();
 
         assert_eq!(request.project_root, PathBuf::from("/project"));
     }
@@ -84,9 +97,11 @@ mod tests {
             input: "/project/chapters/book.adoc".to_owned(),
             output: "/project/chapters/book.pdf".to_owned(),
             project_root: None,
+            theme: None,
+            limits: Vec::new(),
         };
 
-        let request = to_domain_request(&dto);
+        let request = to_domain_request(&dto).unwrap();
 
         assert_eq!(
             request.project_root,
@@ -101,9 +116,11 @@ mod tests {
             input: "book.adoc".to_owned(),
             output: "book.pdf".to_owned(),
             project_root: None,
+            theme: None,
+            limits: Vec::new(),
         };
 
-        let request = to_domain_request(&dto);
+        let request = to_domain_request(&dto).unwrap();
 
         assert_eq!(request.project_root, PathBuf::from("."));
     }
@@ -116,6 +133,7 @@ mod tests {
             skipped: vec![SkippedConstruct {
                 construct: "table".to_owned(),
                 location: SourceLocation::new(7, 3),
+                file: Some("my-theme.yml".to_owned()),
             }],
             forced_page_breaks: 2,
         };
@@ -128,6 +146,7 @@ mod tests {
         assert_eq!(dto.skipped.len(), 1);
         assert_eq!(dto.skipped[0].construct, "table");
         assert_eq!((dto.skipped[0].line, dto.skipped[0].column), (7, 3));
+        assert_eq!(dto.skipped[0].file.as_deref(), Some("my-theme.yml"));
     }
 
     #[test]
@@ -148,11 +167,54 @@ mod tests {
             input: "in.adoc".to_owned(),
             output: "out.pdf".to_owned(),
             project_root: Some(".".to_owned()),
+            theme: None,
+            limits: Vec::new(),
         };
 
-        let request = to_domain_request(&dto);
+        let request = to_domain_request(&dto).unwrap();
 
         assert_eq!(request.input, PathBuf::from("in.adoc"));
         assert_eq!(request.output, PathBuf::from("out.pdf"));
+    }
+
+    #[test]
+    fn a_request_carries_the_theme_it_names() {
+        let dto = RenderRequestDto {
+            input: "in.adoc".to_owned(),
+            output: "out.pdf".to_owned(),
+            project_root: None,
+            theme: Some("brand.yml".to_owned()),
+            limits: Vec::new(),
+        };
+
+        assert_eq!(
+            to_domain_request(&dto).unwrap().theme.as_deref(),
+            Some("brand.yml")
+        );
+    }
+
+    #[test]
+    fn a_request_carries_the_limits_it_was_given() {
+        let dto = RenderRequestDto {
+            input: "in.adoc".to_owned(),
+            limits: vec![("font-files".to_owned(), "10".to_owned())],
+            ..RenderRequestDto::default()
+        };
+
+        assert_eq!(to_domain_request(&dto).unwrap().limits.theme.files, 10);
+    }
+
+    #[test]
+    fn a_request_with_a_bad_limit_is_refused() {
+        let dto = RenderRequestDto {
+            input: "in.adoc".to_owned(),
+            limits: vec![("font-file".to_owned(), "10".to_owned())],
+            ..RenderRequestDto::default()
+        };
+
+        assert!(matches!(
+            to_domain_request(&dto),
+            Err(LimitError::Unknown { .. })
+        ));
     }
 }

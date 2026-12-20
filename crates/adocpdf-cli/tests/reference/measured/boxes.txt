@@ -1,0 +1,44 @@
+text 1 257.34 64.84 80.60 27.00 NotoSerif-Bold 333333 "Boxes"
+text 1 48.24 111.82 52.49 22.00 NotoSerif-Bold 333333 "First"
+text 1 48.24 141.00 98.89 10.50 NotoSerif 333333 "Before the first box."
+shape 1 48.24 156.82 498.80 39.78 fill FFFFFF
+shape 1 48.24 156.82 498.80 39.78 stroke EEEEEE 0.75
+text 1 60.24 180.78 117.86 10.50 NotoSerif 333333 "An example of one line."
+text 1 48.24 219.97 75.06 9.98 NotoSerif-Italic 333333 "A titled example"
+shape 1 48.24 227.59 498.80 67.56 fill FFFFFF
+shape 1 48.24 227.59 498.80 67.56 stroke EEEEEE 0.75
+text 1 60.24 251.55 99.72 10.50 NotoSerif 333333 "The first paragraph."
+text 1 60.24 279.34 113.90 10.50 NotoSerif 333333 "The second paragraph."
+text 1 48.24 319.12 98.99 10.50 NotoSerif 333333 "Between two boxes."
+shape 1 48.24 334.93 498.80 39.78 fill EEEEEE
+shape 1 48.24 334.93 498.80 39.78 stroke E1E1E1 0.50
+text 1 63.24 358.90 105.70 10.50 NotoSerif 333333 "A sidebar of one line."
+shape 1 48.24 386.71 498.80 96.04 fill EEEEEE
+shape 1 48.24 386.71 498.80 96.04 stroke E1E1E1 0.50
+text 1 246.77 412.60 101.74 13.00 NotoSerif-Bold 333333 "A titled sidebar"
+text 1 63.24 439.16 99.72 10.50 NotoSerif 333333 "The first paragraph."
+text 1 63.24 466.94 113.90 10.50 NotoSerif 333333 "The second paragraph."
+text 1 48.24 506.12 65.43 9.98 NotoSerif-Italic 333333 "An open block"
+text 1 48.24 525.71 106.15 10.50 NotoSerif 333333 "Inside an open block."
+text 1 48.24 553.49 81.44 10.50 NotoSerif 333333 "The second in it."
+shape 1 48.24 569.30 498.80 171.12 fill FFFFFF
+shape 1 48.24 569.30 498.80 171.12 stroke EEEEEE 0.75
+text 1 60.24 593.27 89.66 10.50 NotoSerif 333333 "Around a sidebar."
+shape 1 60.24 609.08 474.80 39.78 fill EEEEEE
+shape 1 60.24 609.08 474.80 39.78 stroke E1E1E1 0.50
+text 1 75.24 633.05 94.31 10.50 NotoSerif 333333 "Inside an example."
+text 1 60.24 672.83 92.28 10.50 NotoSerif 333333 "Below the sidebar."
+shape 1 60.24 688.64 474.80 39.78 fill EEEEEE
+shape 1 60.24 688.64 474.80 39.78 stroke E1E1E1 0.50
+text 1 75.24 712.61 93.08 10.50 NotoSerif 333333 "The last thing in it."
+text 1 48.24 764.39 88.44 10.50 NotoSerif 333333 "After the last box."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"
+text 2 48.24 59.50 101.82 22.00 NotoSerif-Bold 333333 "A section"
+shape 2 48.24 76.72 498.80 39.78 fill FFFFFF
+shape 2 48.24 76.72 498.80 39.78 stroke EEEEEE 0.75
+text 2 60.24 100.68 85.94 10.50 NotoSerif 333333 "Above a heading."
+text 2 48.24 156.80 177.50 22.00 NotoSerif-Bold 333333 "Another section"
+text 2 48.24 185.98 24.12 10.50 NotoSerif 333333 "Text."
+shape 2 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 2 49.24 827.63 5.03 9.00 NotoSerif 333333 "2"

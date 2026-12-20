@@ -14,7 +14,12 @@ use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 fn parse(source: &str) -> ParseOutcome {
     AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses")
 }
 
@@ -166,10 +171,9 @@ fn a_preface_leaves_no_place_for_contents_after_the_preamble() {
 fn a_preface_title_that_heads_nothing_is_reported() {
     let unused = [(r#"attribute "preface-title""#.to_owned(), 4)];
 
-    // An abstract, whose style is reported as well, no preamble, and an article.
+    // An abstract, no preamble, and an article.
     let with_abstract = format!("{BOOK}\n[abstract]\nBefore.\n\n== One\n\nText.\n");
-    let style = (r#"block style "abstract""#.to_owned(), 6);
-    assert_eq!(skipped(&with_abstract), [style, unused[0].clone()]);
+    assert_eq!(skipped(&with_abstract), unused);
     assert_eq!(skipped(&format!("{BOOK}\n== One\n\nText.\n")), unused);
     let article = BOOK.replace("book", "article");
     let outcome = parse(&format!("{article}\nBefore.\n\n== One\n\nText.\n"));

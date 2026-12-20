@@ -1,0 +1,12 @@
+text 1 237.28 64.84 120.72 27.00 NotoSerif-Bold 333333 "A Report"
+text 1 245.41 102.20 104.47 13.00 NotoSerif-Bold 333333 "What it is about"
+text 1 48.24 133.28 200.23 13.00 NotoSerif-BoldItalic 5C6266 "One line of an abstract with a "
+text 1 248.47 133.28 29.38 13.00 NotoSerif-Bold 5C6266 "bold"
+text 1 277.85 133.28 42.52 13.00 NotoSerif-BoldItalic 5C6266 " word."
+text 1 48.24 179.98 180.29 22.00 NotoSerif-Bold 333333 "The first section"
+text 1 48.24 209.16 93.58 10.50 NotoSerif 333333 "Text of the section."
+text 1 48.24 241.46 146.20 13.00 NotoSerif-BoldItalic 5C6266 "Another, with no title."
+text 1 48.24 276.34 178.31 13.00 NotoSerif-Italic 5C6266 "And a second paragraph in it."
+text 1 48.24 306.70 60.64 10.50 NotoSerif 333333 "Text after it."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

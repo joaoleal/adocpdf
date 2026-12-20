@@ -1,25 +1,14 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
-}
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#par("Triple *x* <b>y</b> plus.")
-#par("Macro *x* <b>y</b> plus.")
-#par("Double *x* <b>y</b> plus.")
-#par("Dollar *x* <b>y</b> plus.")
+--- 23 lines of preamble.expected ---
+#par(("Triple *x* <b>y</" + text(fallback: false, "\u{2060}") + "b> plus."))
+#v(12.75pt, weak: true)
+#par(("Macro *x* <b>y</" + text(fallback: false, "\u{2060}") + "b> plus."))
+#v(12.75pt, weak: true)
+#par(("Double *x* <b>y</" + text(fallback: false, "\u{2060}") + "b> plus."))
+#v(12.75pt, weak: true)
+#par(("Dollar *x* <b>y</" + text(fallback: false, "\u{2060}") + "b> plus."))
+#v(12.75pt, weak: true)
 #par("Single *x* plus.")
+#v(12.75pt, weak: true)
 #par("Escaped *not bold* text.")
 
 --- skipped ---

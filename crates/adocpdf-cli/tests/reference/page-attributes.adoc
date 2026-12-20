@@ -1,0 +1,9 @@
+= A Page of the Document's Own
+:pdf-page-size: [8in, 10in]
+:pdf-page-layout: landscape
+:pdf-page-margin: [1in, 0.5in, 0.75in]
+:text-align: right
+
+== A section
+
+Text on the right.

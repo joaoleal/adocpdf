@@ -282,7 +282,12 @@ fn parse(source: &str) -> ParseOutcome {
     thread::spawn(move || {
         let today = Date::new(2026, 8, 16).unwrap();
         // Nobody listens anymore if it took too long.
-        drop(sender.send(AsciidocParser::new().parse(&read, "book.adoc", today)));
+        drop(sender.send(AsciidocParser::new().parse(
+            &read,
+            "book.adoc",
+            today,
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )));
     });
     let outcome = receiver.recv_timeout(BUDGET);
     let outcome = outcome.unwrap_or_else(|_| panic!("{source:?} is not read to the end"));

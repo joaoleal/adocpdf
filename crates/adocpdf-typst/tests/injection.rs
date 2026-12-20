@@ -19,12 +19,36 @@
 )]
 
 use adocpdf_core::document::{Block, Document, InlineText, Paragraph};
+use adocpdf_core::fonts::{FontCatalog, FontData, FontFace};
 use adocpdf_core::settings::Setting;
-use adocpdf_core::theme::ThemeSet;
+use adocpdf_core::style::{FontStyle, TextStyle};
+use adocpdf_core::theme::{Theme, ThemeSet, plain_theme};
+use adocpdf_core::typography::{FontFamily, Typography};
 use adocpdf_domain::document_plan::plan_document;
 use adocpdf_domain::ports::{Date, DocumentRenderer};
+use adocpdf_typst::fonts::LAST_RESORT_FAMILY;
 use adocpdf_typst::renderer::TypstRenderer;
 use proptest::prelude::*;
+
+/// The plainest theme there is, in the one typeface this crate holds.
+fn themes() -> ThemeSet {
+    let family = FontFamily::new(LAST_RESORT_FAMILY).unwrap();
+    let face = FontFace {
+        file: "DejaVuSans.ttf".to_owned(),
+        data: FontData::new(include_bytes!("../assets/fonts/DejaVuSans.ttf").as_slice()),
+    };
+    let fonts = FontStyle::ALL
+        .into_iter()
+        .fold(FontCatalog::new(), |fonts, style| {
+            fonts.with_face(family.clone(), style, face.clone())
+        });
+    let plain = plain_theme();
+    let typography = Typography::new(TextStyle {
+        family,
+        ..plain.typography().text.clone()
+    });
+    ThemeSet::new(Theme::new(*plain.geometry(), typography)).with_fonts(fonts)
+}
 
 /// Text that a PDF can actually represent and that extraction can return.
 ///
@@ -70,12 +94,17 @@ fn render_paragraph(text: &str) -> String {
     let document = Document::new()
         .with_setting(Setting::FooterShown(false))
         .with_block(Block::Paragraph(Paragraph::new(InlineText::new(text))));
-    let plan = plan_document(&document, &ThemeSet::default()).expect("a paragraph plans");
+    let plan = plan_document(&document, &themes()).expect("a paragraph plans");
     let bytes = TypstRenderer::new()
-        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "property.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("a paragraph renders");
 
-    text_of(&bytes)
+    text_of(&bytes.pdf)
 }
 
 proptest! {
@@ -126,12 +155,17 @@ fn render_styled(style: InlineStyle, text: &str) -> String {
     let document = Document::new()
         .with_setting(Setting::FooterShown(false))
         .with_block(Block::Paragraph(Paragraph::new(content)));
-    let plan = plan_document(&document, &ThemeSet::default()).expect("a paragraph plans");
+    let plan = plan_document(&document, &themes()).expect("a paragraph plans");
     let bytes = TypstRenderer::new()
-        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "property.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("a styled paragraph renders");
 
-    text_of(&bytes)
+    text_of(&bytes.pdf)
 }
 
 proptest! {
@@ -182,12 +216,17 @@ use adocpdf_core::title::Title;
 /// Renders a document and returns its text with the whitespace taken out,
 /// since where a line broke is not what is being asked.
 fn render_squeezed(document: &Document) -> String {
-    let plan = plan_document(document, &ThemeSet::default()).expect("the document plans");
+    let plan = plan_document(document, &themes()).expect("the document plans");
     let bytes = TypstRenderer::new()
-        .render(&plan, "property.adoc", Date::new(2026, 8, 16).unwrap())
+        .render(
+            &plan,
+            "property.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::RenderLimits::default(),
+        )
         .expect("the document renders");
 
-    squeeze(&text_of(&bytes))
+    squeeze(&text_of(&bytes.pdf))
 }
 
 fn squeeze(text: &str) -> String {

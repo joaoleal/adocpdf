@@ -1,0 +1,31 @@
+text 1 250.04 64.84 95.20 27.00 NotoSerif-Bold 333333 "Quotes"
+text 1 48.24 111.82 52.49 22.00 NotoSerif-Bold 333333 "First"
+text 1 48.24 141.00 77.61 10.50 NotoSerif 333333 "Before the first."
+shape 1 50.24 156.82 0.00 51.06 stroke EEEEEE 4.00
+text 1 62.24 174.63 175.88 13.00 NotoSerif 333333 "The engine weaves patterns."
+text 1 62.24 201.61 97.00 9.00 NotoSerif 999999 "— Ada Lovelace, Notes"
+shape 1 50.24 219.88 0.00 82.60 stroke EEEEEE 4.00
+text 1 62.24 237.70 123.46 13.00 NotoSerif 333333 "The first paragraph."
+text 1 62.24 269.23 141.02 13.00 NotoSerif 333333 "The second paragraph."
+text 1 62.24 296.21 68.32 9.00 NotoSerif 999999 "— Ada Lovelace"
+shape 1 50.24 314.48 0.00 25.54 stroke EEEEEE 4.00
+text 1 62.24 332.30 150.50 13.00 NotoSerif 333333 "Without anyone’s name."
+text 1 48.24 363.39 52.36 9.98 NotoSerif-Italic 333333 "With a title"
+shape 1 50.24 371.01 0.00 25.54 stroke EEEEEE 4.00
+text 1 62.24 388.82 130.09 13.00 NotoSerif 333333 "With nobody named."
+shape 1 50.24 408.55 0.00 25.54 stroke EEEEEE 4.00
+text 1 62.24 426.36 120.80 13.00 NotoSerif 333333 "From a work alone."
+shape 1 50.24 446.09 0.00 70.60 stroke EEEEEE 4.00
+text 1 62.24 463.90 88.17 13.00 NotoSerif 333333 "The fog comes"
+text 1 62.24 483.44 99.11 13.00 NotoSerif 333333 "on little cat feet."
+text 1 62.24 510.41 92.39 9.00 NotoSerif 999999 "— Carl Sandburg, Fog"
+shape 1 50.24 528.69 0.00 25.54 stroke EEEEEE 4.00
+text 1 62.24 546.50 107.58 13.00 NotoSerif 333333 "One line of verse."
+text 1 48.24 578.19 67.16 10.50 NotoSerif 333333 "After the last."
+shape 1 48.24 600.00 498.80 0.00 stroke EEEEEE 0.50
+text 1 48.24 629.97 73.83 10.50 NotoSerif 333333 "Below a break."
+shape 1 48.24 651.78 498.80 0.00 stroke EEEEEE 0.50
+text 1 48.24 698.08 101.82 22.00 NotoSerif-Bold 333333 "A section"
+text 1 48.24 727.27 24.12 10.50 NotoSerif 333333 "Text."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

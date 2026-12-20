@@ -11,6 +11,9 @@
 
 mod outline;
 
+use adocpdf_asciidoc::parser::AsciidocParser;
+use adocpdf_domain::limits::DocumentLimits;
+use adocpdf_domain::ports::{Date, DocumentParser};
 use outline::{outline, outline_with, parse, skipped};
 
 #[track_caller]
@@ -725,4 +728,37 @@ fn a_report_names_the_line_whatever_the_conditionals_leave_out() {
     );
     assert_eq!(lines("ifndef::nope[{nope}]\n\n[%x]\na\n"), [3, 5]);
     assert_eq!(lines("include::x.adoc[]\n\n[%x]\na\n"), [3, 5]);
+}
+
+/// The body of `source` as [`outline`] gives it, settling its conditionals at
+/// most `rounds` times.
+fn outline_in_rounds(body: &str, rounds: usize) -> String {
+    let limits = DocumentLimits {
+        conditional_rounds: rounds,
+        ..DocumentLimits::default()
+    };
+    let parsed = AsciidocParser::new()
+        .parse(
+            &format!("= T\n\n{body}"),
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &limits,
+        )
+        .expect("the source parses");
+    outline::outline_of(parsed.document.body())
+}
+
+#[test]
+fn the_conditionals_are_settled_as_many_times_as_the_limit_allows() {
+    // A conditional takes `[comment]` out only once the one before it is
+    // settled, so the last one is settled in the second round.
+    let source = ":nope: 1\nifdef::nope[]\n[comment]\nifdef::nope[x]\n+\nifndef::nope[]\n";
+
+    assert_eq!(outline_in_rounds(source, 1), "+ ifndef::nope[]");
+    assert_eq!(outline_in_rounds(source, 2), "+");
+    assert_eq!(
+        outline_in_rounds(source, DocumentLimits::default().conditional_rounds),
+        "+"
+    );
+    assert_eq!(outline(source), "+");
 }

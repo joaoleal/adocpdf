@@ -24,8 +24,10 @@
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
+use adocpdf_domain::limits::DocumentLimits;
 use adocpdf_domain::ports::{Date, DocumentParser};
 use adocpdf_typst::emitter::emit;
+use adocpdf_typst::fonts::Fonts;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -42,7 +44,8 @@ fuzz_target!(|data: &[u8]| {
 
     // An error is a legitimate outcome and not interesting. A panic is the
     // finding, and it needs no assertion: libFuzzer treats it as a crash.
-    let Ok(outcome) = AsciidocParser.parse(source, "fuzz.adoc", today) else {
+    let Ok(outcome) = AsciidocParser.parse(source, "fuzz.adoc", today, &DocumentLimits::default())
+    else {
         return;
     };
 
@@ -50,7 +53,8 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    let markup = emit(&plan);
+    let fonts = Fonts::load(plan.fonts());
+    let markup = emit(&plan, &fonts).markup;
 
     // The one property asserted rather than merely survived: every string
     // literal in the emitted markup is closed. If emission ever produced an

@@ -1,0 +1,4 @@
+# Not one of Asciidoctor PDF's: the default theme with the page on its side.
+extends: default
+page:
+  layout: landscape

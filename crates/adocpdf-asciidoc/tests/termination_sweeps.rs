@@ -34,7 +34,12 @@ const BUDGET: Duration = Duration::from_secs(20);
 
 fn renders(source: &str) -> bool {
     AsciidocParser::new()
-        .parse(source, "sweep.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "sweep.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .is_ok()
 }
 

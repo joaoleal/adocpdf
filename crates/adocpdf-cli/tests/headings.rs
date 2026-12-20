@@ -24,7 +24,12 @@ const WITH_A_DISCRETE_HEADING: &str = "== One\n\n\
 
 fn body_of(source: &str) -> Vec<Block> {
     AsciidocParser
-        .parse(source, "headings.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            source,
+            "headings.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses")
         .document
         .body()
@@ -65,14 +70,22 @@ fn no_two_heading_levels_are_set_identically() {
 }
 
 #[test]
-fn every_heading_level_is_larger_than_body_text() {
+fn every_heading_level_has_the_size_the_reference_gives_it_and_is_bold() {
     let pages = layout::render(EVERY_LEVEL);
-    let body = layout::run_containing(&pages[0], "Body").size;
+    let body = layout::run_containing(&pages[0], "Body");
 
-    for size in heading_sizes() {
+    for (size, expected) in heading_sizes()
+        .into_iter()
+        .zip([27.0, 22.0, 18.0, 13.0, 10.5, 9.0])
+    {
+        assert!((size - expected).abs() < 0.01, "{size} against {expected}");
+    }
+    // The two deepest are no larger than body text, so their weight is what
+    // says they are headings.
+    for run in pages.iter().flat_map(|page| &page.runs) {
         assert!(
-            size > body,
-            "a heading set at body size is not a heading: {size} against {body}"
+            run.text.contains("Body") || run.weight > body.weight,
+            "a heading set like body text is not a heading: {run:?}"
         );
     }
 }

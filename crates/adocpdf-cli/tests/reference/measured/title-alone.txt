@@ -1,0 +1,5 @@
+text 1 399.38 480.19 147.66 27.00 NotoSerif 999999 "Only a Title"
+text 2 48.24 59.50 108.75 22.00 NotoSerif-Bold 333333 "A chapter"
+text 2 48.24 88.68 24.12 10.50 NotoSerif 333333 "Text."
+shape 2 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 2 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

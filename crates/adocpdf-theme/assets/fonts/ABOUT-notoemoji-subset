@@ -1,0 +1,5 @@
+Noto Emoji font is generated from the google-noto-emoji-fonts (commit 16151a2312a1f8a7d79e91789d3cfe24559d61f7).
+
+Some glyphs have been removed that conflict with the other built-in fonts to produce the notoemoji-subset.ttf font.
+
+adocpdf changed the file further: scripts/fonts/rescale-like-prawn.py draws it again at 16,000 units per em, gives every glyph the width Prawn measures it by (its advance cut down to a whole thousandth of an em), sets its ascender, descender and line gap the same way, and scales its kerning.

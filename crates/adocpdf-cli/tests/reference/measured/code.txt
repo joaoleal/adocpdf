@@ -1,0 +1,34 @@
+text 1 263.93 64.84 67.42 27.00 NotoSerif-Bold 333333 "Code"
+text 1 48.24 111.82 52.49 22.00 NotoSerif-Bold 333333 "First"
+text 1 48.24 141.00 80.28 10.50 NotoSerif 333333 "Before the code."
+shape 1 48.24 156.82 498.80 95.70 fill F5F5F5
+shape 1 48.24 156.82 498.80 95.70 stroke CCCCCC 0.75
+text 1 59.24 179.65 33.00 11.00 mplus1mn-regular 333333 "def hi"
+text 1 59.24 194.39 60.50 11.00 mplus1mn-regular 333333 "  puts \"hi\""
+text 1 59.24 223.87 22.00 11.00 mplus1mn-regular 333333 "  42"
+text 1 59.24 238.61 16.50 11.00 mplus1mn-regular 333333 "end"
+text 1 48.24 276.48 86.05 10.50 NotoSerif 333333 "Between the two."
+text 1 48.24 303.67 65.21 9.98 NotoSerif-Italic 333333 "A titled listing"
+shape 1 48.24 311.29 498.80 36.74 fill F5F5F5
+shape 1 48.24 311.29 498.80 36.74 stroke CCCCCC 0.75
+text 1 59.24 334.12 44.00 11.00 mplus1mn-regular 333333 "one line"
+shape 1 48.24 360.03 498.80 51.48 fill F5F5F5
+shape 1 48.24 360.03 498.80 51.48 stroke CCCCCC 0.75
+text 1 59.24 382.86 88.00 11.00 mplus1mn-regular 333333 "A literal block."
+text 1 59.24 397.60 71.50 11.00 mplus1mn-regular 333333 "Of two lines."
+text 1 48.24 434.88 64.22 9.98 NotoSerif-Italic 333333 "A titled literal"
+shape 1 48.24 442.50 498.80 36.74 fill F5F5F5
+shape 1 48.24 442.50 498.80 36.74 stroke CCCCCC 0.75
+text 1 59.24 465.33 49.50 11.00 mplus1mn-regular 333333 "One line."
+shape 1 48.24 491.24 498.80 60.74 fill FFFFFF
+shape 1 48.24 491.24 498.80 60.74 stroke EEEEEE 0.75
+shape 1 60.24 503.24 474.80 36.74 fill F5F5F5
+shape 1 60.24 503.24 474.80 36.74 stroke CCCCCC 0.75
+text 1 71.24 526.07 71.50 11.00 mplus1mn-regular 333333 "in an example"
+shape 1 48.24 563.98 498.80 51.48 fill F5F5F5
+shape 1 48.24 563.98 498.80 51.48 stroke CCCCCC 0.75
+text 1 59.24 586.81 71.50 11.00 mplus1mn-regular 333333 "indented text"
+text 1 59.24 601.55 66.00 11.00 mplus1mn-regular 333333 "of two lines"
+text 1 48.24 639.43 72.85 10.50 NotoSerif 333333 "After the code."
+shape 1 48.24 811.89 498.80 0.00 stroke DDDDDD 0.25
+text 1 541.01 827.63 5.03 9.00 NotoSerif 333333 "1"

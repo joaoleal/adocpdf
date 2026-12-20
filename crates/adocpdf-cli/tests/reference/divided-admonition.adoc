@@ -1,0 +1,317 @@
+= Divided too
+:!example-caption:
+
+== First
+
+Line 0.
+
+Line 1.
+
+Line 2.
+
+Line 3.
+
+Line 4.
+
+Line 5.
+
+Line 6.
+
+Line 7.
+
+Line 8.
+
+Line 9.
+
+Line 10.
+
+Line 11.
+
+Line 12.
+
+Line 13.
+
+Line 14.
+
+Line 15.
+
+Line 16.
+
+Line 17.
+
+Line 18.
+
+Line 19.
+
+[NOTE]
+====
+Paragraph 0.
+
+Paragraph 1.
+
+Paragraph 2.
+
+Paragraph 3.
+
+Paragraph 4.
+
+Paragraph 5.
+
+Paragraph 6.
+
+Paragraph 7.
+
+Paragraph 8.
+
+Paragraph 9.
+
+Paragraph 10.
+
+Paragraph 11.
+
+Paragraph 12.
+
+Paragraph 13.
+
+Paragraph 14.
+
+Paragraph 15.
+
+Paragraph 16.
+
+Paragraph 17.
+
+Paragraph 18.
+
+Paragraph 19.
+
+Paragraph 20.
+
+Paragraph 21.
+
+Paragraph 22.
+
+Paragraph 23.
+
+Paragraph 24.
+
+Paragraph 25.
+
+Paragraph 26.
+
+Paragraph 27.
+
+Paragraph 28.
+
+Paragraph 29.
+
+Paragraph 30.
+
+Paragraph 31.
+
+Paragraph 32.
+
+Paragraph 33.
+
+Paragraph 34.
+
+Paragraph 35.
+
+Paragraph 36.
+
+Paragraph 37.
+
+Paragraph 38.
+
+Paragraph 39.
+====
+
+After the note.
+
+<<<
+
+Line 0.
+
+Line 1.
+
+Line 2.
+
+Line 3.
+
+Line 4.
+
+Line 5.
+
+Line 6.
+
+Line 7.
+
+Line 8.
+
+Line 9.
+
+Line 10.
+
+Line 11.
+
+Line 12.
+
+Line 13.
+
+Line 14.
+
+Line 15.
+
+Line 16.
+
+Line 17.
+
+Line 18.
+
+Line 19.
+
+[quote, Someone]
+____
+Paragraph 0.
+
+Paragraph 1.
+
+Paragraph 2.
+
+Paragraph 3.
+
+Paragraph 4.
+
+Paragraph 5.
+
+Paragraph 6.
+
+Paragraph 7.
+
+Paragraph 8.
+
+Paragraph 9.
+
+Paragraph 10.
+
+Paragraph 11.
+
+Paragraph 12.
+
+Paragraph 13.
+____
+
+After the quote.
+
+<<<
+
+Line 0.
+
+Line 1.
+
+Line 2.
+
+Line 3.
+
+Line 4.
+
+Line 5.
+
+Line 6.
+
+Line 7.
+
+Line 8.
+
+Line 9.
+
+Line 10.
+
+Line 11.
+
+Line 12.
+
+Line 13.
+
+Line 14.
+
+Line 15.
+
+Line 16.
+
+Line 17.
+
+Line 18.
+
+Line 19.
+
+* Item 0
+* Item 1
+* Item 2
+* Item 3
+* Item 4
+* Item 5
+* Item 6
+* Item 7
+* Item 8
+* Item 9
+* Item 10
+* Item 11
+* Item 12
+* Item 13
+
+After the list.
+
+<<<
+
+Line 0.
+
+Line 1.
+
+Line 2.
+
+Line 3.
+
+Line 4.
+
+Line 5.
+
+Line 6.
+
+Line 7.
+
+Line 8.
+
+Line 9.
+
+Line 10.
+
+Line 11.
+
+Line 12.
+
+Line 13.
+
+Line 14.
+
+Line 15.
+
+Line 16.
+
+Line 17.
+
+Line 18.
+
+Line 19.
+
+Term 0:: Text 0.
+Term 1:: Text 1.
+Term 2:: Text 2.
+Term 3:: Text 3.
+Term 4:: Text 4.
+Term 5:: Text 5.
+Term 6:: Text 6.
+Term 7:: Text 7.
+Term 8:: Text 8.
+
+After the terms.

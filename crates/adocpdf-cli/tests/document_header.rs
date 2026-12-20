@@ -87,7 +87,10 @@ fn the_subtitle_is_set_apart_from_the_title() {
 
     assert!(title.size > subtitle.size, "smaller than the title");
     assert!(subtitle.size > body.size, "larger than the text");
-    assert!(title.weight > subtitle.weight, "and not as heavy");
+    assert!(
+        subtitle.weight > title.weight && subtitle.weight > body.weight,
+        "and heavier than both"
+    );
 }
 
 #[test]

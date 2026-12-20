@@ -1,0 +1,29 @@
+[package]
+name = "adocpdf-theme"
+description = "Frameworks ring: the theme adapter. The only crate that names the YAML parser, and the home of the themes and fonts that ship."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# The families Asciidoctor PDF's themes with fallbacks name: M+ 1p, for
+# Japanese and much else, and Noto Emoji, 1.9 MB together. The command line has
+# them; a build for the browser may leave them out.
+fallback-fonts = [  ]
+# The stand-ins for Helvetica, Times and Courier: whole Liberation fonts with
+# Adobe's numbers, 2.3 MB together. The command line has them; a build for the
+# browser leaves them out, and its host hands them in when a theme needs them.
+stand-in-fonts = [  ]
+
+[dependencies]
+adocpdf-core = { path = "../adocpdf-core", version = "0.1.0" }
+adocpdf-domain = { path = "../adocpdf-domain", version = "0.1.0" }
+saphyr-parser.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,48 +1,79 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
+--- 23 lines of preamble.expected ---
+#v(4.8pt, weak: true)
+#align(center, par(leading: 0pt, justify: false, text(size: 27pt, weight: "bold", top-edge: 28.836pt, bottom-edge: -7.884pt, "Document " + strong(delta: 0, "Title"))))
+#v(15.6pt, weak: true)
+#{
+  show heading: it => block(width: 100%, above: 0pt, below: 0pt, sticky: true, breakable: false, {
+    align(left, par(leading: 0pt, justify: false, text(font: ("Noto Serif", "DejaVu Sans"), size: 22pt, weight: "bold", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 23.496pt, bottom-edge: -6.424pt, "Section with " + emph("emphasis"))))
+    v(28.8pt)
+  })
+  heading(level: 1, "Section with " + emph("emphasis"))
 }
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#align(center, text(size: 19.8pt, weight: "bold", "Document " + strong("Title")))
-#v(11pt)
-#heading(level: 1, text(size: 17.05pt, "Section with " + emph("emphasis")))
-#block(above: 6.6pt, below: 2.2pt, text(style: "italic", weight: "bold", "A block title with " + text(font: "DejaVu Sans Mono", "code")))
+#v(-18pt)
+#block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "A block title with " + text(font: ("M+ 1mn", "DejaVu Sans"), style: "normal", fill: rgb("#b12146"), top-edge: 8.67255pt, "code"))))
+#v(4.7125pt, weak: true)
 #par("A titled paragraph.")
-#block(width: 100%, inset: 5.5pt, raw(block: true, lang: none, "listing <b>kept</b>\n  indented *not bold*"))
-#block(width: 100%, inset: 5.5pt, raw(block: true, lang: none, "literal -> kept"))
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
-#set par(leading: 4.4pt);
-#par("Line " + strong("one") + linebreak() + "Line two")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Poet"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.75pt, weak: true)
+#block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
+#v(11pt)
+#{
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.825pt, bottom-edge: -1.54pt)
+  show raw.line: it => if it.number == it.count { it + box(width: 0pt, height: 13.915pt, baseline: 13.915pt) } else { it }
+  set par(leading: 1.375pt, justify: false)
+  raw(block: true, lang: none, "listing <b>kept</b>\n  indented *not bold*")
+}
+#place(right, dx: 11pt, [#metadata(1)<box-end>])
+]))<box-1>#v(12pt, weak: true)
+#block(width: 100%, fill: rgb("#f5f5f5"), stroke: (paint: rgb("#cccccc"), thickness: 0.75pt, dash: "solid"), radius: 4pt, inset: (left: 11pt, right: 11pt), grid(columns: (100%,), [
+#v(11pt)
+#{
+  show raw: set text(font: ("M+ 1mn", "DejaVu Sans"), size: 11pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.825pt, bottom-edge: -1.54pt)
+  show raw.line: it => if it.number == it.count { it + box(width: 0pt, height: 13.915pt, baseline: 13.915pt) } else { it }
+  set par(leading: 1.375pt, justify: false)
+  raw(block: true, lang: none, "literal -> kept")
+}
+#place(right, dx: 11pt, [#metadata(2)<box-end>])
+]))<box-2>#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: false)
+#par("Line " + strong(delta: 0, text(weight: "bold", "one")) + linebreak() + "Line two")
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Poet"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("Quoted " + emph("text") + ".")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Someone" + ", " + "Source"))
-])
-#block(width: 100%, inset: (left: 11pt, top: 4.4pt, bottom: 4.4pt), stroke: (left: 2pt + gray), text(weight: "bold", "NOTE") + linebreak() + [
-#par("An " + strong("admonition") + ".")
-])
-#terms(
-terms.item("Term " + strong("one"), "Definition " + emph("one") + "."),
-terms.item("Term two", [
-#("Definition two.")
-#list(
-list.item("item " + strong("one")),
-list.item("item two"),
-)
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Someone" + ", " + "Source"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 0pt, right: 0pt), grid(columns: (auto, 1fr), grid.cell(align: left + horizon, inset: (left: 12pt, right: 12pt), text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "bold", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.214pt, bottom-edge: -3.066pt, "NOTE")), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 0.5pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(4pt)
+#par("An " + strong(delta: 0, text(weight: "bold", "admonition")) + "." + box(width: 0pt, height: 7.816pt, baseline: 7.816pt))
+]))))#v(12pt, weak: true)
+#terms(separator: [], indent: 0pt, hanging-indent: 0pt, spacing: 0pt,
+terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term " + strong(delta: 0, "one")))), v(3.75pt) + pad(left: 15pt, [
+#par("Definition " + emph("one") + ".")
+#v(12.75pt)
+])),
+terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "Term two"))), v(3.75pt) + pad(left: 15pt, [
+#par("Definition two.")
+#v(12.75pt, weak: true)
+#list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
+list.item([
+#par("item " + strong(delta: 0, text(weight: "bold", "one")))
+#v(6.75pt)
 ]),
+list.item([
+#par("item two")
+]),
+)
+])),
 )
 
 --- skipped ---

@@ -22,6 +22,7 @@
 )]
 
 mod attributes;
+mod cost;
 pub mod inline;
 mod numbering;
 pub mod parser;

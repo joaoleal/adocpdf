@@ -9,6 +9,8 @@
 
 mod layout;
 
+use adocpdf_core::look::VerticalAlignment;
+
 /// A book of a title page, a page of contents, and two chapters of which the
 /// first has two pages.
 fn book(entries: &str) -> String {
@@ -169,7 +171,10 @@ fn the_number_is_on_the_right_of_an_odd_page_and_the_left_of_an_even_one() {
     assert!(first.x > pages[0].width / 2.0, "at {}", first.x);
     assert!(second.x < pages[1].width / 2.0, "at {}", second.x);
     let text = layout::run_containing(&pages[1], "Two");
-    assert!((second.x - text.x).abs() < 0.1, "on the margin");
+    assert!(
+        (second.x - text.x - 1.0).abs() < 0.1,
+        "a point in from the margin, which is the footer's padding"
+    );
     assert!(second.size < text.size);
 }
 
@@ -203,4 +208,24 @@ fn footers_of(pages: &[layout::Page]) -> Vec<String> {
         .iter()
         .map(|page| page.footer[0].text.clone())
         .collect()
+}
+
+#[test]
+fn a_footer_in_the_middle_or_at_the_bottom_stands_where_the_reference_puts_it() {
+    // Asciidoctor PDF 2.3.24, a theme extending `default` with `footer:
+    // vertical-align:` set: the page number's baseline from the top of the page.
+    for (alignment, reference) in [
+        (VerticalAlignment::Middle, 833.44),
+        (VerticalAlignment::Bottom, 839.26),
+    ] {
+        let themes = layout::changed(|look| look.footer.alignment = alignment);
+        let pages = layout::render_with("= Doc\n\na\n", &themes);
+        let number = &pages[0].footer[0];
+
+        assert!(
+            (number.y - reference).abs() < 0.5,
+            "{alignment:?}: at {}, and the reference at {reference}",
+            number.y
+        );
+    }
 }

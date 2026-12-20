@@ -1,0 +1,18 @@
+text 1 178.28 61.39 238.73 24.00 Helvetica-Bold 000000 "Breaks and Captions"
+text 1 36.00 92.45 90.24 12.00 Helvetica 000000 "Above the break."
+shape 1 36.00 107.83 523.28 0.00 stroke 000000 0.50
+text 1 36.00 132.12 89.20 12.00 Helvetica 000000 "Below the break."
+shape 1 92.86 147.50 0.00 23.67 stroke 000000 0.50
+text 1 48.00 164.00 32.86 12.00 Helvetica-Bold 000000 "NOTE"
+text 1 104.86 163.79 37.85 12.00 Helvetica 000000 "A note."
+shape 1 111.34 183.18 0.00 23.67 stroke 000000 0.50
+text 1 48.00 199.67 51.34 12.00 Helvetica-Bold 000000 "HINWEIS"
+text 1 123.34 199.46 178.15 12.00 Helvetica 000000 "A tip with the document’s caption."
+shape 1 97.34 218.85 0.00 23.67 stroke 000000 0.50
+text 1 48.00 235.34 37.34 12.00 Helvetica-Bold 000000 "EIGEN"
+text 1 109.34 235.14 168.58 12.00 Helvetica 000000 "A note with a caption of its own."
+shape 1 139.52 254.52 0.00 23.67 stroke 000000 0.50
+text 1 48.00 271.01 79.52 12.00 Helvetica-Bold 000000 "*BOLD* & CO."
+text 1 151.52 270.81 258.66 12.00 Helvetica 000000 "A caution whose caption has markup characters."
+shape 1 36.00 811.89 523.28 0.00 stroke 000000 0.50
+text 1 553.72 827.28 5.56 10.00 Helvetica 000000 "1"

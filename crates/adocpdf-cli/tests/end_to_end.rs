@@ -238,6 +238,8 @@ fn content_that_looks_like_instructions_is_rendered_as_text() {
     );
 
     let text = text_of(&pdf);
+    // Justified text has wide spaces, which are read back as more than one.
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         text.contains("set page"),
         "the payload must appear as visible text, got:\n{text}"

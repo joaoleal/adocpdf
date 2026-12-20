@@ -14,8 +14,9 @@ context: |
 
   1. Progressive updates. Adding a character or a line must regenerate quickly —
      ideally only the pages the reader can currently see, not the whole document.
-  2. A markedly better layout engine, of LaTeX calibre (optimal line breaking,
-     penalty-driven page breaking).
+  2. A layout engine that breaks lines as Asciidoctor PDF breaks them, each
+     filled in turn and ended only where the reference can end one, and pages
+     by the engine's penalties.
   3. User-defined themes, where different sections of one document may use
      different themes.
   4. Runs on WASM and WASI as well as natively.
@@ -23,8 +24,8 @@ context: |
   ## Decisions already made (do not re-litigate without a new change)
 
   - Layout/PDF engine: EMBED TYPST as a library (Apache-2.0). Verified: Typst
-    implements Knuth-Plass optimal line breaking (`linebreak_optimized`) plus a
-    greedy fallback; it caches layout at element granularity; `typst::compile`
+    implements Knuth-Plass optimal line breaking (`linebreak_optimized`) and a
+    greedy breaker, which the emitter asks for; it caches layout at element granularity; `typst::compile`
     takes SOURCE MARKUP, not an IR, and returns a `PagedDocument` of per-page
     `Frame`s exportable to PDF or SVG.
   - AsciiDoc front end: WRAP the `asciidoc-parser` crate behind a domain port,
@@ -62,9 +63,11 @@ context: |
     adocpdf-adapters  -> domain, shared               [interface adapters]
     adocpdf-asciidoc  -> core, domain, adapters       [frameworks]
     adocpdf-typst     -> core, domain                 [frameworks]
+    adocpdf-theme     -> core, domain                 [frameworks]
     adocpdf-host      -> domain, adapters             [frameworks]
-    adocpdf-cli       -> core, domain, shared, adapters, asciidoc, host, typst
-    adocpdf-wasm      -> core, domain, shared, typst
+    adocpdf-cli       -> core, domain, shared, adapters, asciidoc, host, theme,
+                         typst
+    adocpdf-wasm      -> core, domain, shared, theme, typst
 
   - `adocpdf-core` is the innermost ring: the document and theme model, zero
     dependencies. Any layer may depend inward on it.
@@ -77,11 +80,11 @@ context: |
   - `adocpdf-adapters` is the interface-adapter ring: the DTO mapping and the
     calendar arithmetic the AsciiDoc adapter and the host clock share. It names
     no engine and no filesystem.
-  - `adocpdf-asciidoc`, `adocpdf-typst` and `adocpdf-host` are the frameworks
-    ring: they implement domain ports, catch external errors at the boundary and
+  - `adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-theme` and `adocpdf-host` are
+    the frameworks ring: they implement domain ports, catch external errors at the boundary and
     map them to typed domain errors. Each external technology lives in exactly
     one of them in production code — `asciidoc-parser` in `adocpdf-asciidoc`,
-    Typst in `adocpdf-typst`, the filesystem and the wall clock in
+    Typst in `adocpdf-typst`, `saphyr-parser` in `adocpdf-theme`, the filesystem and the wall clock in
     `adocpdf-host`.
   - Delivery crates (`cli`, `wasm`) are composition roots: they construct
     adapters and inject them. No business logic. `adocpdf-cli` is also permitted
@@ -100,8 +103,8 @@ context: |
   - Value objects validate on construction and are immutable after. An invalid
     value must not be representable.
   - Ports are traits owned by the domain; adapters live in the frameworks ring
-    (`adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-host`) and are injected at a
-    composition root. No DI framework, no global singletons.
+    (`adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-theme`, `adocpdf-host`) and
+    are injected at a composition root. No DI framework, no global singletons.
   - Testing: domain use cases are tested with hand-written in-memory fakes, not
     a mocking crate. Adapters get integration tests against real I/O.
   - Test names describe behaviour. Never name a test after a task or

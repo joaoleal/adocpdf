@@ -1,0 +1,27 @@
+= The Keeper: A Life by the Sea
+Ada Keeper <ada@example.org>; Jan Roos
+v1.2, 2026-03-04: Second edition
+:doctype: book
+:toc:
+:toclevels: 3
+:sectnums:
+
+== The first chapter
+
+Text on the first page of the body.
+
+=== A section in it
+
+Text.
+
+==== A deeper one
+
+Text.
+
+== The second chapter
+
+Text on the second page.
+
+=== With a section
+
+Text.

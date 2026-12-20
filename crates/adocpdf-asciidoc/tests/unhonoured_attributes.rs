@@ -11,11 +11,17 @@
 
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{Block, Document, InlineNode};
-use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
+use adocpdf_domain::error::SourceLocation;
+use adocpdf_domain::ports::{Asked, Date, DocumentParser, ParseOutcome, ThemeRequest};
 
 fn parse(source: &str) -> ParseOutcome {
     AsciidocParser::new()
-        .parse(source, "book.adoc", Date::new(2026, 8, 16).unwrap())
+        .parse(
+            source,
+            "book.adoc",
+            Date::new(2026, 8, 16).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the source parses")
 }
 
@@ -161,6 +167,50 @@ fn hard_breaks_are_applied_by_the_parser_and_so_not_reported() {
     }
 }
 
+/// Whether each block of code in the document is made to fit.
+fn fitted(source: &str) -> Vec<bool> {
+    parse(source)
+        .document
+        .body()
+        .iter()
+        .map(|block| match block {
+            Block::Verbatim(verbatim) => verbatim.is_fitted(),
+            other => panic!("expected code, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn code_can_be_made_to_fit_by_its_own_option() {
+    for source in [
+        "[%autofit]\n----\nx\n----\n",
+        "[source%autofit,ruby]\n----\nx\n----\n",
+        "[%autofit]\n....\nx\n....\n",
+        "[%autofit]\n x\n",
+    ] {
+        assert_eq!(fitted(source), [true], "{source:?}");
+        assert_eq!(skipped(source), [""; 0], "{source:?}");
+    }
+    assert_eq!(fitted("----\nx\n----\n"), [false]);
+}
+
+#[test]
+fn an_attribute_makes_all_code_after_it_fit() {
+    let source = "----\na\n----\n\n:autofit-option:\n\n----\nb\n----\n\n....\nc\n....\n\n\
+                  :autofit-option!:\n\n----\nd\n----\n";
+
+    assert_eq!(fitted(source), [false, true, true, false]);
+    assert_eq!(skipped(source), [""; 0]);
+}
+
+#[test]
+fn a_block_that_is_not_code_is_not_made_to_fit() {
+    assert_eq!(
+        skipped("[%autofit]\n====\nx\n====\n"),
+        [r#"option "autofit""#]
+    );
+}
+
 fn only_paragraph(blocks: &[Block]) -> &adocpdf_core::document::Paragraph {
     let [Block::Paragraph(paragraph)] = blocks else {
         panic!("expected one paragraph, got {blocks:?}");
@@ -256,26 +306,113 @@ fn what_a_document_asks_of_the_pages_or_the_theme_is_reported() {
         "page-foreground-image",
         "page-numbering-style",
         "pdf-folio-placement",
-        "pdf-page-layout",
-        "pdf-page-margin",
-        "pdf-page-size",
-        "pdf-theme",
-        "pdf-themesdir",
         "running-content-height",
-        "text-align",
         "title-logo-image",
         "title-page-background-image",
         "title-page-logo-image",
     ] {
         let expected = [format!("attribute {name:?}")];
         assert_eq!(
-            skipped(&format!("= T\n:{name}: prepress\n\nBody.\n")),
+            skipped(&format!("= T\n:{name}: other\n\nBody.\n")),
             expected
         );
         assert_eq!(
-            skipped(&format!("= T\n\nBody.\n\n:{name}: prepress\n")),
+            skipped(&format!("= T\n\nBody.\n\n:{name}: other\n")),
             expected,
             "wherever it stands"
+        );
+    }
+}
+
+#[test]
+fn prepress_is_reported_with_what_of_it_is_not_done() {
+    assert_eq!(
+        skipped("= T\n:media: prepress\n\nBody.\n"),
+        [
+            "attribute \"media\" with value \"prepress\" (no blank page is added so that a \
+             chapter begins on a right-hand page, and pages do not alternate their inner and \
+             outer margins)"
+        ]
+    );
+}
+
+#[test]
+fn what_a_header_asks_of_its_pages_is_handed_on_as_it_is_written() {
+    let outcome = parse(
+        "= T\n:pdf-page-size: [8in, 10in]\n:pdf-page-layout: landscape\n\
+         :pdf-page-margin:\n:text-align!:\n\nBody.\n",
+    );
+
+    assert!(outcome.skipped.is_empty(), "got: {:?}", outcome.skipped);
+    let asked = |value: &str, line| {
+        Some(Asked {
+            value: value.to_owned(),
+            location: SourceLocation::new(line, 1),
+        })
+    };
+    assert_eq!(
+        outcome.theme,
+        ThemeRequest {
+            page_size: asked("[8in, 10in]", 2),
+            page_layout: asked("landscape", 3),
+            page_margin: asked("", 4),
+            ..ThemeRequest::default()
+        }
+    );
+}
+
+#[test]
+fn what_a_header_asks_of_its_theme_is_handed_on_as_it_is_written() {
+    let outcome = parse(
+        "= T\n:pdf-theme: brand\n:pdf-themesdir: {docdir}/themes\n\
+         :pdf-fontsdir: fonts;GEM_FONTS_DIR\n:media: print\n\nBody.\n",
+    );
+
+    let asked = |value: &str, line| {
+        Some(Asked {
+            value: value.to_owned(),
+            location: SourceLocation::new(line, 1),
+        })
+    };
+    assert_eq!(
+        outcome.theme,
+        ThemeRequest {
+            theme: asked("brand", 2),
+            themes_dir: asked("{docdir}/themes", 3),
+            fonts_dir: asked("fonts;GEM_FONTS_DIR", 4),
+            media: asked("print", 5),
+            ..ThemeRequest::default()
+        }
+    );
+    let reported: Vec<_> = outcome
+        .skipped
+        .iter()
+        .map(|skip| skip.construct.as_str())
+        .collect();
+    assert!(
+        reported.is_empty(),
+        "print picks the theme, and prints the address of a link, and links are \
+         reported each on its own: {reported:?}"
+    );
+}
+
+#[test]
+fn what_is_asked_of_the_pages_after_the_header_comes_too_late() {
+    for name in [
+        "pdf-fontsdir",
+        "pdf-page-layout",
+        "pdf-page-margin",
+        "pdf-page-size",
+        "pdf-theme",
+        "pdf-themesdir",
+        "text-align",
+    ] {
+        let outcome = parse(&format!("= T\n\nBody.\n\n:{name}: left\n"));
+
+        assert_eq!(outcome.theme, ThemeRequest::default());
+        assert_eq!(
+            skipped(&format!("= T\n\nBody.\n\n:{name}: left\n")),
+            [format!("attribute {name:?} after the header")]
         );
     }
 }
@@ -288,23 +425,41 @@ fn an_attribute_that_asks_for_nothing_is_not_reported() {
 }
 
 #[test]
-fn an_abstract_is_reported_for_its_style_and_keeps_its_text() {
-    for (block, line) in [
-        ("[abstract]\nText.\n", 3),
-        ("[abstract]\n--\nText.\n--\n", 3),
-        // The block begins at its title, and the style is on the line below.
-        (".Title\n[abstract]\nText.\n", 4),
-        ("* a\n+\n[abstract]\nText.\n", 5),
+fn an_abstract_is_honoured_on_a_paragraph_and_an_open_block() {
+    for block in [
+        "[abstract]\nText.\n",
+        "[abstract]\n--\nText.\n--\n",
+        ".Title\n[abstract]\nText.\n",
+        "* a\n+\n[abstract]\nText.\n",
     ] {
         let outcome = parse(&format!("= T\n\n{block}"));
 
-        assert_eq!(outcome.skipped.len(), 1, "{block:?}: {:?}", outcome.skipped);
-        let reported = &outcome.skipped[0];
-        assert_eq!(reported.construct, r#"block style "abstract""#);
-        assert_eq!(reported.location.line, line, "{block:?}");
-        assert!(format!("{:?}", outcome.document).contains("Text."));
+        assert!(
+            outcome.skipped.is_empty(),
+            "{block:?}: {:?}",
+            outcome.skipped
+        );
+        let document = format!("{:?}", outcome.document);
+        assert!(
+            document.contains("Abstract") && document.contains("Text."),
+            "{block:?}"
+        );
     }
     assert!(skipped("= T\n\n[abstract]\n== Summary\n\nText.\n").is_empty());
+}
+
+#[test]
+fn abstract_on_a_block_that_cannot_be_one_is_reported() {
+    for block in [
+        "[abstract]\n====\nText.\n====\n",
+        "[abstract]\n----\nText.\n----\n",
+    ] {
+        assert_eq!(
+            skipped(&format!("= T\n\n{block}")),
+            [r#"block style "abstract""#],
+            "{block:?}"
+        );
+    }
 }
 
 #[test]

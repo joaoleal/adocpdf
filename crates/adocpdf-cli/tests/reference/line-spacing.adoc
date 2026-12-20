@@ -1,0 +1,24 @@
+= Line spacing
+
+Each page holds a paragraph whose lines mix sizes or faces, in the places
+where every baseline is where the reference puts it.
+
+Plain before.
+
+Words and more words that fill a line of the page and go on to the next Words and more words that fill a line of the page and go on to the next [.small]#smaller words# Words and more words that fill a line of the page and go on to the next Words and more words that fill a line of the page and go on to the next 
+
+Plain after.
+
+<<<
+
+Plain before.
+
+Words and more words that fill a line of the page and go on to the next Words and more words that fill a line of the page and go on to the next `code` Words and more words that fill a line of the page and go on to the next Words and more words that fill a line of the page and go on to the next 
+
+Plain after.
+
+<<<
+
+Plain before.
+
+[.big]#Bigger words# first, Words and more words that fill a line of the page and go on to the next and [.small]#small# and [.big]#big# Words and more words that fill a line of the page and go on to the next Words and more words that fill a line of the page and go on to the next 

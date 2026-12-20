@@ -1,0 +1,39 @@
+= Helvetica and Courier
+:pdf-theme: base
+// The base theme centres its footer, in Helvetica.
+
+// Set in the stand-ins, which must be as wide as Adobe's metrics say and kern
+// each pair as they do: a run of pairs makes a small error a large one.
+// Middle dots side by side keep their width, as there.
+
+AVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAVAV
+
+ToToToToToTo WaWaWaWaWaWa TyTyTyTyTyTy YoYoYoYoYoYo
+
+LTLTLTLTLT P.P.P.P.P. F,F,F,F,F, r.r.r.r.r. y,y,y,y,y,
+
+*AVAVAVAVAVAVAVAVAVAV ToToToToToTo*
+
+_AVAVAVAVAVAVAVAVAVAV ToToToToToTo_
+
+*_AVAVAVAVAVAVAVAVAVAV ToToToToToTo_*
+
+¯¯¯¯¯ ±±±±± µµµµµ ····· ÷÷÷÷÷
+
+*¯¯¯¯¯ ±±±±± µµµµµ ····· ÷÷÷÷÷*
+
+Code: `AVAVAVAVAV ToToToToTo ±µ··÷¯` in a line.
+
+An ordinary line of Helvetica, kerned as the reference kerns it: Wavy Yolk.
+
+....
+A·····B ToTo
+....
+
+// A paragraph of bold over several lines: its first line is lower than
+// the reference's by what bold reaches above regular, and the lines after
+// it are where the reference has them.
+
+*Bold Helvetica over several lines, which the reference sets further apart than regular, as its metrics make bold taller. Bold Helvetica over several lines, which the reference sets further apart than regular.*
+
+A plain line after it.

@@ -20,7 +20,12 @@ use adocpdf_domain::ports::{Date, DocumentParser};
 /// What rendering `source` reported as skipped.
 fn skipped(source: &str) -> Vec<String> {
     AsciidocParser
-        .parse(source, "roles.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            source,
+            "roles.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses")
         .skipped
         .into_iter()
@@ -160,4 +165,19 @@ fn an_honoured_role_is_not_reported_as_skipped() {
             skipped(source)
         );
     }
+}
+
+#[test]
+fn the_text_of_a_highlighted_word_is_the_word() {
+    let pages = layout::render("Before #word#. After.");
+    let page = &pages[0];
+
+    let text = page.text();
+    assert!(!text.contains('\u{2060}'), "{text:?}");
+    assert!(text.contains("word"), "{text:?}");
+    let (word, stop) = (
+        layout::run_containing(page, "word"),
+        layout::run_containing(page, "."),
+    );
+    assert!(layout::share_baseline(word, stop), "{word:?} {stop:?}");
 }

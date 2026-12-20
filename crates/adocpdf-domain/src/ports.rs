@@ -5,11 +5,15 @@
 //! composition root. The domain names the contract; it never names the
 //! technology satisfying it.
 
+use std::path::{Path, PathBuf};
+
 use adocpdf_core::theme::ThemeSet;
 
 use crate::document_plan::LayoutPlan;
 use crate::error::{DomainError, SourceLocation};
+use crate::limits::{DocumentLimits, RenderLimits, ThemeLimits};
 use crate::sandbox::SandboxedPath;
+use crate::supplied_fonts::SuppliedFonts;
 
 /// A calendar date, with no time and no zone.
 ///
@@ -84,6 +88,16 @@ pub trait SourceStore {
     /// [`DomainError::InputUnreadable`] when it exists but cannot be read.
     fn read(&self, path: &SandboxedPath) -> Result<String, DomainError>;
 
+    /// Reads a file as bytes, and refuses one larger than `limit` bytes before
+    /// reading all of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::InputNotFound`] when the file does not exist,
+    /// [`DomainError::TooLarge`] when it is larger than `limit`, and
+    /// [`DomainError::InputUnreadable`] when it cannot be read.
+    fn read_bytes(&self, path: &SandboxedPath, limit: u64) -> Result<Vec<u8>, DomainError>;
+
     /// Writes the finished document.
     ///
     /// # Errors
@@ -104,6 +118,20 @@ pub struct SkippedConstruct {
     pub construct: String,
     /// Where it appeared in the source.
     pub location: SourceLocation,
+    /// The file it is in, where that is not the document: a theme file.
+    pub file: Option<String>,
+}
+
+impl SkippedConstruct {
+    /// Something the document has.
+    #[must_use]
+    pub const fn in_document(construct: String, location: SourceLocation) -> Self {
+        Self {
+            construct,
+            location,
+            file: None,
+        }
+    }
 }
 
 /// What a parse produced.
@@ -111,8 +139,97 @@ pub struct SkippedConstruct {
 pub struct ParseOutcome {
     /// The document, containing only supported constructs.
     pub document: adocpdf_core::document::Document,
+    /// What the header asks of the theme.
+    pub theme: ThemeRequest,
     /// Everything left out, in source order.
     pub skipped: Vec<SkippedConstruct>,
+}
+
+/// The value a document gave an attribute, as it wrote it.
+///
+/// What it means is for the theme repository to say: a page size has the same
+/// names in a theme file as in a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The value.
+    pub value: String,
+    /// Where the document gave it.
+    pub location: SourceLocation,
+}
+
+/// What a document's header asks of its theme.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ThemeRequest {
+    /// The size of its pages.
+    pub page_size: Option<Asked>,
+    /// Which way up they are.
+    pub page_layout: Option<Asked>,
+    /// The margins around the text.
+    pub page_margin: Option<Asked>,
+    /// How the lines of body text sit.
+    pub text_alignment: Option<Asked>,
+    /// Its theme, by name or as a file.
+    pub theme: Option<Asked>,
+    /// Where its themes are looked for.
+    pub themes_dir: Option<Asked>,
+    /// Where the fonts of its theme are looked for.
+    pub fonts_dir: Option<Asked>,
+    /// What it is for: `screen`, `print` or `prepress`.
+    pub media: Option<Asked>,
+    /// The language it is written in, `lang`: the one its theme divides
+    /// words in where the theme says only that they are divided.
+    pub language: Option<Asked>,
+    /// The theme the command line names. It wins over the document's. A file
+    /// it names is in the document's themes directory where there is one,
+    /// and otherwise where the program runs, not beside the document.
+    pub command_line: Option<String>,
+    /// The directory of the document, as written: what `{docdir}` stands for,
+    /// and where a file the document names is looked for.
+    pub document_dir: PathBuf,
+    /// The themes its sections name, each once, in the order they are named.
+    pub sections: Vec<String>,
+    /// The stand-in faces the host handed in, for a build that leaves them
+    /// out.
+    pub supplied: SuppliedFonts,
+}
+
+/// What loading the themes produced.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LoadedThemes {
+    /// The themes, with the fonts they use.
+    pub themes: ThemeSet,
+    /// What the document asked for that means nothing.
+    pub skipped: Vec<SkippedConstruct>,
+}
+
+/// Reads the files a theme names: other themes, and fonts.
+///
+/// The repository of themes never opens a file itself. What it is handed
+/// decides what it may read, so that a theme is confined as a document is.
+pub trait ThemeFiles {
+    /// Reads the file at `path`, written as on a command line: a relative
+    /// path is relative to where the program runs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DomainError::InputNotFound`] where there is no such file,
+    /// [`DomainError::PathOutsideRoot`] where it is outside the project root,
+    /// [`DomainError::TooLarge`] where it is larger than `limit` bytes, and
+    /// [`DomainError::InputUnreadable`] where it cannot be read.
+    fn read(&self, path: &Path, limit: u64) -> Result<Vec<u8>, DomainError>;
+}
+
+/// No files at all, where there is nothing to read them from: what ships is
+/// all there is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoThemeFiles;
+
+impl ThemeFiles for NoThemeFiles {
+    fn read(&self, path: &Path, _limit: u64) -> Result<Vec<u8>, DomainError> {
+        Err(DomainError::InputNotFound {
+            path: path.display().to_string(),
+        })
+    }
 }
 
 /// Turns AsciiDoc source into the document model.
@@ -121,25 +238,48 @@ pub trait DocumentParser {
     ///
     /// `origin` names the document for diagnostics. `today` is the date the
     /// parser should use when resolving any date-dependent attribute, so that
-    /// parsing is reproducible.
+    /// parsing is reproducible. `limits` bound what the document may cost.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::ParseFailed`] when the source is not valid
     /// AsciiDoc, or [`DomainError::ReferenceOutsideRoot`] when the document
     /// refers to a file outside the project root.
-    fn parse(&self, source: &str, origin: &str, today: Date) -> Result<ParseOutcome, DomainError>;
+    fn parse(
+        &self,
+        source: &str,
+        origin: &str,
+        today: Date,
+        limits: &DocumentLimits,
+    ) -> Result<ParseOutcome, DomainError>;
 }
 
 /// Supplies the themes a document may use.
 pub trait ThemeRepository {
-    /// Loads the available themes.
+    /// Loads the available themes, the document's own as `request` asks for it,
+    /// reading what files it needs from `files`, within `limits`.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::InvalidTheme`] when a theme's settings are not
-    /// usable.
-    fn load(&self) -> Result<ThemeSet, DomainError>;
+    /// usable, and the errors of [`ThemeFiles::read`] that stop a render: a
+    /// file outside the project root, or a font that cannot be read.
+    fn load(
+        &self,
+        request: &ThemeRequest,
+        files: &dyn ThemeFiles,
+        limits: &ThemeLimits,
+    ) -> Result<LoadedThemes, DomainError>;
+}
+
+/// What laying a document out produced.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Rendered {
+    /// The PDF.
+    pub pdf: Vec<u8>,
+    /// The characters no typeface could print, once each, in order of their
+    /// code points.
+    pub missing: Vec<char>,
 }
 
 /// Lays a planned document out and produces PDF bytes.
@@ -148,13 +288,19 @@ pub trait ThemeRepository {
 /// set: deciding which theme applies where is a business rule, already settled
 /// before this port is called. What is left here is typesetting.
 pub trait DocumentRenderer {
-    /// Renders the plan to PDF bytes.
+    /// Renders the plan to PDF bytes, within `limits`.
     ///
     /// # Errors
     ///
     /// Returns [`DomainError::LayoutFailed`] when the document cannot be laid
     /// out.
-    fn render(&self, plan: &LayoutPlan, origin: &str, today: Date) -> Result<Vec<u8>, DomainError>;
+    fn render(
+        &self,
+        plan: &LayoutPlan,
+        origin: &str,
+        today: Date,
+        limits: &RenderLimits,
+    ) -> Result<Rendered, DomainError>;
 }
 
 #[cfg(test)]

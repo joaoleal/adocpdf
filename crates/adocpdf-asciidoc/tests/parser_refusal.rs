@@ -17,14 +17,17 @@
 //! that each now renders.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+use std::fmt::Write as _;
+
 use adocpdf_asciidoc::parser::AsciidocParser;
 use adocpdf_core::document::{Block, InlineNode};
 use adocpdf_domain::error::DomainError;
+use adocpdf_domain::limits::DocumentLimits;
 use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 fn parse(source: &str) -> Result<ParseOutcome, DomainError> {
     let today = Date::new(2026, 8, 16).expect("a real date");
-    AsciidocParser.parse(source, "boundary.adoc", today)
+    AsciidocParser.parse(source, "boundary.adoc", today, &DocumentLimits::default())
 }
 
 /// Every paragraph's text in a parsed document, joined.
@@ -660,4 +663,289 @@ fn an_ordinary_shorthand_attrlist_is_unaffected() {
             "this document must still parse: {source:?}"
         );
     }
+}
+
+/// A document defining a 4,000-byte attribute and referring to it `times`
+/// times, twenty to a paragraph.
+fn referring(times: usize) -> String {
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let mut source = format!("= T\n:a: {value}\n\n");
+    for _ in 0..times.div_ceil(20) {
+        source.push_str(&"{a}".repeat(20));
+        source.push_str("\n\n");
+    }
+    source
+}
+
+fn refusal_of(source: &str) -> String {
+    match parse(source) {
+        Err(DomainError::ParseFailed { reason, .. }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused() {
+    let reason = refusal_of(&referring(300));
+    assert!(reason.contains("1 MiB"), "{reason}");
+}
+
+#[test]
+fn a_document_referring_a_few_times_to_a_long_attribute_renders() {
+    let outcome = parse(&referring(200)).expect("200 references are 800 KB");
+    assert!(plain_text(&outcome).len() > 790_000);
+}
+
+fn with_entries(count: usize) -> String {
+    let mut source = String::from("= T\n\n");
+    for entry in 0..count {
+        writeln!(source, "p{entry}\n\n:v{entry}: x\n").expect("a String takes any text");
+    }
+    source
+}
+
+#[test]
+fn a_document_with_more_than_2000_attribute_entries_is_refused() {
+    let reason = refusal_of(&with_entries(2_001));
+    assert!(reason.contains("2000 attribute entries"), "{reason}");
+}
+
+#[test]
+fn a_document_with_2000_attribute_entries_is_parsed() {
+    assert!(parse(&with_entries(2_000)).is_ok());
+}
+
+#[test]
+fn a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed() {
+    let reason = refusal_of(&referring(4_200));
+    assert!(reason.contains("16 MiB"), "{reason}");
+}
+
+#[test]
+fn references_to_a_long_title_count_for_its_length() {
+    let title = "Lorem ipsum dolor ".repeat(3_000);
+    let source = format!("= {title}\n\n{}\n", "{doctitle}".repeat(400));
+    let reason = refusal_of(&source);
+    assert!(reason.contains("16 MiB"), "{reason}");
+}
+
+#[test]
+fn many_references_to_a_short_attribute_render() {
+    let source = format!("= T\n\n{}\n", "{nbsp}".repeat(20_000));
+    assert!(parse(&source).is_ok());
+}
+
+fn renders(source: &str) {
+    if let Err(error) = parse(source) {
+        panic!("expected it to render, got {error}");
+    }
+}
+
+/// A listing of `lines` lines, each one of `shapes` in turn.
+fn listing(style: &str, shapes: &[&str], lines: usize) -> String {
+    let body: Vec<&str> = shapes.iter().copied().cycle().take(lines).collect();
+    format!("[{style}]\n----\n{}\n----\n", body.join("\n"))
+}
+
+#[test]
+fn a_cookbook_of_f_strings_and_url_templates_renders() {
+    let shapes = [
+        r#"print(f"user {name} has {count} items")"#,
+        "GET /api/users/{id}/orders/{orderId}",
+    ];
+    renders(&format!(
+        "= API cookbook\n\n{}",
+        listing("source,python", &shapes, 4_200)
+    ));
+}
+
+#[test]
+fn a_listing_of_4200_references_to_nothing_renders() {
+    renders(&format!("= T\n\n{}", listing("source", &["{x}"], 4_200)));
+}
+
+#[test]
+fn a_long_description_does_not_make_braces_in_code_cost_more() {
+    let description = "d".repeat(20_000);
+    let code = listing("source", &["url /users/{id}"], 900);
+    renders(&format!("= T\n:description: {description}\n\n{code}"));
+}
+
+#[test]
+fn a_long_first_line_without_a_header_does_not_make_braces_cost_more() {
+    let first = "w ".repeat(10_000);
+    let code = listing("source", &["url /users/{id}"], 900);
+    renders(&format!("{first}\n\n{code}"));
+}
+
+#[test]
+fn code_of_every_kind_with_braces_renders() {
+    let shapes = [
+        // A Rust format string, put together so that it is not one here.
+        concat!(
+            r#"println!("{} has {"#,
+            r#"count:?} items {{literal}}", name);"#
+        ),
+        r#"val greeting = "Hello, ${user.name} {id}""#,
+        "<li>{{#each items}}{{this}}{{/each}}</li>",
+        "Hello {{name}}, you have {{count}} messages",
+        r#"f"{value!r:>{width}}""#,
+        "/repos/{owner}/{repo}/issues/{issue_number}",
+        "let template = `${a} {b}`;",
+        "{ \"key\": {\"nested\": {}} }",
+    ];
+    let mut source = String::from("= Code\n\n");
+    for _ in 0..4 {
+        source.push_str(&listing("source", &shapes, 2_000));
+        source.push('\n');
+    }
+    source.push_str(&"Some {placeholders} in {prose} stay as written.\n\n".repeat(2_000));
+    renders(&source);
+}
+
+#[test]
+fn entry_lines_that_are_not_entries_are_not_counted() {
+    let mut source = String::from("= T\n\n");
+    for entry in 0..1_100 {
+        source.push_str(&listing(
+            "source,asciidoc",
+            &[&format!(":attr-{entry}: value {entry}")],
+            1,
+        ));
+        source.push('\n');
+    }
+    source.push_str("////\n");
+    for entry in 0..500 {
+        writeln!(source, ":c{entry}: x").expect("a String takes any text");
+    }
+    source.push_str("////\n\nifdef::never[]\n");
+    for entry in 0..500 {
+        writeln!(source, ":n{entry}: x\n\np\n").expect("a String takes any text");
+    }
+    source.push_str("endif::[]\n");
+    renders(&source);
+}
+
+fn parse_within(source: &str, limits: &DocumentLimits) -> Result<ParseOutcome, DomainError> {
+    let today = Date::new(2026, 8, 16).expect("a real date");
+    AsciidocParser.parse(source, "boundary.adoc", today, limits)
+}
+
+fn growth_of_at_most(bytes: usize) -> DocumentLimits {
+    DocumentLimits {
+        reference_growth: bytes,
+        ..DocumentLimits::default()
+    }
+}
+
+fn estimate_of_at_most(bytes: usize) -> DocumentLimits {
+    DocumentLimits {
+        reference_estimate: bytes,
+        ..DocumentLimits::default()
+    }
+}
+
+fn refusal_within(source: &str, limits: &DocumentLimits) -> String {
+    match parse_within(source, limits) {
+        Err(DomainError::ParseFailed { reason, .. }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_growth_lowered_refuses_a_document_the_default_parses() {
+    let source = referring(10);
+    assert!(parse(&source).is_ok());
+
+    let reason = refusal_within(&source, &growth_of_at_most(1024));
+
+    assert!(reason.contains("more than 1024 bytes longer"), "{reason}");
+    assert!(
+        reason.ends_with("raise the limit reference-growth"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn the_growth_raised_parses_a_document_the_default_refuses() {
+    let source = referring(300);
+    assert!(parse(&source).is_err());
+
+    assert!(parse_within(&source, &growth_of_at_most(2 << 20)).is_ok());
+}
+
+#[test]
+fn no_growth_at_all_may_be_asked_for() {
+    assert!(parse_within("plain\n\ntext\n", &growth_of_at_most(0)).is_ok());
+    assert!(parse_within(&referring(1), &growth_of_at_most(0)).is_err());
+}
+
+/// A book whose title is printed on its title page, in its contents and
+/// in its header, with text the typographic replacements lengthen, and not
+/// one reference.
+const TITLED_WITHOUT_REFERENCES: &str = "= A Rather Long Title for a Book\n\
+     :doctype: book\n:toc:\n\n== It's a chapter -- isn't it?\n\n\
+     The author's words... and the reader's (C) -- all 'quoted'.\n";
+
+#[test]
+fn text_of_the_document_s_own_is_never_charged_to_its_references() {
+    assert!(parse_within(TITLED_WITHOUT_REFERENCES, &growth_of_at_most(0)).is_ok());
+}
+
+#[test]
+fn a_reference_is_charged_however_its_document_s_own_text_grows() {
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let source = format!("{TITLED_WITHOUT_REFERENCES}\n:a: {value}\n\n{{a}} {{a}}\n");
+
+    let reason = refusal_within(&source, &growth_of_at_most(0));
+
+    assert!(reason.contains("more than 0 bytes longer"), "{reason}");
+    assert!(parse_within(&source, &growth_of_at_most(8 << 10)).is_ok());
+}
+
+#[test]
+fn the_estimate_lowered_refuses_a_document_the_default_parses() {
+    let source = referring(10);
+    assert!(parse(&source).is_ok());
+
+    let reason = refusal_within(&source, &estimate_of_at_most(16 << 10));
+
+    assert!(
+        reason.contains("could stand for more than 16384 bytes"),
+        "{reason}"
+    );
+    assert!(
+        reason.ends_with("raise the limit reference-estimate"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn the_estimate_raised_parses_a_document_the_default_refuses() {
+    // The references are not replaced, but the estimate cannot know that.
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let source = format!(
+        "= T\n:a: {value}\n\n[subs=none]\n{}\n\nend\n",
+        "{a}".repeat(4_200)
+    );
+    assert!(refusal_of(&source).contains("16 MiB"));
+
+    assert!(parse_within(&source, &estimate_of_at_most(32 << 20)).is_ok());
+}
+
+#[test]
+fn a_document_cannot_raise_a_limit() {
+    let value = "Lorem ipsum dolor sit amet consectetur. ".repeat(100);
+    let mut source = format!(
+        "= T\n:a: {value}\n:reference-growth: 4MiB\n:limit-reference-growth: 4MiB\n\
+         :adocpdf-limits: reference-growth=4MiB\n:reference-estimate: 64MiB\n\n"
+    );
+    for _ in 0..26 {
+        source.push_str(&"{a}".repeat(20));
+        source.push_str("\n\n");
+    }
+
+    let reason = refusal_of(&source);
+
+    assert!(reason.contains("more than 1 MiB longer"), "{reason}");
 }

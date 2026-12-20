@@ -34,6 +34,7 @@ use adocpdf_core::theme::ThemeSet;
 use adocpdf_domain::document_plan::plan_document;
 use adocpdf_domain::ports::{Date, DocumentParser};
 use adocpdf_typst::emitter::emit;
+use adocpdf_typst::fonts::Fonts;
 
 /// Generous on purpose: see the module docs. The work under test either
 /// returns in milliseconds or does not return at all.
@@ -74,7 +75,12 @@ const FORM_FEED: &str = "\u{c}";
 fn a_lone_form_feed_does_not_hang_the_parser() {
     assert!(
         finishes_within(|| {
-            drop(AsciidocParser.parse(FORM_FEED, "fuzz.adoc", a_date()));
+            drop(AsciidocParser.parse(
+                FORM_FEED,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ));
         }),
         "parsing a single form feed (U+000C) did not finish within {BUDGET:?}. \
          This is the fuzzing finding recorded in the behavioural-testing change; \
@@ -86,13 +92,18 @@ fn a_lone_form_feed_does_not_hang_the_parser() {
 fn a_lone_form_feed_does_not_hang_the_whole_pure_path() {
     assert!(
         finishes_within(|| {
-            let Ok(outcome) = AsciidocParser.parse(FORM_FEED, "fuzz.adoc", a_date()) else {
+            let Ok(outcome) = AsciidocParser.parse(
+                FORM_FEED,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ) else {
                 return;
             };
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts())));
         }),
         "parse -> plan -> emit on a single form feed (U+000C) did not finish \
          within {BUDGET:?}"
@@ -107,7 +118,12 @@ fn a_form_feed_between_words_does_not_hang_the_parser() {
 
     assert!(
         finishes_within(move || {
-            drop(AsciidocParser.parse(&source, "fuzz.adoc", a_date()));
+            drop(AsciidocParser.parse(
+                &source,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ));
         }),
         "parsing text containing a form feed did not finish within {BUDGET:?}"
     );
@@ -131,7 +147,12 @@ const TITLED_DOCUMENT_WITH_CARRIAGE_RETURNS: &str = "= T\n\n\r\r";
 fn a_line_of_carriage_returns_does_not_hang_the_parser() {
     assert!(
         finishes_within(|| {
-            drop(AsciidocParser.parse(CARRIAGE_RETURN_LINE, "fuzz.adoc", a_date()));
+            drop(AsciidocParser.parse(
+                CARRIAGE_RETURN_LINE,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ));
         }),
         "parsing a line of carriage returns did not finish within {BUDGET:?}. \
          asciidoc-parser 0.29.19 does not terminate on it; if this is failing, \
@@ -147,6 +168,7 @@ fn a_titled_document_with_carriage_returns_does_not_hang_the_parser() {
                 TITLED_DOCUMENT_WITH_CARRIAGE_RETURNS,
                 "fuzz.adoc",
                 a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
             ));
         }),
         "parsing a titled document ending in a line of carriage returns did not \
@@ -158,14 +180,18 @@ fn a_titled_document_with_carriage_returns_does_not_hang_the_parser() {
 fn a_line_of_carriage_returns_does_not_hang_the_whole_pure_path() {
     assert!(
         finishes_within(|| {
-            let Ok(outcome) = AsciidocParser.parse(CARRIAGE_RETURN_LINE, "fuzz.adoc", a_date())
-            else {
+            let Ok(outcome) = AsciidocParser.parse(
+                CARRIAGE_RETURN_LINE,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ) else {
                 return;
             };
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts())));
         }),
         "parse -> plan -> emit on a line of carriage returns did not finish \
          within {BUDGET:?}"
@@ -187,7 +213,12 @@ const VERTICAL_TAB_ALONE_ON_A_LINE: &str = "[;;\n\u{b}";
 fn a_vertical_tab_alone_on_a_line_does_not_hang_the_parser() {
     assert!(
         finishes_within(|| {
-            drop(AsciidocParser.parse(VERTICAL_TAB_ALONE_ON_A_LINE, "fuzz.adoc", a_date()));
+            drop(AsciidocParser.parse(
+                VERTICAL_TAB_ALONE_ON_A_LINE,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ));
         }),
         "parsing a vertical tab alone on a line of a document with content did \
          not finish within {BUDGET:?}"
@@ -198,15 +229,18 @@ fn a_vertical_tab_alone_on_a_line_does_not_hang_the_parser() {
 fn a_vertical_tab_alone_on_a_line_does_not_hang_the_whole_pure_path() {
     assert!(
         finishes_within(|| {
-            let Ok(outcome) =
-                AsciidocParser.parse(VERTICAL_TAB_ALONE_ON_A_LINE, "fuzz.adoc", a_date())
-            else {
+            let Ok(outcome) = AsciidocParser.parse(
+                VERTICAL_TAB_ALONE_ON_A_LINE,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ) else {
                 return;
             };
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts())));
         }),
         "parse -> plan -> emit on a vertical tab alone on a line did not finish \
          within {BUDGET:?}"
@@ -228,7 +262,12 @@ const FORM_FEED_BESIDE_CONTENT: &str = ";toc::  \u{c}";
 fn a_form_feed_beside_content_does_not_hang_the_parser() {
     assert!(
         finishes_within(|| {
-            drop(AsciidocParser.parse(FORM_FEED_BESIDE_CONTENT, "fuzz.adoc", a_date()));
+            drop(AsciidocParser.parse(
+                FORM_FEED_BESIDE_CONTENT,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ));
         }),
         "parsing a form feed sharing its line with content did not finish \
          within {BUDGET:?}"
@@ -239,14 +278,18 @@ fn a_form_feed_beside_content_does_not_hang_the_parser() {
 fn a_form_feed_beside_content_does_not_hang_the_whole_pure_path() {
     assert!(
         finishes_within(|| {
-            let Ok(outcome) = AsciidocParser.parse(FORM_FEED_BESIDE_CONTENT, "fuzz.adoc", a_date())
-            else {
+            let Ok(outcome) = AsciidocParser.parse(
+                FORM_FEED_BESIDE_CONTENT,
+                "fuzz.adoc",
+                a_date(),
+                &adocpdf_domain::limits::DocumentLimits::default(),
+            ) else {
                 return;
             };
             let Ok(plan) = plan_document(&outcome.document, &ThemeSet::default()) else {
                 return;
             };
-            drop(emit(&plan));
+            drop(emit(&plan, &Fonts::load(plan.fonts())));
         }),
         "parse -> plan -> emit on a form feed beside content did not finish \
          within {BUDGET:?}"

@@ -1,51 +1,74 @@
---- markup ---
-#set page(width: 595.2755905511812pt, height: 841.8897637795276pt, margin: (top: 56.69291338582678pt, right: 56.69291338582678pt, bottom: 56.69291338582678pt, left: 56.69291338582678pt))
-#set text(font: "DejaVu Sans", size: 11pt, costs: (orphan: 100%, widow: 100%))
-#show raw: set text(font: "DejaVu Sans Mono")
-#set par(leading: 15.4pt, linebreaks: "optimized", justify: false)
-#let folio(at) = {
-  let first = 1 + 0
-  if first != none and at >= first { ("1", at - first + 1) } else { ("i", at) }
-}
-#set page(footer: context {
-  let at = here().page()
-  let first = 1 + 0
-  if first != none and at >= first {
-    let (pattern, number) = folio(at)
-    align(if calc.odd(number) { right } else { left }, text(font: "DejaVu Sans", size: 9.35pt, numbering(pattern, number)))
-  }
-})
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+--- 23 lines of preamble.expected ---
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("A numeric and a hexadecimal reference.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("The five named references.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "& < > \" '"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "& < > \" '"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("Another name stays as written.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann &hellip; Bob"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann &hellip; Bob"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("A reference is resolved once.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann &#167; Bob"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann &#167; Bob"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("An escape is not seen here.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann § Bob"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("A bare ampersand.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Tom & Jerry"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Tom & Jerry"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("An unquoted value.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
-])
-#block(width: 100%, inset: (left: 22pt, right: 22pt), [
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
+#v(3.642857pt)
+])))#v(12pt, weak: true)
+#block(width: 100%, inset: (left: 2pt, right: 0pt), block(width: 100%, stroke: (top: none, right: none, bottom: none, left: (paint: rgb("#eeeeee"), thickness: 4pt, dash: "solid")), inset: (left: 12pt, right: 12pt), grid(columns: (100%,), [
+#v(3pt)
+#set text(size: 13pt, top-edge: 14.812571pt, bottom-edge: -3.796pt)
+#set par(leading: 0.928571pt, justify: true)
 #par("A quoted value.")
-#block(above: 5.5pt, text(style: "italic", "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
-])
-
+#v(12.928571pt, weak: true)
+#par(leading: 0.642857pt, justify: false, text(size: 9pt, fill: rgb("#999999"), top-edge: 10.254857pt, bottom-edge: -2.628pt, "\u{2014} " + "Ann § Bob" + ", " + "Book § One"))
+#v(3.642857pt)
+])))
 --- skipped ---

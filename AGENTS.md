@@ -59,9 +59,10 @@ guard (`xtask/tests/architecture.rs`) reading `architecture.toml`:
 | `adocpdf-adapters` | interface adapters | domain, shared |
 | `adocpdf-asciidoc` | frameworks | core, domain, adapters |
 | `adocpdf-typst` | frameworks | core, domain |
+| `adocpdf-theme` | frameworks | core, domain |
 | `adocpdf-host` | frameworks | domain, adapters |
-| `adocpdf-cli` | frameworks (delivery) | core, domain, shared, adapters, asciidoc, host, typst |
-| `adocpdf-wasm` | frameworks (delivery) | core, domain, shared, typst |
+| `adocpdf-cli` | frameworks (delivery) | core, domain, shared, adapters, asciidoc, host, theme, typst |
+| `adocpdf-wasm` | frameworks (delivery) | core, domain, shared, theme, typst |
 
 - `adocpdf-core` — document and theme model. Zero dependencies, so its errors
   carry hand-written `Display`/`Error` impls rather than using `thiserror`.
@@ -76,14 +77,21 @@ guard (`xtask/tests/architecture.rs`) reading `architecture.toml`:
 - `adocpdf-asciidoc` — the AsciiDoc adapter. Maps foreign errors to
   `DomainError` at the boundary.
 - `adocpdf-typst` — the Typst adapter: markup emission, the engine world, the
-  embedded fonts. Maps foreign errors to `DomainError` at the boundary.
+  font every other falls back to. Maps foreign errors to `DomainError` at the
+  boundary. A size, colour or distance is never written here: it is the theme's.
+- `adocpdf-theme` — the theme language, which is Asciidoctor PDF's, and the
+  themes and fonts that ship. Reads no file itself: an author's theme and font
+  files come through the domain's `ThemeFiles` port, which confines them to the
+  project root. `docs/theming.md` lists every key and what is done with it, and
+  two tests keep it true.
 - `adocpdf-host` — the host adapters. The only crate touching the filesystem or
   the wall clock.
 - `adocpdf-cli` / `adocpdf-wasm` — composition roots. No business logic.
 - `xtask` — tooling. Not a layer; nothing may depend on it.
 
 Each external technology is confined to a single crate **in production code**:
-`asciidoc-parser` to `adocpdf-asciidoc`, Typst to `adocpdf-typst`. The
+`asciidoc-parser` to `adocpdf-asciidoc`, Typst to `adocpdf-typst`,
+`saphyr-parser` to `adocpdf-theme`. The
 confinement the guard actually enforces is one notch wider, and the gap is worth
 knowing: `architecture.toml` folds `[dependencies]` and `[dev-dependencies]`
 into one list, so `adocpdf-cli` is also permitted `typst` and `typst-layout` —
@@ -98,7 +106,7 @@ Typst, but nothing would report it if something did.
 - Value objects validate on construction and are immutable after. An invalid
   value must not be representable.
 - Ports are traits owned by the domain; adapters live in the frameworks ring
-  (`adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-host`) and are injected at a
+  (`adocpdf-asciidoc`, `adocpdf-typst`, `adocpdf-theme`, `adocpdf-host`) and are injected at a
   composition root. No DI framework, no global singletons.
 - Domain use cases are tested with hand-written in-memory fakes, not a mocking
   crate. Adapters get integration tests against real I/O.

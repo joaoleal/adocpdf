@@ -1,0 +1,5 @@
+text 1 152.87 100.84 414.26 27.00 NotoSerif-Bold 333333 "A Page of the Document’s Own"
+text 1 36.00 147.82 101.82 22.00 NotoSerif-Bold 333333 "A section"
+text 1 598.62 177.00 85.38 10.50 NotoSerif 333333 "Text on the right."
+shape 1 36.00 546.00 648.00 0.00 stroke DDDDDD 0.25
+text 1 677.97 561.74 5.03 9.00 NotoSerif 333333 "1"

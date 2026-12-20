@@ -1,0 +1,44 @@
+= Roles and Lists
+Ada Keeper
+v2.0, 2026-03-04: A revision
+:doctype: book
+:toc:
+:toclevels: 6
+
+== One
+
+[.lead]
+A lead paragraph.
+
+Text with [.line-through]#struck#, [.underline]#underlined#, [.big]#big#,
+[.small]#small# and [.subtitle]#subtitle# words, and `code`.
+
+* One
+** Two
+*** Three
+
+=== Two
+
+==== Three
+
+===== Four
+
+====== Five
+
+[sidebar]
+.A sidebar title
+Inside.
+
+[abstract]
+.An abstract title
+The abstract.
+
+NOTE: A note.
+
+TIP: A tip.
+
+IMPORTANT: Important.
+
+WARNING: A warning.
+
+CAUTION: A caution.

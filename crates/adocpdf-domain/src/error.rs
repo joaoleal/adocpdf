@@ -59,6 +59,19 @@ pub enum DomainError {
         reason: String,
     },
 
+    /// A file is larger than what is read of its kind: a theme or a font.
+    ///
+    /// Apart from [`DomainError::InputUnreadable`] because it is a limit of
+    /// this program's, which stops a render where a file merely missing would
+    /// not.
+    #[error("{path} is larger than {limit} bytes")]
+    TooLarge {
+        /// The path as written.
+        path: String,
+        /// How many bytes are read at most.
+        limit: u64,
+    },
+
     /// The source could not be parsed as AsciiDoc.
     #[error("cannot parse {path} at {location}: {reason}")]
     ParseFailed {
@@ -155,6 +168,19 @@ mod tests {
         };
 
         assert!(error.to_string().contains("book.adoc"));
+    }
+
+    #[test]
+    fn a_file_too_large_names_itself_and_the_limit() {
+        let error = DomainError::TooLarge {
+            path: "fonts/big.ttf".to_owned(),
+            limit: 33_554_432,
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "fonts/big.ttf is larger than 33554432 bytes"
+        );
     }
 
     #[test]

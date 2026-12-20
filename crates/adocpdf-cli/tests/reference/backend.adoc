@@ -1,0 +1,21 @@
+= Converted for PDF
+// What a document keeps for print is printed, and what it keeps for HTML is
+// not, as when Asciidoctor PDF converts it.
+
+Backend {backend}, file type {filetype}, suffix {outfilesuffix}.
+
+ifdef::backend-pdf[]
+Kept for print.
+endif::[]
+
+ifdef::backend-html5[]
+Kept for the web.
+endif::[]
+
+ifdef::basebackend-html[]
+Kept for whatever is based on HTML.
+endif::[]
+
+ifndef::backend-pdf[]
+Kept from print.
+endif::[]

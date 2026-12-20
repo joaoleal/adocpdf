@@ -40,3 +40,6 @@ artefacts = "artefacts"
 [default.extend-identifiers]
 # Real identifiers that look like typos.
 adocpdf = "adocpdf"
+# fontTools' module of OpenType layout tables, which the stand-ins' script
+# builds a feature record with.
+otTables = "otTables"

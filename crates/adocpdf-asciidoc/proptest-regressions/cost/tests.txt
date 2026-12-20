@@ -1,0 +1,19 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0bad9d034eac7c938ad134d9cd8b06345a4980421ee10cf5718c51962e5a0aba # shrinks to pieces = ["====", "[source]", "|===", "a| cell", "p {big}"]
+cc 8eb0ab056dfd5ed8e0558bfae6ea03bde9da944a190b5e077f9b7a1d9f391ab2 # shrinks to pieces = ["= Part {big}", "p {big}"]
+cc 10f0125b00ee5bce0ac0ccf732f2771d2deaab75528c20493d7eb57a86d4ac36 # shrinks to pieces = ["[[id]]", "= Part {big}", "", ""]
+cc 0e6c612ab97d247c55ea266c1150d62c5abd54aa039635630a4b55efba9f0281 # shrinks to pieces = ["----  ", "", "----", "====", "| cell {big}", "----"]
+cc 022b333039bca70b486ff52f5212d89bfa77a2c0ddb200e8e166b1b23d2737a4 # shrinks to pieces = ["[[id]]", ".Title {big}", "p {big}"]
+cc dad348da6f2e5a7b2cbf0ea5cd793fe5cc28907f70c302e57f3712a893cda308 # shrinks to pieces = ["!===", "!===", "```", "", "```", "p {big}", "```"]
+cc da4e8c99739f7d5d4f5109ac410b4535a9ad19fd7f6342300e71f4c5bd67c1a2 # shrinks to pieces = ["[subs=attributes+]", "", "----", "", "", "| cell {big}", "----"]
+cc 9193e1bf78b942fc89a3e6bc5789d6f76d6dcbf810cadc908cf84a999dfd0253 # shrinks to pieces = ["| cell {big}", "[subs=attributes+]", "", "```", "| cell {big}", "```"]
+cc 81c824ad0286b34c665e69089021a7364a76ad88f338e4831f9eb59beb32195b # shrinks to pieces = ["ifdef::never[]", "-----", "{set:never:x}", "endif::[]", "= Part {big}", "-----"]
+cc e951b9a5f6bca0a52ac04b8d5308717b5ce7625239408a6fc27e76f648f55aab # shrinks to pieces = ["----", "////", "ifdef::never[]", "----", "| cell {big}", "endif::[]"]
+cc 056fa53f7d36b7fc560681839e81eeca52adda373dd4187e2d0da07f22bb7dac # shrinks to pieces = ["= Part {big}", "ifeval::[1 == 1]", "ifdef::never[]", "endif::[]", "* item {big}"]
+cc ccae2f8e770e93f317a802da2610a65d940e1c1a1819d9fceb925c2a2a296b46 # shrinks to pieces = ["```", "////", "```", "ifdef::never[]", "", "p {big}", "endif::[]"]
+cc 89eef3f98eb497ce976f347fa098292eb3f42e35b69c1556b62b334194a16404 # shrinks to pieces = [":never: x", "ifdef::never[:e: x]"]

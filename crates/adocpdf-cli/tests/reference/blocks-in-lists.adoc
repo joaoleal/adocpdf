@@ -1,0 +1,86 @@
+= Blocks in lists
+:!example-caption:
+
+== First
+
+A text.
+
+.In a list
+* One
++
+--
+In an open block.
+
+. Nested in it
+. Twice
+--
+* Two
++
+NOTE: A note in a list.
+* Three
+[arabic]
+. Nested
++
+With a paragraph.
+[arabic]
+. Nested again
+
+A text between.
+
+* First
+[arabic]
+. Nested and last
++
+....
+in a nested item
+....
+
+* After that.
+
+. Item
++
+First paragraph after.
++
+Second paragraph after.
+. Item
+
+Term:: Text of the term.
++
+----
+code in a description
+----
++
+Below the code.
+Another:: Text.
+
+NOTE: In a note.
+* And a list
+
+[quote]
+____
+A quotation.
+
+* with a list
+* of two
+____
+
+****
+* A list
+* in a sidebar
+****
+
+====
+[horizontal]
+A:: The first.
+A wider one:: The second.
+====
+
+[qanda]
+Who?:: This one.
+* With a list
+* of two
+When?:: Now.
++
+A second paragraph.
+
+The end.

@@ -27,8 +27,8 @@ use adocpdf_domain::render_document::RenderDocument;
 use adocpdf_host::clock::{FixedClock, SystemClock};
 use adocpdf_host::path_resolver::FilesystemPathResolver;
 use adocpdf_host::source_store::FilesystemSourceStore;
+use adocpdf_theme::ShippedThemes;
 use adocpdf_typst::renderer::TypstRenderer;
-use adocpdf_typst::themes::BuiltInThemes;
 use clap::Parser as _;
 
 use crate::cli::Cli;
@@ -46,10 +46,22 @@ fn main() -> ExitCode {
         }
     };
 
+    // Every limit is read before any file is: a usage error costs nothing.
+    let request = match cli
+        .to_request()
+        .and_then(|request| to_domain_request(&request).map_err(|error| error.to_string()))
+    {
+        Ok(request) => request,
+        Err(message) => {
+            eprintln!("adocpdf: {message}");
+            return ExitCode::from(exit::USAGE);
+        }
+    };
+
     let resolver = FilesystemPathResolver::new();
     let sources = FilesystemSourceStore::new();
     let parser = AsciidocParser::new();
-    let themes = BuiltInThemes::new();
+    let themes = ShippedThemes::new();
     let renderer = TypstRenderer::new();
 
     let use_case = RenderDocument::new(
@@ -61,7 +73,7 @@ fn main() -> ExitCode {
         clock.as_ref(),
     );
 
-    match use_case.execute(&to_domain_request(&cli.to_request())) {
+    match use_case.execute(&request) {
         Ok(report) => {
             // The use case's result crosses the boundary before it is spoken
             // aloud: `main` converts, and the presenter sees only the DTO.
@@ -69,7 +81,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("adocpdf: {error}");
+            eprintln!("adocpdf: {}", presenter::spoken(&error.to_string()));
             ExitCode::from(code_for(&error))
         }
     }

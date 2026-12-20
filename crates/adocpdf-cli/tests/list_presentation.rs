@@ -20,7 +20,12 @@ use adocpdf_domain::ports::{Date, DocumentParser, ParseOutcome};
 
 fn parse(source: &str) -> ParseOutcome {
     AsciidocParser
-        .parse(source, "lists.adoc", Date::new(2026, 8, 22).unwrap())
+        .parse(
+            source,
+            "lists.adoc",
+            Date::new(2026, 8, 22).unwrap(),
+            &adocpdf_domain::limits::DocumentLimits::default(),
+        )
         .expect("the fixture parses")
 }
 
@@ -183,21 +188,32 @@ fn a_horizontal_list_sets_each_description_beside_its_term() {
 }
 
 #[test]
-fn a_run_in_description_list_does_not_align_its_descriptions() {
-    // The contrast the test above depends on: without `[horizontal]`, a longer
-    // term pushes its description further along the line.
+fn a_description_is_below_its_term_and_indented() {
     let pages = layout::render("Short:: First answer\nA much longer term:: Second answer");
     let page = &pages[0];
 
-    let first = layout::run_containing(page, "First answer");
-    let second = layout::run_containing(page, "Second answer");
-
-    assert!(
-        (first.x - second.x).abs() > 1.0,
-        "a run-in description follows its term, got {} and {}",
-        first.x,
-        second.x
+    assert_eq!(
+        page.line_texts(),
+        [
+            "Short",
+            "First answer",
+            "A much longer term",
+            "Second answer"
+        ]
     );
+    for (term, description) in [
+        ("Short", "First answer"),
+        ("A much longer term", "Second answer"),
+    ] {
+        let term = layout::run_containing(page, term);
+        let description = layout::run_containing(page, description);
+        assert!(
+            (description.x - term.x - 15.0).abs() < 0.01,
+            "as far in as the theme says, got {} and {}",
+            term.x,
+            description.x
+        );
+    }
 }
 
 #[test]

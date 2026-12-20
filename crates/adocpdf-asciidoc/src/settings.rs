@@ -7,6 +7,8 @@ use std::fmt::Display;
 
 use adocpdf_core::document::InlineText;
 use adocpdf_core::settings::{AuthorTemplate, Contact, Setting, StartAt, TitlePage};
+use adocpdf_domain::error::SourceLocation;
+use adocpdf_domain::ports::{Asked, ThemeRequest};
 use asciidoc_parser::document::{Attribute, Header, InterpretedValue};
 
 use crate::attributes::{Attributes, name_of};
@@ -142,6 +144,36 @@ pub(crate) fn read(header: &Attributes, book: bool) -> (Vec<Setting>, Vec<Refusa
     (settings, refused)
 }
 
+/// What the header asks of the document's theme, where `location` says where an
+/// attribute stands.
+pub(crate) fn of_the_theme(
+    header: &Attributes,
+    location: impl Fn(&str) -> SourceLocation,
+) -> ThemeRequest {
+    let asked = |name| {
+        header.get(name).map(|value| Asked {
+            value: value.to_owned(),
+            location: location(name),
+        })
+    };
+    ThemeRequest {
+        page_size: asked("pdf-page-size"),
+        page_layout: asked("pdf-page-layout"),
+        page_margin: asked("pdf-page-margin"),
+        text_alignment: asked("text-align"),
+        theme: asked("pdf-theme"),
+        themes_dir: asked("pdf-themesdir"),
+        fonts_dir: asked("pdf-fontsdir"),
+        media: asked("media"),
+        language: asked("lang"),
+        ..ThemeRequest::default()
+    }
+}
+
+/// The attributes in whose value the theme puts the document's directory in
+/// the place of `{docdir}`.
+pub(crate) const WITH_DOCDIR: [&str; 3] = ["pdf-fontsdir", "pdf-theme", "pdf-themesdir"];
+
 /// Whether the document shows a footer, if it says.
 ///
 /// The page number is all there is in one, so leaving out either leaves out
@@ -155,11 +187,18 @@ pub(crate) fn shows_footer(attributes: &Attributes) -> Option<bool> {
 
 /// The attributes that mean nothing after the header, beside those of
 /// [`KEYS`]: what they decide is decided by then.
-const SETTLED: [&str; 10] = [
+const SETTLED: [&str; 17] = [
     "doctype",
     "notitle",
+    "pdf-fontsdir",
+    "pdf-page-layout",
+    "pdf-page-margin",
+    "pdf-page-size",
+    "pdf-theme",
+    "pdf-themesdir",
     "preface-title",
     "showtitle",
+    "text-align",
     "title-page",
     "toc",
     "toc2",
@@ -175,7 +214,12 @@ pub(crate) fn is_settled_by_the_header(name: &str) -> bool {
 
 /// What Asciidoctor PDF takes an attribute for, about the pages, the outline or
 /// the theme, and nothing here does.
-const UNHONOURED: [&str; 12] = [
+///
+/// `media` picks the theme where the document names none. `print` does
+/// nothing more there but print the address of a link after its text, and
+/// links are reported each on its own; `prepress` does more, and is
+/// reported saying what (see [`PREPRESS`]).
+const UNHONOURED: [&str; 8] = [
     "back-cover-image",
     "front-cover-image",
     "hyphens",
@@ -184,10 +228,6 @@ const UNHONOURED: [&str; 12] = [
     "outline-title",
     "outlinelevels",
     "pdf-folio-placement",
-    "pdf-fontsdir",
-    "pdf-theme",
-    "pdf-themesdir",
-    "text-align",
 ];
 
 /// How the names of more of them begin: those that are theme keys here, and
@@ -202,13 +242,36 @@ const UNHONOURED_FAMILIES: [&str; 7] = [
     "title-page-",
 ];
 
+/// What of `:media: prepress` is not done.
+const PREPRESS: &str = "attribute \"media\" with value \"prepress\" (no blank page is added so \
+                        that a chapter begins on a right-hand page, and pages do not alternate \
+                        their inner and outer margins)";
+
+/// What to report of an attribute that asks for something nothing here acts
+/// on, or nothing where it asks for nothing of the kind.
+pub(crate) fn unhonoured(entry: &Attribute<'_>) -> Option<String> {
+    if !goes_unhonoured(entry) {
+        return None;
+    }
+    let name = name_of(entry);
+    Some(match entry.value() {
+        InterpretedValue::Value(value) if name == "media" && value == "prepress" => {
+            PREPRESS.to_owned()
+        }
+        _ => format!("attribute {name:?}"),
+    })
+}
+
 /// Whether an attribute asks for something that nothing here acts on.
-pub(crate) fn goes_unhonoured(entry: &Attribute<'_>) -> bool {
+fn goes_unhonoured(entry: &Attribute<'_>) -> bool {
     let name = name_of(entry);
     let asked = match entry.value() {
         InterpretedValue::Unset => false,
-        // What Asciidoctor PDF does when nobody asks.
-        InterpretedValue::Value(value) => !(name == "media" && value == "screen"),
+        // What Asciidoctor PDF does when nobody asks, and what is done here
+        // of print.
+        InterpretedValue::Value(value) => {
+            !(name == "media" && matches!(value.as_str(), "screen" | "print"))
+        }
         InterpretedValue::Set => true,
     };
     asked

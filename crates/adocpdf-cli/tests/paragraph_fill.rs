@@ -58,9 +58,10 @@ fn a_wider_measure_produces_longer_lines() {
     // Before paragraphs were filled this test could not have failed: the text
     // arrived pre-broken at the portrait measure and the wider page simply left
     // the right half of itself empty.
-    let narrow = layout::render_with(WRAPPED, &layout::built_in_themes());
+    let longer = WRAPPED.repeat(3);
+    let narrow = layout::render_with(&longer, &layout::built_in_themes());
     let wide = layout::render_with(
-        &format!("[theme=wide]\n== Wide\n\n{WRAPPED}"),
+        &format!("[theme=wide]\n== Wide\n\n{longer}"),
         &layout::built_in_themes(),
     );
 
@@ -138,4 +139,34 @@ fn a_no_break_space_beside_a_source_wrap_is_kept() {
     let pages = layout::render("Alpha{nbsp}\nomega.\n");
 
     assert_eq!(pages[0].line_texts(), ["Alpha\u{a0} omega."]);
+}
+
+/// The paragraph the reference fills differently from a breaker that looks
+/// at the whole paragraph.
+const FOX: &str = "The quick brown fox jumps over the lazy dog while extraordinarily \
+                   incomprehensible counterrevolutionaries deliberate unconstitutionally \
+                   over institutionalization in a room with no windows and one door.\n";
+
+/// A paragraph whose first line a breaker that looks at the whole paragraph
+/// ends a word earlier than the reference does.
+const CROWDED: &str = "Which that on said home new what little think put as need to need also \
+                       spell more too no the say be extraordinarily any around had hand want \
+                       an world should much go from no look still counterrevolutionaries her \
+                       has america try great mean.\n";
+
+#[test]
+fn a_paragraph_is_filled_line_by_line_as_in_the_reference() {
+    // Justified under the default theme, and ragged-right: the reference
+    // fills the lines the same way either way. Each line end is the
+    // reference's, read from its PDF.
+    for (paragraph, line, end) in [(FOX, 1, "in a room with no"), (CROWDED, 0, "the say be")] {
+        for source in [paragraph.to_owned(), format!("[.text-left]\n{paragraph}")] {
+            let lines = layout::render(&source)[0].line_texts();
+
+            assert!(
+                lines[line].trim_end().ends_with(end),
+                "{source:?}: {lines:?}"
+            );
+        }
+    }
 }

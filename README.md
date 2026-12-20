@@ -2,8 +2,14 @@
 
 Renders AsciiDoc to PDF, in Rust, with Typst embedded as the layout engine.
 
-It renders inline formatting, the common block constructs and lists, and it
-lays text out with an optimal line breaker rather than a greedy one. Most of
+adocpdf produces PDFs that look like Asciidoctor PDF's: same fonts, sizes,
+colours and spacing, and lines break in the same places. It reads Asciidoctor
+PDF's YAML themes and fonts; [`docs/theming.md`](docs/theming.md) lists the
+keys it supports. No Ruby needed. Known differences are listed in
+[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md).
+Tables, images, includes and cross-references are not rendered yet.
+
+It renders inline formatting, the common block constructs and lists. Most of
 the AsciiDoc language is still ahead of it, though —
 [`docs/asciidoc-support.md`](docs/asciidoc-support.md) says exactly which parts,
 construct by construct, and that file is checked by a test rather than
@@ -50,14 +56,26 @@ adocpdf book.adoc book.pdf
 - **Paragraph presentation**: `[.text-left]`, `[.text-center]`, `[.text-right]`
   and `[.text-justify]` set one paragraph without touching the ones around it,
   and `[.lead]` sets an opening passage apart from body text.
-- Per-section themes: a section can declare `[theme=wide]` or
-  `[theme=large-print]` and the section plus everything nested inside it renders
-  under that theme.
-- A theme that changes **page geometry** starts a new page; one that changes
-  only **typography** does not. That distinction is deliberate and tested.
-- **Optimal line breaking.** Paragraphs are broken by optimising the paragraph
-  as a whole rather than by filling each line in turn, whether or not the text
-  is justified. Widow and orphan avoidance is on. Source wrapping does not reach
+- The look of Asciidoctor PDF's default theme: its fonts, sizes, colours,
+  spacing, title page, contents and footer, and the boxes and rules of code,
+  quotes, admonitions, examples, sidebars and lists.
+- Your own theme and fonts, written as for Asciidoctor PDF: `--theme`,
+  `pdf-theme`, `pdf-themesdir` and `pdf-fontsdir` find them as it does, and
+  a theme can extend another. [`docs/theming.md`](docs/theming.md) says how,
+  and what each key does here.
+- Per-section themes: a section can declare any theme, `[theme=wide]` and
+  `[theme=large-print]` among those that ship, and the section plus everything
+  nested inside it renders under that theme.
+- A theme that changes the **page**, in its size or its colour, starts a new
+  page; one that changes only **typography** does not. That distinction is
+  deliberate and tested.
+- **Lines end where Asciidoctor PDF ends them.** Each line is filled in turn,
+  justified or not, and ends only where the reference can end one: at a space,
+  after a hyphen, at a soft hyphen or a zero-width space. A run of spaces or
+  tabs in prose is one space, as there. A word wider than the
+  place it is in, the page's text, a list item, a box or a column, is
+  divided between its letters at that place's edge. Widow and orphan avoidance is
+  on. Source wrapping does not reach
   the page: hard-wrap your `.adoc` however you like and the same prose comes out
   the same, because a newline inside a paragraph is the editor's and not the
   author's. A `+` marker and a verse block still break where they say.
@@ -76,7 +94,13 @@ adocpdf book.adoc book.pdf
 
 ```
 adocpdf <INPUT> <OUTPUT> [--project-root DIR] [--date YYYY-MM-DD]
+        [--theme NAME|FILE] [--limit NAME=VALUE]...
 ```
+
+`--limit` sets one of the limits on what a render may cost, such as
+`--limit reference-growth=2MiB`; `adocpdf --help` lists them all with their
+defaults, and [`docs/theming.md`](docs/theming.md#limits) says what each
+bounds. A refusal or report of a limit names the option that raises it.
 
 ## What does not work yet
 
@@ -88,7 +112,8 @@ cannot say "honoured" without the renderer honouring it.
 
 **[`docs/asciidoctor-pdf-differences.md`](docs/asciidoctor-pdf-differences.md)
 lists where the page differs from Asciidoctor PDF's** although the construct is
-honoured: what is kept on purpose, what is a defect, and what is not decided.
+honoured: what is kept on purpose, with the approval for each, and what is a
+defect still to fix.
 
 The headline gaps, all scheduled there:
 
@@ -97,11 +122,8 @@ The headline gaps, all scheduled there:
   work, not a parsing problem.
 - **No incremental rendering.** The whole document is recompiled every time.
   Whether partial *PDF* regeneration is achievable at all — as opposed to SVG
-  preview of visible pages — is still an open question, and optimal line
-  breaking makes it harder, since a change to one word can reflow a whole
-  paragraph.
-- **No theme file.** Themes are the built-in `wide` and `large-print` plus a
-  default. Designing an authoring format is its own piece of work.
+  preview of visible pages — is still an open question. A change to one word
+  can move every later line of its paragraph, and every page after it.
 - **No WASM build.** `adocpdf-wasm` compiles but is empty. Whether the Typst
   dependency tree builds for `wasm32-wasip1` is untested.
 
@@ -168,7 +190,7 @@ Code quality is enforced entirely by these tools, configured in `rustfmt.toml`,
 writes no checker of its own except the architecture guard, which exists only
 because the layer table is particular to this codebase and no tool can know it.
 
-Coverage currently sits at about 96%. The floor is a fixed 90%, not a ratchet.
+Coverage currently sits at about 98%. The floor is a fixed 90%, not a ratchet.
 
 ### Beyond the gate
 
@@ -228,6 +250,7 @@ them and the condition that should end it; every other advisory still fails.
 AsciiDoc source
   → asciidoc-parser (asciidoc)  parse, in the most restrictive safe mode
   → document model  (core)      title, sections, paragraphs
+  → themes          (theme)     theme and font files, read through the sandbox
   → layout plan     (domain)    themes resolved, page breaks classified
   → Typst markup    (typst)     all content emitted as string literals
   → embedded Typst  (typst)     compiled in-process, from an in-memory World
@@ -236,7 +259,8 @@ AsciiDoc source
 
 Each parenthesised label is the `adocpdf-*` crate that holds the step. The
 source file is read earlier still, by `adocpdf-host`, which is the only crate
-that touches the filesystem.
+that touches the filesystem: it reads the theme and font files too, for
+`adocpdf-theme`, which reads none itself.
 
 Dependencies flow strictly inward and a checked-in guard fails the build if they
 do not. `adocpdf-core` has no dependencies at all; `adocpdf-domain` names no
@@ -255,10 +279,8 @@ Two properties worth knowing:
 
 `adocpdf` is Apache-2.0. That is not a free choice: the Typst engine it embeds
 is Apache-2.0 only, and anyone redistributing this software inherits those
-obligations. The bundled DejaVu Sans font is under the Bitstream Vera licence,
-whose permission notice must travel with every copy — see
-`crates/adocpdf-typst/assets/fonts/LICENSE-DejaVu.txt`. Full details in
-`LICENSING.md`.
+obligations. The bundled themes and fonts have licences of their own, whose
+texts must travel with every copy. Full details in `LICENSING.md`.
 
 ## Development
 
