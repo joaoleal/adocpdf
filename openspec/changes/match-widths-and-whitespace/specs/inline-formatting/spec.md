@@ -74,6 +74,20 @@ SHALL be measured whole.
 - **WHEN** a word is narrower than its place
 - **THEN** it is not divided
 
+#### Scenario: A word of characters no typeface has
+
+- **WHEN** a word wider than its place is made of characters no typeface of
+  the theme has, such as family emoji or Devanagari under the default theme
+- **THEN** each is counted as wide as the box drawn for it, and the word is
+  divided inside the margin
+
+#### Scenario: A word of characters only a fallback font has
+
+- **WHEN** a word wider than its place is made of characters only a fallback
+  font of the theme has
+- **THEN** each is counted as wide as that font draws it, and the word is
+  divided inside the margin
+
 #### Scenario: A word of characters made of several code points
 
 - **WHEN** a first line with a style of its own begins with a word wider than

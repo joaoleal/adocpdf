@@ -234,3 +234,18 @@ The user decided these on 2026-12-19 (design D11).
       runs past the margin.
 - [x] 5.3 Run `scripts/ci/gate.sh`. Verified by it passing.
       All eighteen jobs passed on 2026-12-20, at 97.41% line coverage.
+
+## 6. Characters no typeface has
+
+- [ ] 6.1 Measure each grapheme cluster as the engine draws it: in the
+      first of the text's family, the theme's fallbacks and the last
+      resort to have all of it, and otherwise as one box, the .notdef of
+      the text's face, for each of its code points, as Typst's
+      `shape_tofus` draws it. Today a character the face lacks counts as
+      no width (`fonts.rs` lines 238 and 243), so a word of them is never
+      divided and runs past the margin. Verified by tests, failing first:
+      a word of family emoji and a word of Devanagari, under the default
+      theme, are divided inside the margin; a word of emoji under
+      `default-with-font-fallbacks` is too.
+- [ ] 6.2 Remove the open problem from the differences file.
+- [ ] 6.3 Run `scripts/ci/gate.sh`. Verified by it passing.
