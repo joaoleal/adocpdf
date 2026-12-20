@@ -510,23 +510,45 @@ Words and words [.big]#bigger words# and more words, over several lines.
 ### A word too wide for its line is divided between whole characters
 
 ```asciidoc
-[abstract]
 किकिकिकि…किकि and more.
 ```
 
-- **Asciidoctor PDF:** divides a first word wider than the line, here
-  sixty `कि`, between code points where the first line has a style of its
-  own, so it can cut a character made of several in two: a Devanagari
-  `कि`, a family emoji joined by zero-width joiners, or a flag. An accent
-  written as a separate code point is not cut in practice, because it has
-  no width.
+- **Asciidoctor PDF:** divides a word wider than its line, here two
+  hundred `कि`, between code points, in a paragraph and on the first line
+  of an abstract alike. So it can cut a character made of several in two:
+  a Devanagari `कि`, Thai with a vowel sign, a family emoji joined by
+  zero-width joiners, or a flag. An accent written as a separate code
+  point is not cut in practice, because it has no width.
 - **Ours:** divides it only between characters, so each one is drawn and
-  copied whole
+  copied whole. Typst alone would not divide the word at all and would
+  let it run past the margin.
 - **Why:** a character cut in two prints as two broken pieces. The user
-  chose to keep each one whole after seeing the three side by side.
+  chose to keep each one whole after seeing the three side by side, and
+  then chose the same rule for paragraphs as the most correct.
 - **Approved:** 2026-12-20. **Test:**
   `a_wide_word_is_divided_into_whole_characters_and_never_inside_one`,
-  `a_word_wider_than_the_page_is_divided_only_between_whole_characters`
+  `a_word_wider_than_the_page_is_divided_only_between_whole_characters`,
+  `a_word_in_a_paragraph_is_divided_only_between_whole_characters`
+
+### A family emoji no font has is five boxes
+
+```asciidoc
+👨‍👩‍👧
+```
+
+- **Asciidoctor PDF:** under the default theme, which has no emoji, draws
+  three empty boxes, one for each person. The font has the zero-width
+  joiners between them and draws them at no width.
+- **Ours:** draws five boxes, the joiners as boxes too, 10.5 points wider
+  at the size of body text. The layout engine draws a box for every code
+  point of a character it cannot set. One emoji, a flag and Devanagari are
+  the same in both, and with `default-with-font-fallbacks` both draw the
+  emoji itself.
+- **Why:** drawing three would mean taking the joiners out of the
+  character, which the rule above forbids.
+- **Approved:** 2026-12-20. **Test:**
+  `a_word_of_characters_no_typeface_has_is_divided_inside_the_margin`,
+  which counts the five boxes when it divides the word
 
 ### The dots of a contents entry
 

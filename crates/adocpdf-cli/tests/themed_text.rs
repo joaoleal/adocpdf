@@ -168,6 +168,35 @@ fn a_word_of_characters_no_typeface_has_is_divided_inside_the_margin() {
 }
 
 #[test]
+fn a_word_in_a_paragraph_is_divided_only_between_whole_characters() {
+    for (what, cluster) in [
+        ("the Devanagari ki", "\u{915}\u{93F}"),
+        ("Thai ko kai with sara i", "\u{E01}\u{E34}"),
+        (
+            "Thai tho thahan with sara ii and mai ek",
+            "\u{E17}\u{E35}\u{E48}",
+        ),
+    ] {
+        let pages = layout::render(&format!("{} and more.\n", cluster.repeat(200)));
+        let lines = pages[0].line_texts();
+        let first: char = cluster.chars().next().unwrap();
+
+        assert!(lines.len() >= 3, "{what}: {lines:?}");
+        let cut: Vec<_> = lines
+            .iter()
+            .filter(|line| !line.starts_with(first) && !line.starts_with("and"))
+            .map(|line| line.escape_unicode().to_string())
+            .collect();
+        assert_eq!(
+            cut,
+            Vec::<String>::new(),
+            "{what}: lines that begin inside a character"
+        );
+        assert_eq!(past_the_margin(&pages), [], "{what}");
+    }
+}
+
+#[test]
 fn a_word_of_characters_only_a_fallback_font_has_is_divided_inside_the_margin() {
     let word = "\u{1F468}".repeat(60);
     for (place, body) in [

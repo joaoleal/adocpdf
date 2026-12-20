@@ -17,6 +17,8 @@
 //! the test `the_engine_ends_a_line_only_where_the_reference_would` holds the
 //! table below to it.
 
+use typst::foundations::{Str, Value};
+
 /// A word joiner, in a run of its own.
 pub(crate) const HOLD: &str = "text(fallback: false, \"\\u{2060}\")";
 
@@ -247,6 +249,7 @@ pub(crate) fn pieces(
     widths: &[f64],
 ) -> Vec<Piece> {
     let letters: Vec<char> = text.chars().collect();
+    let inside = continuing(text);
     let wide = wide_letters(&letters, *state, tokens, widths);
     let last_wide = tokens.last_wide;
     tokens.last_wide = wide.last().copied().unwrap_or(last_wide);
@@ -265,17 +268,16 @@ pub(crate) fn pieces(
         // written as one, and not as text a reader would copy.
         let space = letter == ZERO_WIDTH_SPACE;
         let piece = state.last.filter(|_| !space).and_then(|before| {
-            let starts_wide =
-                is_wide(index) && (reference_breaks || !is_wide(index.wrapping_sub(1)));
-            if starts_wide && reference_breaks {
-                Some(Piece::EndLine)
-            } else if is_wide(index) && !starts_wide {
-                (!joins(before, letter)).then_some(Piece::Open)
-            } else if reference_breaks {
-                (!engine_breaks(state.earlier, before, letter)).then_some(Piece::Open)
-            } else {
-                engine_breaks(state.earlier, before, letter).then_some(Piece::Hold)
-            }
+            let wide = (is_wide(index), is_wide(index.wrapping_sub(1)));
+            let continued = inside.get(index) == Some(&true);
+            between(
+                state.earlier,
+                before,
+                letter,
+                reference_breaks,
+                wide,
+                continued,
+            )
         });
         let piece = if space { Some(Piece::Open) } else { piece };
         let opened = run.is_empty() && pieces.last() == Some(&Piece::Open);
@@ -363,8 +365,8 @@ const fn is_reference_space(letter: char) -> bool {
 /// Read from what it does, and wider than that where it is cheap to be: a
 /// joiner where the engine would not have ended a line costs nothing but a
 /// division of the run.
-fn engine_breaks(earlier: Option<char>, before: char, after: char) -> bool {
-    if joins(before, after) {
+fn engine_breaks(earlier: Option<char>, before: char, after: char, continued: bool) -> bool {
+    if joins(continued, before, after) {
         return false;
     }
     // A hyphen after a Hebrew letter keeps the letter after it.
@@ -470,32 +472,47 @@ fn is_ideographic(letter: char) -> bool {
     )
 }
 
-/// Whether `after` belongs to `before`, so that nothing may come between
-/// them: a combining mark, a variation selector, a joiner, a skin tone, or
-/// the second of a pair of flag letters.
-fn joins(before: char, after: char) -> bool {
-    let flag = |letter: char| matches!(u32::from(letter), 0x1F1E6..=0x1F1FF);
-    before == '\u{200D}'
-        || before == WORD_JOINER
-        || after == WORD_JOINER
-        || (flag(before) && flag(after))
-        || matches!(
-            u32::from(after),
-            0x0300..=0x036F
-                | 0x0483..=0x0489
-                | 0x0591..=0x05C7
-                | 0x0610..=0x061A
-                | 0x064B..=0x065F
-                | 0x1AB0..=0x1AFF
-                | 0x1DC0..=0x1DFF
-                | 0x200C..=0x200D
-                | 0x20D0..=0x20FF
-                | 0xFE00..=0xFE0F
-                | 0xFE20..=0xFE2F
-                | 0x1F3FB..=0x1F3FF
-                | 0xE0020..=0xE007F
-                | 0xE0100..=0xE01EF
-        )
+/// What goes between `before` and `letter`, which `earlier` came before:
+/// whether the reference ends a line there, whether each of `letter` and
+/// `before` is in a token wider than a line, and whether `letter` continues
+/// the character `before` is part of.
+fn between(
+    earlier: Option<char>,
+    before: char,
+    letter: char,
+    reference_breaks: bool,
+    (wide, wide_before): (bool, bool),
+    continued: bool,
+) -> Option<Piece> {
+    let starts_wide = wide && (reference_breaks || !wide_before);
+    if starts_wide && reference_breaks {
+        Some(Piece::EndLine)
+    } else if wide && !starts_wide {
+        (!joins(continued, before, letter)).then_some(Piece::Open)
+    } else if reference_breaks {
+        (!engine_breaks(earlier, before, letter, continued)).then_some(Piece::Open)
+    } else {
+        engine_breaks(earlier, before, letter, continued).then_some(Piece::Hold)
+    }
+}
+
+/// For each character of `text`, whether it continues the grapheme cluster
+/// of the one before it: what a reader takes for one character, as the
+/// engine finds them. A line never ends inside one.
+fn continuing(text: &str) -> Vec<bool> {
+    let mut continues = Vec::with_capacity(text.len());
+    for cluster in Str::from(text).clusters() {
+        if let Value::Str(cluster) = cluster {
+            continues.extend(cluster.chars().enumerate().map(|(at, _)| at > 0));
+        }
+    }
+    continues
+}
+
+/// Whether nothing may come between `before` and `after`: `after` continues
+/// the character `before` is part of, or one of them is a word joiner.
+fn joins(continued: bool, before: char, after: char) -> bool {
+    continued || before == WORD_JOINER || after == WORD_JOINER
 }
 
 #[cfg(test)]

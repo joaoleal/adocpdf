@@ -252,12 +252,18 @@ The user decided these on 2026-12-19 (design D11).
       the reference draws three boxes and ours five, because the engine
       boxes the joiners too; that is put to the user.
 - [x] 6.2 Remove the open problem from the differences file.
-- [ ] 6.3 Record as approved, dated 2026-12-20, that a family emoji no
+- [x] 6.3 Record as approved, dated 2026-12-20, that a family emoji no
       font has is five boxes where the reference draws three.
-- [ ] 6.4 Divide a word too wide for its line in an ordinary paragraph
+- [x] 6.4 Divide a word too wide for its line in an ordinary paragraph
       between grapheme clusters too, with `Str::clusters()`, and remove
       the hand-written list of joining characters from `breaks.rs`. See
       design D12. Verified by tests, failing first: a paragraph of 200
       `कि`, and one of Thai, end every line between two characters.
       Extend the approved entry for the first line to paragraphs.
+      Outcome, 2026-12-20: the Thai test failed first, the line beginning
+      with U+0E34; the Devanagari one passed by where the line happened to
+      end. Asciidoctor PDF's paragraph of 200 `कि` begins its second line
+      with U+093F, and of Thai with U+0E34. The list in `breaks.rs` gives
+      way to the clusters in both places it was used: where a wide word
+      is cut, and where the engine may end a line.
 - [ ] 6.5 Run `scripts/ci/gate.sh`. Verified by it passing.
