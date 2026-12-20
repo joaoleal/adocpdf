@@ -264,6 +264,38 @@ after a block left open looked like another, since #1602 builds such a
 block's content, but a block left open inside a conditional in an example
 block still needs it (the counterexample is in `kept_words.txt`).
 
+**The blank ends of a verbatim block, again.** Removing
+`without_blank_ends` was premature. Upstream's `strip_blank_edge_lines`
+runs only for a delimited raw or verbatim block, and stops at the first
+node that is not text. So an indented literal paragraph whose first and
+last lines are `{empty}` keeps both, and a listing whose first line is
+`pass:[]` keeps it, where Asciidoctor PDF and 0.32.0 drop them.
+
+Asciidoctor's rule is in `Block#content` for the verbatim content model:
+after every substitution, passthroughs restored, the lines at either end
+that are blank are dropped. An index term or an anchor is still a tag at
+that point, not yet nothing, so a line that held one is not blank, and
+stays: `(((term)))` and `[[x]]` on a first or last line leave an empty
+line in the box. Our own trim kept the first and dropped the second, and
+0.33.0 keeps a term's line only at the top.
+
+The trim comes back, for every verbatim block, applied after mapping and
+after the marks of the reading are taken out. Whether a line held an
+index term or an anchor comes from the tree: the mapper notes the line
+each one sat on as it walks the parser's nodes, and hands the text over
+line by line with that note beside each line. Nothing is read back out
+of the text. The trailing spaces of the last line are trimmed, as
+before, so nothing else on the page moves. Whitespace here is what Ruby's
+`rstrip` removes, ASCII only: a line holding a no-break space is not
+blank in Asciidoctor PDF, and our old trim dropped it.
+
+A kept line at the end is empty, so the content ends with a newline, and
+the engine draws an empty last line of a `raw` element as no line at all.
+The emitter's show rule for the last line puts a zero-width space before
+it when it is empty, so it takes a line's height as any other line does.
+The rule is only written so for content that ends with a newline; every
+other block's markup is unchanged.
+
 **Checking the page.** The corpus and the existing tests are run on 0.33.0.
 A difference is compared with Asciidoctor PDF 2.3.24 on the same input. A
 difference that moves to the reference is committed on its own with its

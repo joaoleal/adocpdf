@@ -177,6 +177,21 @@
       gave every reserved character the same stand-in, which turns two
       roles into one; it failed on 0.32.0 too, and now gives each its own.
 
+- [ ] 7.7 Trim the blank ends of every verbatim block again, after mapping
+      and after the reading's marks, keeping a line that held an index term
+      or an anchor (design §10, "The blank ends of a verbatim block,
+      again"). Write the failing tests first: an indented literal paragraph
+      with `{empty}` on its first and last lines, and a listing whose first
+      line is `pass:[]`. Check against Asciidoctor PDF 2.3.24, by the height
+      of the box, an empty attribute, `{counter2:x}`, an empty `+++…+++`
+      and `pass:q[]`, `{sp}`, an inline anchor and `anchor:x[]`,
+      `indexterm:[x]`, `indexterm2:[x]` and a footnote on an edge line, and
+      add a test for each case settled. Make the emitter draw an empty last
+      line at a line's height, for content that ends with one only. *Verified
+      by:* those tests, the two
+      already on the branch, the gate, and `PROPTEST_CASES=50000 cargo test
+      -p adocpdf-asciidoc --lib properties::`.
+
 ## Workflow follow-up
 
 - Archive `settle-the-default-look-review` before this change: the
