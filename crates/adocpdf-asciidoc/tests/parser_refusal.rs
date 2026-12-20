@@ -612,39 +612,36 @@ fn a_shorthand_attrlist_that_once_tripped_a_debug_assertion_renders() {
 }
 
 #[test]
-fn a_title_that_trips_a_debug_assertion_upstream_does_not_escape() {
+fn a_title_that_once_tripped_a_debug_assertion_renders_and_reports_the_reference() {
     // Found by the fuzz run that verified the 0.31.3 upgrade, as `# Ɍp{5}`. A
     // document title with non-ASCII text before an unset attribute reference
-    // makes the parser build the missing-attribute warning's location from an
-    // out-of-range span, and `span/slice.rs:17` asserts against that. It is a
-    // `debug_assert!`, so the two profiles differ, as the `%` shorthand once
-    // did: a debug build contains the panic and refuses the document, and a
-    // release build — the shipped one — renders it and reports the attribute.
-    // Either way the call returns.
-    for source in [
-        "= Café {version}",
-        "# \u{24c}p{5}",
-        "= \u{65e5}\u{672c}\u{8a9e} {x}",
+    // made 0.31.3 build the missing-attribute warning's location from an
+    // out-of-range span, and `span/slice.rs:17` asserted against that: a debug
+    // build refused the document, and a release build rendered it with the
+    // warning at an empty span. 0.32.0 fixed it (asciidoc-parser#1479), so the
+    // two profiles agree again, and the report points at the reference.
+    for (source, name, column) in [
+        ("= Café {version}", "version", 8),
+        ("# \u{24c}p{5}", "5", 5),
+        ("= \u{65e5}\u{672c}\u{8a9e} {x}", "x", 7),
+        ("= Résumé for {who}", "who", 14),
     ] {
-        let outcome = parse(source);
+        let outcome = parse(source)
+            .unwrap_or_else(|error| panic!("{source:?} must render in every profile: {error}"));
 
-        if cfg!(debug_assertions) {
-            let error = outcome.expect_err("a debug build contains the assertion");
-            assert!(
-                error.to_string().contains("panicked"),
-                "the refusal must say how it failed, got: {error}"
-            );
-        } else {
-            let outcome = outcome.expect("a release build renders the document");
-            assert!(
-                outcome
-                    .skipped
-                    .iter()
-                    .any(|skipped| skipped.construct.contains("not set")),
-                "the unset attribute is still reported: {:?}",
-                outcome.skipped
-            );
-        }
+        let construct = format!("reference to attribute {name:?}, which is not set");
+        let reported: Vec<_> = outcome
+            .skipped
+            .iter()
+            .filter(|skipped| skipped.construct == construct)
+            .map(|skipped| (skipped.location.line, skipped.location.column))
+            .collect();
+        assert_eq!(
+            reported,
+            [(1, column)],
+            "for {source:?}, the reference is reported where it is: {:?}",
+            outcome.skipped
+        );
     }
 }
 
@@ -705,14 +702,11 @@ fn with_entries(count: usize) -> String {
 }
 
 #[test]
-fn a_document_with_more_than_2000_attribute_entries_is_refused() {
-    let reason = refusal_of(&with_entries(2_001));
-    assert!(reason.contains("2000 attribute entries"), "{reason}");
-}
-
-#[test]
-fn a_document_with_2000_attribute_entries_is_parsed() {
-    assert!(parse(&with_entries(2_000)).is_ok());
+fn a_document_with_many_attribute_entries_is_parsed() {
+    // A limit of 2,000 once guarded the memory of asciidoc-parser 0.31.3,
+    // which grew with the entries after paragraphs (asciidoc-parser#1463):
+    // 4,000 took 1.58 GB. 0.32.0 fixed it, and the limit went with it.
+    assert!(parse(&with_entries(4_000)).is_ok());
 }
 
 #[test]
@@ -804,7 +798,7 @@ fn code_of_every_kind_with_braces_renders() {
 }
 
 #[test]
-fn entry_lines_that_are_not_entries_are_not_counted() {
+fn entry_lines_in_code_comments_and_left_out_conditionals_render() {
     let mut source = String::from("= T\n\n");
     for entry in 0..1_100 {
         source.push_str(&listing(

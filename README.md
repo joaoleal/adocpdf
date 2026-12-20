@@ -211,15 +211,16 @@ what it misses:
   Under 0.29 it found three non-terminating inputs — a vertical tab or form
   feed, and a carriage return followed by whitespace that is not a line feed —
   and two panics, one of them an inline `image:` or `icon:` macro written with
-  no target. All five are fixed in 0.31.3, which this workspace pins, and their
-  reproducers stay as permanent tests that the documents render. Panic
+  no target. All five are fixed in 0.31.3. Under 0.31.3 it found a
+  `debug_assert!` tripped by a title with non-ASCII text before an unset
+  attribute, fixed in 0.32.0, which this workspace pins. Every reproducer stays
+  as a permanent test that the document renders. Panic
   containment at the parse call stays too, for whatever upstream fails on next.
 
   The job tolerates what that containment already covers, and the reason is
   worth knowing: `libfuzzer-sys` aborts before unwinding, so the guard that
   contains a panic never runs under the fuzzer. `fuzz/known-crashes.toml`
-  records each tolerated defect with its reason — today one `debug_assert!` in
-  0.31.3, which a release build compiles out — and
+  records each tolerated defect with its reason — today none — and
   `scripts/ci/known-crashes.sh` fails on any crash not recorded there, matching
   by the location the panic reports rather than by input bytes. A test on the
   pinned toolchain asserts every entry is still refused, so an entry cannot

@@ -1,0 +1,47 @@
+--- 23 lines of preamble.expected ---
+#terms(separator: [], indent: 0pt, hanging-indent: 0pt, spacing: 0pt,
+terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "a 1"))), v(3.75pt) + pad(left: 15pt, [
+#par("First.")
+#v(12.75pt)
+])),
+terms.item(block(sticky: true, par(justify: false, text(weight: "bold", "b 2"))), v(3.75pt) + pad(left: 15pt, [
+#par("Second.")
+])),
+)
+#v(12.75pt, weak: true)
+#par("After the terms, 3.")
+#v(12.75pt, weak: true)
+#list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
+list.item([
+#par("item")
+#v(12.75pt, weak: true)
+#block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "T 1")))
+#v(4.7125pt, weak: true)
+#par("Body.")
+]),
+)
+#v(12.75pt, weak: true)
+#par("After the title, 2.")
+#v(12.75pt, weak: true)
+#list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
+list.item([
+#par("item")
+]),
+)
+#v(12.75pt, weak: true)
+#par("b 2")
+#v(12.75pt, weak: true)
+#list(marker-align: top, marker: box(width: 0pt, place(right + top, dx: 0.5pt, text(font: ("Noto Serif", "DejaVu Sans"), size: 10.5pt, weight: "regular", style: "normal", fill: rgb("#333333"), kerning: true, top-edge: 11.964pt, bottom-edge: -3.066pt, tracking: -0.5pt, "•"))), indent: 11.931pt, body-indent: 6.069pt, spacing: 0pt,
+list.item([
+#par("item")
+#v(12.75pt, weak: true)
+#block(width: 100%, sticky: true, par(leading: 0.7125pt, justify: false, text(size: 9.975pt, style: "italic", top-edge: 11.3658pt, bottom-edge: -2.9127pt, "T " + "[1]")))
+#v(4.7125pt, weak: true)
+#par("b " + "[2]")
+]),
+)
+
+--- skipped ---
+id "id-1" at 15:1
+footnote at 20:1
+footnote at 20:1

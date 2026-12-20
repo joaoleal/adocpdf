@@ -1,10 +1,8 @@
 use asciidoc_parser::Parser;
-use asciidoc_parser::blocks::{Block, FindBlocks};
 use proptest::prelude::*;
 
 use super::*;
 use crate::parser::{baseline_value, new_parser};
-use adocpdf_domain::limits::DocumentLimits;
 use adocpdf_domain::ports::Date;
 
 fn parser() -> Parser {
@@ -91,20 +89,27 @@ fn a_value_continued_on_later_lines_is_as_long_as_all_of_them() {
 fn a_verbatim_block_adds_nothing_unless_it_names_its_substitutions() {
     let a = ":a: vvvvvvvvvv\n\n";
     for delimiter in ["----", "....", "////", "++++", "```"] {
-        let plain = format!("{a}{delimiter}\n{{a}}\n:e: x\n{delimiter}\n");
-        assert_eq!(
-            counted(&plain),
-            Count {
-                entries: 1,
-                referred: 0
-            },
-            "{delimiter}"
-        );
+        let plain = format!("{a}{delimiter}\n{{a}}\n{delimiter}\n");
+        assert_eq!(counted(&plain), Count { referred: 0 }, "{delimiter}");
     }
     let subs = format!("{a}[subs=attributes+]\n----\n{{a}}\n----\n");
     assert_eq!(counted(&subs).referred, 7);
     let comment = format!("{a}[subs=attributes+]\n////\n{{a}}\n////\n");
     assert_eq!(counted(&comment).referred, 0);
+}
+
+/// What the line `{zz}` adds to a document, where `zz` is ten characters.
+///
+/// `zz` is defined before the sample, not after it: a sample that leaves a
+/// conditional or a block open would otherwise leave the definition out
+/// too, and the reference would add nothing whether its line was left out
+/// or not.
+fn added_by_reference(source: &str) -> usize {
+    let referred = |line: &str| {
+        let source = format!(":zz: vvvvvvvvvv\n\n{}", source.replace(":e: x", line));
+        counted(&source).referred
+    };
+    referred("{zz}").saturating_sub(referred("x"))
 }
 
 #[test]
@@ -116,16 +121,19 @@ fn a_delimiter_where_the_parser_could_be_in_a_paragraph_leaves_nothing_out() {
         "|===\n\n----\n:e: x\n----\n",
         "\n----\n:e: x\n",
     ] {
-        assert!(counted(source).entries >= 1, "{source:?}");
+        assert!(added_by_reference(source) >= 6, "{source:?}");
     }
-    assert_eq!(counted(".Title\n[source]\n----\n:e: x\n----\n").entries, 0);
+    assert_eq!(
+        added_by_reference(".Title\n[source]\n----\n:e: x\n----\n"),
+        0
+    );
 }
 
 #[test]
 fn a_conditional_leaves_lines_out_only_when_it_certainly_does() {
-    // Whether the entry `:e: x` under the conditional is left out.
-    let left_out =
-        |source: &str| counted(source).entries == counted(&source.replace(":e: x", "x")).entries;
+    // Whether the line `:e: x` under the conditional is left out, told by
+    // whether a reference in its place adds anything.
+    let left_out = |source: &str| added_by_reference(source) == 0;
     for source in [
         "ifdef::never[]\n:e: x\nendif::[]\n",
         "ifndef::backend-pdf[]\n:e: x\nendif::[]\n",
@@ -145,27 +153,10 @@ fn a_conditional_leaves_lines_out_only_when_it_certainly_does() {
         "ifdef::backend-pdf[:e: x]\n",
         "////\nifdef::never[]\n////\n:e: x\nendif::[]\n",
         "ifdef::never[]  \n:e: x\nendif::[]\n",
+        "ifndef::never[]\n:e: x\n",
     ] {
         assert!(!left_out(source), "{source:?}");
     }
-}
-
-#[test]
-fn entries_are_counted_up_to_the_limit() {
-    let source = ":a: b\n".repeat(MOST_ENTRIES + 1);
-    let none = |_: &str| None;
-    assert_eq!(
-        judge(&source, &none, DocumentLimits::default().reference_estimate),
-        Err(TooCostly::Entries(MOST_ENTRIES + 1))
-    );
-    assert_eq!(
-        judge(
-            &":a: b\n".repeat(MOST_ENTRIES),
-            &none,
-            DocumentLimits::default().reference_estimate
-        ),
-        Ok(0)
-    );
 }
 
 #[test]
@@ -258,17 +249,6 @@ const LINE_PIECES: [&str; 30] = [
     "== Section {big}",
 ];
 
-/// The attribute entries the parser read in a document, wherever they are.
-fn entries_read(source: &str) -> usize {
-    let mut parser = parser();
-    let parsed = parser.parse(source);
-    let in_body = parsed
-        .descendant_blocks()
-        .filter(|block| matches!(block, Block::DocumentAttribute(_)))
-        .count();
-    parsed.header().attributes().count() + in_body
-}
-
 /// How many times the parser put the value of `big` in a document's text.
 fn replaced(source: &str) -> usize {
     let mut parser = parser();
@@ -292,7 +272,6 @@ proptest! {
         let source = format!(":big: {BIG}\n\n{}\n", pieces.join("\n"));
         let count = counted(&source);
 
-        prop_assert!(count.entries >= entries_read(&source), "{source}");
         let each = BIG.len() - "{big}".len();
         prop_assert!(count.referred >= replaced(&source) * each, "{source}");
     }

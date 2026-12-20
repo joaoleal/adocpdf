@@ -92,6 +92,29 @@ fn counters_go_on_after_an_attached_paragraph() {
 }
 
 #[test]
+fn a_counter_is_counted_once_where_a_list_looks_ahead() {
+    // asciidoc-parser 0.31.3 read these more than once while looking ahead in
+    // the list, and printed `a 2`, `b 6`, `z 7`; `T 2`, `z 3`.
+    for (source, expected) in [
+        ("a $:: x\nb $:: y\n\nz $\n", "::(a 1: x, b 2: y) z 3"),
+        ("* a\n+\n.T $\nBody.\n\nz $\n", "*(a \"T 1\" Body.) z 2"),
+    ] {
+        let source = source.replace('$', "{counter:n}");
+        assert_eq!(outline(&source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn a_footnote_in_an_attached_title_is_numbered_once() {
+    // asciidoc-parser 0.31.3 registered the title's footnote more than once,
+    // and printed `T [2]`, `b [3]`.
+    assert_outlines(&[(
+        "* a\n+\n.T footnote:[one]\nb footnote:[two]\n",
+        "*(a \"T [1]\" b [2])",
+    )]);
+}
+
+#[test]
 fn footnotes_go_on_after_an_attached_paragraph() {
     assert_outlines(&[
         (

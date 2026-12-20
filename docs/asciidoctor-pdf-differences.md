@@ -394,6 +394,24 @@ a
 - **Approved:** 2026-12-17. **Test:**
   `an_attribute_in_an_attribution_prints_the_character_it_names`
 
+### A counter in a block's attribute line
+
+```asciidoc
+[#req-{counter:req}]
+Requirement {req}: log in.
+
+[#req-{counter:req}]
+Requirement {req}: log out.
+```
+
+- **Asciidoctor PDF:** anchors `req-1` and `req-2`, and `Requirement 1: log
+  in.`, `Requirement 1: log out.`
+- **Ours:** anchors `req-1` and `req-2`, and `Requirement 1: log in.`,
+  `Requirement 2: log out.`
+- **Why:** the reference prints the same number twice.
+- **Approved:** 2026-12-19. **Test:**
+  `a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text`
+
 ### `{cxx}` is known
 
 ```asciidoc
@@ -948,12 +966,6 @@ extends: [default, ./a.yml !important, ./a.yml !important, ...]
   `font-faces` counts, when the themes are loaded, the four styles of every
   family a theme sets text in or falls back on, and the last resort. A theme
   can be refused for faces its document would not have used.
-
-  One limit cannot be set: a document with more than 2,000 lines of the form
-  of an attribute entry is refused, naming the limit. It guards the memory of
-  asciidoc-parser 0.31.3 (see [Memory with many
-  attributes](#memory-with-many-attributes)), and the upgrade to 0.32.0,
-  which fixes that, removes it.
 - **Why:** without them, a document or a theme of a few kilobytes could
   make a render take minutes or gigabytes. Measured: 31 `!important` copies
   of a large file took 56 seconds; a theme file of 100 KB stood for 4.8 GB
@@ -988,9 +1000,7 @@ extends: [default, ./a.yml !important, ./a.yml !important, ...]
   `a_theme_falls_back_on_at_most_16_families_the_first_it_names`,
   `a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused`,
   `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`,
-  `code_of_every_kind_with_braces_renders`,
-  `a_document_with_more_than_2000_attribute_entries_is_refused`,
-  `entry_lines_that_are_not_entries_are_not_counted`
+  `code_of_every_kind_with_braces_renders`
 
 ### The fallback fonts are not in the WASM module
 
@@ -1130,36 +1140,6 @@ pattern with no overlap, and print the same. **Test:**
 None of these is an accepted difference. Each is to be fixed, here or in the
 parser.
 
-### Counted too often by the parser
-
-Tracked in [#55](https://github.com/joaoleal/adocpdf/issues/55), and upstream
-in
-[asciidoc-parser#1497](https://github.com/asciidoc-rs/asciidoc-parser/issues/1497).
-The parser evaluates some text of a list more than once.
-
-| Source | Asciidoctor PDF | Ours |
-|---|---|---|
-| `a {counter:n}:: b {counter:n}` | `a 1`, `b 2` | `a 2`, `b 3` |
-| `* a`, `+`, `.T {counter:n}`, `b {counter:n}` | `T 1`, `b 2` | `T 2`, `b 3` |
-| `* a`, blank line, `[#id-{counter:n}]`, `b {counter:n}` | `b 1` | `b 3` |
-| `* a`, `+`, `.T footnote:[one]`, `b footnote:[two]` | `T [1]`, `b [2]` | `T [2]`, `b [3]` |
-
-A counter in the term of a description list is always affected. In a block
-title or a block's attribute list, a counter or a footnote is affected only if
-the block is inside a list or right after one. Footnotes in terms are right.
-
-### Memory with many attributes
-
-Tracked upstream in
-[asciidoc-parser#1463](https://github.com/asciidoc-rs/asciidoc-parser/issues/1463);
-there is no issue of ours. The memory grows with the number of attributes times
-the number of attribute entries in the body that follow a paragraph. 2000 such
-entries take about 400 MB. Entries in the header, or one after another, cost
-little. A document with conditionals is parsed more than once, one after
-another, and can need more for the first. A document with more than 2,000
-lines of the form of an entry is refused; see
-[A render's limits can be configured](#a-renders-limits-can-be-configured).
-
 ### Deeply nested documents
 
 No issue yet. A document with 32 blocks or lists inside one another gives no
@@ -1286,17 +1266,6 @@ Planned in the change `match-remaining-text-differences`, which follows this one
 
 - **Asciidoctor PDF:** `&hellip;`
 - **Ours:** `\&hellip;`
-- **To do:** match Asciidoctor PDF.
-
-#### An escaped reference in the attribution of a quoted paragraph
-
-```asciidoc
-"a"
--- Ann \&#167; B
-```
-
-- **Asciidoctor PDF:** `Ann &#167; B`
-- **Ours:** `Ann § B`
 - **To do:** match Asciidoctor PDF.
 
 #### `&nbsp;` in an attribution

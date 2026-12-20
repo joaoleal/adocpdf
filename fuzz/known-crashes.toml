@@ -25,13 +25,11 @@
 # `\t`, `\r`, `\\` and `\uNNNN` — because this really is TOML and the gate's
 # `taplo` job parses it.
 
-# The two defects this file held under asciidoc-parser 0.29 — an inline image
-# macro with no target, and a `debug_assert!` on `%` shorthands in a block
-# attribute list — were both fixed in 0.31.3, and their entries went with the
-# upgrade, as the paragraph above says they must. The entry below was found by
-# the fuzz run that verified that upgrade.
-
-[span_slice_debug_assertion]
-location = "asciidoc-parser-0.31.3/src/span/slice.rs:17"
-sample = "= Café {version}"
-reason = "A debug_assert! that a span's subrange is in bounds. A document title holding non-ASCII text before an unset attribute reference, with attribute-missing=warn, builds the warning's location from an out-of-range span. It fires in a debug build and is compiled out of a release one, where the span falls back to empty and the document renders - so the shipped binary is unaffected, and a debug build refuses the document through contain. Reported upstream as asciidoc-rs/asciidoc-parser#1479."
+# Nothing is recorded. The two defects this file held under asciidoc-parser
+# 0.29 - an inline image macro with no target, and a `debug_assert!` on `%`
+# shorthands in a block attribute list - were fixed in 0.31.3. The one the
+# fuzz run that verified 0.31.3 found, a `debug_assert!` in `span/slice.rs`
+# tripped by a document title with non-ASCII text before an unset attribute
+# reference (asciidoc-rs/asciidoc-parser#1479), was fixed in 0.32.0. Each
+# entry went with the upgrade that fixed it, as the paragraph above says it
+# must.

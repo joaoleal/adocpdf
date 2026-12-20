@@ -384,14 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn the_attribute_entries_cannot_be_set() {
-        assert!(matches!(
-            one("attribute-entries", "3000"),
-            Err(LimitError::Unknown { .. })
-        ));
-    }
-
-    #[test]
     fn a_name_given_twice_is_refused_even_with_the_same_value() {
         for second in ["20", "10"] {
             let given = [
