@@ -201,7 +201,7 @@
       ends. 18 of 18 jobs pass; line coverage 97.34%. The properties pass
       at 50,000 cases.
 
-- [ ] 7.8 Find the line an index term or an anchor stands on without
+- [x] 7.8 Find the line an index term or an anchor stands on without
       reading back over the text before it. 7.7 counted the line endings in
       everything written so far at each one, so a `[subs=+macros]` listing
       of many `[[a]]` or `(((t)))` lines took time quadratic in its length,
@@ -213,6 +213,13 @@
       breaks and trailing whitespace; the existing blank-ends tests
       unchanged; the gate, and `PROPTEST_CASES=50000 cargo test -p
       adocpdf-asciidoc --lib properties::`.
+      *Outcome:* 20,000 lines of `[[a]]` took 10.6 s in a debug build;
+      both listings now take 0.29 s together. The pending text keeps its
+      own count, and the builder counts what it commits. The test-only
+      recount agrees on the examples and at 50,000 cases. A hard break in
+      verbatim text writes a line ending before the typed one, so the
+      line after it is two on; that is how it was before, and was left.
+      18 of 18 jobs pass; line coverage 98.01%.
 
 ## Workflow follow-up
 
