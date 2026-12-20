@@ -221,6 +221,22 @@
       line after it is two on; that is how it was before, and was left.
       18 of 18 jobs pass; line coverage 98.01%.
 
+- [ ] 7.9 Draw a listing whose only line held an index term or an anchor
+      as one line, not as an empty box (design §10, "A block of one empty
+      line"). Its content is the empty string, as an empty listing's is,
+      so the model carries whether the block holds a line at all, set by
+      the parser when the trim keeps one, and the emitter's last-line
+      rule reads it, in the fitted path too. Write the failing tests
+      first: the parser reports one line for `(((term)))` and `[[x]]`
+      alone and none for an empty listing; a listing holding only either
+      takes a line's height, fitted or not, and an empty listing does not
+      move. *Verified by:* those tests; box heights at 60 dpi against
+      Asciidoctor PDF 2.3.24 for `(((term)))` alone, `[[x]]` alone,
+      `(((a)))` and `(((b)))` on two lines, and an empty listing, and the
+      same text from `pdftotext`; the corpus byte-identical; the gate,
+      and `PROPTEST_CASES=50000 cargo test -p adocpdf-asciidoc --lib
+      properties::`.
+
 ## Workflow follow-up
 
 - Archive `settle-the-default-look-review` before this change: the

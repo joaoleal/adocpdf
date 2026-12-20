@@ -296,6 +296,17 @@ it when it is empty, so it takes a line's height as any other line does.
 The rule is only written so for content that ends with a newline; every
 other block's markup is unchanged.
 
+**A block of one empty line.** A listing whose only line held an index
+term or an anchor keeps that line, and its content is the empty string:
+one empty line and no line at all are written the same. Asciidoctor PDF
+draws a box one line tall; we drew an empty one. The fact is in the
+trim, which knows whether it kept a line, so it goes into the model
+there: `Verbatim` records that its empty content is one line, and says
+whether it holds any line. A character standing in for the line would
+be content the author did not write. The emitter's last-line rule
+treats empty content that holds a line as it treats content ending in a
+newline; an empty listing holds none, and its markup is unchanged.
+
 **Checking the page.** The corpus and the existing tests are run on 0.33.0.
 A difference is compared with Asciidoctor PDF 2.3.24 on the same input. A
 difference that moves to the reference is committed on its own with its
