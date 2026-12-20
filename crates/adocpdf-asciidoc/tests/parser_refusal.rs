@@ -702,14 +702,11 @@ fn with_entries(count: usize) -> String {
 }
 
 #[test]
-fn a_document_with_more_than_2000_attribute_entries_is_refused() {
-    let reason = refusal_of(&with_entries(2_001));
-    assert!(reason.contains("2000 attribute entries"), "{reason}");
-}
-
-#[test]
-fn a_document_with_2000_attribute_entries_is_parsed() {
-    assert!(parse(&with_entries(2_000)).is_ok());
+fn a_document_with_many_attribute_entries_is_parsed() {
+    // A limit of 2,000 once guarded the memory of asciidoc-parser 0.31.3,
+    // which grew with the entries after paragraphs (asciidoc-parser#1463):
+    // 4,000 took 1.58 GB. 0.32.0 fixed it, and the limit went with it.
+    assert!(parse(&with_entries(4_000)).is_ok());
 }
 
 #[test]
@@ -801,7 +798,7 @@ fn code_of_every_kind_with_braces_renders() {
 }
 
 #[test]
-fn entry_lines_that_are_not_entries_are_not_counted() {
+fn entry_lines_in_code_comments_and_left_out_conditionals_render() {
     let mut source = String::from("= T\n\n");
     for entry in 0..1_100 {
         source.push_str(&listing(

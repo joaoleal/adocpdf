@@ -1,27 +1,19 @@
 //! What a document would cost to parse, judged from its lines before it is.
 //!
-//! The parser keeps every attribute reference it replaces as text, and its
-//! memory grows with the attribute entries in the body (asciidoc-parser#1463),
-//! so a short document can cost gigabytes before the mapper sees a block. The
-//! parser has no hook to count or stop either, so both are judged here from
-//! the lines alone.
+//! The parser keeps every attribute reference it replaces as text, so a short
+//! document can cost gigabytes before the mapper sees a block. The parser has
+//! no hook to count or stop that, so it is judged here from the lines alone.
 //!
 //! The judgement must never count less than the parser takes, or the bound is
-//! gone, and must not refuse a document for braces or entry lines that only
-//! quote code. So it counts a reference only by what its name could be set
-//! to, and an entry or a reference only where the parser could read one. It
+//! gone, and must not refuse a document for braces that only quote code. So
+//! it counts a reference only by what its name could be set to, and only
+//! where the parser could replace it. It
 //! follows the parser's preprocessor exactly, and its blocks as far as lines
 //! show them; where it could part from the parser, it stops leaving anything
 //! out and counts every line at the most it could cost. A property test holds
 //! it to never counting less than the parser.
 
 use std::collections::{BTreeMap, BTreeSet};
-
-/// How many attribute entries a document may have.
-///
-/// The parser's memory grows with the attributes defined times the entries
-/// after a block: 2,000 take about 400 MB.
-pub(crate) const MOST_ENTRIES: usize = 2_000;
 
 /// The longest value the parser gives an attribute from an entry in its secure
 /// mode, as Asciidoctor does: `max-attribute-value-size`.
@@ -57,8 +49,6 @@ const HEADER_NAMES: [&str; 11] = [
 /// Why a document costs too much to parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TooCostly {
-    /// More than [`MOST_ENTRIES`] attribute entries.
-    Entries(usize),
     /// Its references could add more than the limit `reference-estimate`.
     Referred,
 }
@@ -66,9 +56,6 @@ pub(crate) enum TooCostly {
 /// What a document could cost, counted from its lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Count {
-    /// The attribute entries the parser could read, each as often as it
-    /// could read it.
-    pub(crate) entries: usize,
     /// The bytes that references could add to the text.
     pub(crate) referred: usize,
 }
@@ -82,18 +69,15 @@ pub(crate) type Baseline<'b> = &'b dyn Fn(&str) -> Option<usize>;
 ///
 /// # Errors
 ///
-/// [`TooCostly`] naming the first limit the document passes: the fixed one
-/// of entries, or `most_referred`, the bytes of text references may add,
-/// which the parser holds about three bytes for each.
+/// [`TooCostly`] when the document passes `most_referred`, the bytes of text
+/// references may add, which the parser holds about three bytes for each.
 pub(crate) fn judge(
     source: &str,
     baseline: Baseline<'_>,
     most_referred: usize,
 ) -> Result<usize, TooCostly> {
     let count = count(source, baseline);
-    if count.entries > MOST_ENTRIES {
-        Err(TooCostly::Entries(count.entries))
-    } else if count.referred > most_referred {
+    if count.referred > most_referred {
         Err(TooCostly::Referred)
     } else {
         Ok(count.referred)
@@ -530,16 +514,15 @@ impl<'s> Scan<'s> {
         self.count
     }
 
-    /// Counts a line as what it could be wherever it is: an entry read in a
-    /// cell, or text kept as often as a heading's in a cell.
+    /// Counts a line as what it could be wherever it is: text kept as often as
+    /// a heading's in a cell. An entry adds nothing here; what its value adds
+    /// is counted with what the name could stand for.
     fn anywhere(&mut self, line: &str, names: &Names<'_>) {
         // A conditional on one line may stand for what is in its brackets.
         let line = directive(line)
             .filter(|directive| directive.keyword != "ifeval" && !directive.content.is_empty())
             .map_or(line, |directive| directive.content);
-        if entry(line).is_some() {
-            self.count.entries += CELL_COPIES;
-        } else {
+        if entry(line).is_none() {
             let grown = names
                 .growth(line)
                 .saturating_mul(HEADING_COPIES * CELL_COPIES);
@@ -606,7 +589,6 @@ impl<'s> Scan<'s> {
         let in_table = if self.table.is_some() { CELL_COPIES } else { 1 };
         if entry(line).is_some() {
             // What its value adds is counted with what the name could stand for.
-            self.count.entries += in_table;
             self.at_start = false;
             return;
         }

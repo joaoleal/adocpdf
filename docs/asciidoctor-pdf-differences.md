@@ -966,12 +966,6 @@ extends: [default, ./a.yml !important, ./a.yml !important, ...]
   `font-faces` counts, when the themes are loaded, the four styles of every
   family a theme sets text in or falls back on, and the last resort. A theme
   can be refused for faces its document would not have used.
-
-  One limit cannot be set: a document with more than 2,000 lines of the form
-  of an attribute entry is refused, naming the limit. It guards the memory of
-  asciidoc-parser 0.31.3 (see [Memory with many
-  attributes](#memory-with-many-attributes)), and the upgrade to 0.32.0,
-  which fixes that, removes it.
 - **Why:** without them, a document or a theme of a few kilobytes could
   make a render take minutes or gigabytes. Measured: 31 `!important` copies
   of a large file took 56 seconds; a theme file of 100 KB stood for 4.8 GB
@@ -1006,9 +1000,7 @@ extends: [default, ./a.yml !important, ./a.yml !important, ...]
   `a_theme_falls_back_on_at_most_16_families_the_first_it_names`,
   `a_document_whose_references_outgrow_its_source_by_a_mebibyte_is_refused`,
   `a_document_whose_references_could_stand_for_16_mib_is_refused_unparsed`,
-  `code_of_every_kind_with_braces_renders`,
-  `a_document_with_more_than_2000_attribute_entries_is_refused`,
-  `entry_lines_that_are_not_entries_are_not_counted`
+  `code_of_every_kind_with_braces_renders`
 
 ### The fallback fonts are not in the WASM module
 

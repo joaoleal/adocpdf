@@ -392,10 +392,6 @@ fn refuse_costly(
     let baseline = |name: &str| baseline_value(&parser, name);
     let reason = match cost::judge(source, &baseline, most_referred) {
         Ok(referred) => return Ok(referred),
-        Err(TooCostly::Entries(entries)) => format!(
-            "it has more than {} attribute entries ({entries})",
-            cost::MOST_ENTRIES
-        ),
         Err(TooCostly::Referred) => format!(
             "its attribute references could stand for more than {} of text; {}",
             size(u64::try_from(most_referred).unwrap_or(u64::MAX)),

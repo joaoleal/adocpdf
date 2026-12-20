@@ -54,8 +54,10 @@
       renderer tests stay, renamed to say so, and a new test reads each
       construct in an attribution against the same line as a paragraph. The
       corpus shows formatting kept, the escape literal and the anchor
-      reported. Emphasis in the italic attribution line now sets upright,
-      which is listed under "Not decided yet". Properties pass at 50,000
+      reported. Before the rebase onto the default look, emphasis in the
+      italic attribution line set upright and was listed under "Not decided
+      yet"; on main the line is upright and emphasis is italic, as in
+      Asciidoctor PDF (design §9). Properties pass at 50,000
       cases in debug and release.
 - [x] 3.2 Read inline roles from `Styled::roles` (design §5). *Verified by:*
       `a_role_is_read_however_the_author_spells_it` and the other role tests
@@ -105,12 +107,26 @@
       upgrade-asciidoc-parser-0-32 --strict`. *Verified by:* it reports the
       change valid.
 
+## 6. After the rebase onto main
+
+- [x] 6.1 Rebase onto main (`e4d4a0e`, the default look). Re-record the two
+      corpus documents of 1.1 on 0.31.3 with main's look, so each later
+      commit shows only what the upgrade changes. *Verified by:* the corpus
+      passes at each commit that touches it.
+- [x] 6.2 Remove the attribute-entries limit (2,000 entries), which the user
+      approved on 2026-12-19 (design §8), with its tests and docs. *Verified
+      by:* `cargo test -p adocpdf-asciidoc -p adocpdf-adapters`, and the 21
+      `--limit` names unchanged.
+- [x] 6.3 Check the attribution and the counter in a block's attribute line
+      on main's look. *Verified by:* the corpus and
+      `a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text`.
+- [x] 6.4 Run `scripts/ci/gate.sh`. *Verified by:* all 18 jobs pass.
+      *Outcome:* 18 of 18 pass; line coverage 97.98%.
+
 ## Workflow follow-up
 
-- After rebasing onto the look branch, remove the attribute-entries limit
-  (2,000 entries). 0.32.0 fixed the memory it guarded against (upstream
-  #1463), and the user approved removing it on 2026-12-19. It lives only on
-  that branch, so it is not touched here.
+- Archive `settle-the-default-look-review` before this change: the
+  `document-rendering` delta modifies and removes requirements it adds.
 
 - Run the fuzz target on nightly when available:
   `cargo +nightly fuzz run parse_plan_emit -- -max_total_time=300

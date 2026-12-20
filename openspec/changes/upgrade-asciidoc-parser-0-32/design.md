@@ -175,6 +175,37 @@ print the same number twice. It moves from the open problems to "Kept on
 purpose", pinned by
 `a_counter_in_a_block_attribute_line_advances_once_for_the_block_and_its_text`.
 
+### 8. The attribute-entry limit goes
+
+`settle-the-default-look-review` refused a document with more than 2,000
+attribute entries, judged from its lines before parsing (`cost.rs`), because
+0.31.3's memory grew with the attributes defined times the entries after a
+block: 4,000 entries after paragraphs took 1.58 GB. 0.32.0 shares the
+attribute tables (#1463): 2,000 such entries take 9.8 MB and 10,000 take 29
+MB. The user approved removing the limit on 2026-12-19.
+
+`MOST_ENTRIES`, `TooCostly::Entries` and the refusal message go, and so
+does the count of entries in `cost::Count`, which nothing else read. The
+tests that used that count to see which lines the preprocessor leaves out now
+use what a reference in the same place adds, which tells the same thing. The
+limit was never a `--limit` name, so the list of 21 names is unchanged; the
+adapter test that checked `attribute-entries` could not be set goes with it.
+`a_document_with_many_attribute_entries_is_parsed` parses 4,000 entries after
+paragraphs, and the test of entry lines in code, comments and left-out
+conditionals keeps its document under a new name,
+`entry_lines_in_code_comments_and_left_out_conditionals_render`.
+
+The two requirements this changes were added by
+`settle-the-default-look-review`, which is not archived yet. That change must
+be archived first; `validate` says so as information.
+
+### 9. The attribution line after the default look
+
+On main, after `match-default-blocks`, an attribution is set in the cite
+style (9 pt, grey, upright), no longer in italic. So emphasis in it is italic
+and strong is bold, as in Asciidoctor PDF, and the upright emphasis that was
+listed under "Not decided yet" before the rebase is gone.
+
 ### Dependency direction and the guard
 
 No new crate and no new edge. `asciidoc-parser` stays confined to

@@ -49,7 +49,10 @@ this workspace (design, *What was verified*).
   sections as Asciidoctor PDF does (design §4). Only the reasons given in
   `numbering.rs` and `parser.rs` change.
 - **Memory with many attributes (#1463)** leaves the open problems: 2,000
-  entries after paragraphs take about 10 MB rather than about 400 MB.
+  entries after paragraphs take about 10 MB rather than about 400 MB. The
+  limit of 2,000 attribute entries a document may have, which guarded that
+  memory, is removed, as the user approved on 2026-12-19. The other limits
+  are unchanged.
 - Every `match` on an upstream enum that 0.32.0 marks `#[non_exhaustive]` gains
   a wildcard arm. An inline node kind added upstream is reported and its source
   text kept, rather than failing to compile (design §2).
@@ -79,6 +82,10 @@ None.
 - `block-constructs`: "What a document counts and defines holds in every list"
   gains scenarios for counters in description-list terms and block titles,
   and footnotes in block titles, inside a list and right after one.
+- `document-rendering`: "What a document stands for is bounded" no longer
+  refuses a document for its attribute entries, and "What is counted before
+  parsing is what the parser takes" no longer counts entries. Both were added
+  by `settle-the-default-look-review`, which is not archived yet.
 
 ## Non-goals
 
@@ -88,10 +95,9 @@ None.
   `tabsize` on verbatim blocks, `nowrap`, and more. Any of them that changes
   what this renderer receives is found by the characterisation corpus and
   recorded, but none is newly honoured here.
-- **Changing limits.** 0.32.0 adds `max-attribute-expansion-size` (64 MiB) and
-  include budgets. This change leaves them at their defaults. The 1 MB
-  attribute-expansion limit and the attribute-entry limit belong to another
-  branch.
+- **Changing other limits.** 0.32.0 adds `max-attribute-expansion-size`
+  (64 MiB) and include budgets. This change leaves them at their defaults,
+  and leaves every `--limit` as it is.
 - **Closing issues.** #41, #42, #45, #53 and #55 are closed by the user, not by
   this change.
 
