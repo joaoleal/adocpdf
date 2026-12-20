@@ -87,6 +87,13 @@ SHALL be measured whole.
 - **THEN** each is counted as wide as the box drawn for it, and the word is
   divided inside the margin
 
+#### Scenario: A first line in capitals
+
+- **WHEN** a theme sets an abstract's first line in capitals, or
+  capitalizes it, and the first word is too wide for the line in that case
+- **THEN** the word is divided inside the margin, and a capitalized word has
+  one capital, at its start
+
 #### Scenario: Characters measured as the engine draws them
 
 - **WHEN** a word holds a character the engine never draws, such as a

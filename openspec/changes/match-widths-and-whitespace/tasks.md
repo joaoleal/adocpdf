@@ -291,4 +291,12 @@ The user decided these on 2026-12-19 (design D11).
       alone, the shaper having composed `é`; measured apart, the mark
       went to the last resort. The shipped families have a face in every
       style, so the test of 7.3 uses a catalog of one regular face.
-- [ ] 7.5 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [ ] 7.5 Measure the first word of a first line with a letter case of
+      its own in that case, so a word too wide only in capitals is
+      divided. Approved by the user on 2026-12-20: Asciidoctor PDF writes
+      a broken page here, `Tw Inf`, and shows nothing past the title.
+      Verified by a test, failing first.
+- [ ] 7.6 Capitalize a divided first word once, as a whole, across its
+      pieces, and not each piece. Approved with 7.5. Verified by a test,
+      failing first.
+- [ ] 7.7 Run `scripts/ci/gate.sh`. Verified by it passing.
