@@ -232,4 +232,5 @@ The user decided these on 2026-12-19 (design D11).
 - [x] 5.2 Record the difference, and add to the open problems that a
       character no typeface has counts as no width, so a word of them
       runs past the margin.
-- [ ] 5.3 Run `scripts/ci/gate.sh`. Verified by it passing.
+- [x] 5.3 Run `scripts/ci/gate.sh`. Verified by it passing.
+      All eighteen jobs passed on 2026-12-20, at 97.41% line coverage.
