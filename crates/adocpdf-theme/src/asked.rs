@@ -24,7 +24,8 @@ pub(crate) fn theme(
     request: &ThemeRequest,
     limits: &ThemeLimits,
 ) -> Result<(Theme, Vec<SkippedConstruct>), DomainError> {
-    let reader = Reader::new(settings).within(limits);
+    let language = request.language.as_ref().map(|asked| asked.value.as_str());
+    let reader = Reader::new(settings).within(limits).speaking(language);
     let plain = model::theme(&reader, &Page::default()).map_err(|error| invalid(name, &error))?;
 
     let (page, mut refused) = read(request);

@@ -589,10 +589,11 @@ base:
   the title and no more. A variable that does not exist, `font-size: $nope`,
   does the same, with a warning that names it.
 - **Ours:** the key is reported with its file and line, and the text is set at
-  the size the default theme gives it, 10.5 points
+  the size the theme it extends gives it: here the default theme, 10.5 points
 - **Why:** a mistake in a theme should be found, not printed as an empty page.
 - **Approved:** 2026-12-17. **Test:**
   `a_value_that_means_nothing_is_named_and_the_theme_keeps_its_own`,
+  `a_value_that_means_nothing_keeps_the_one_the_parent_theme_gave`,
   `what_an_author_s_theme_asks_for_in_vain_is_reported_with_its_place`
 
 ### A language the reference does not know
@@ -604,7 +605,8 @@ base:
 ```
 
 - **Asciidoctor PDF:** stops with `cannot load such file --
-  text/hyphen/language/en_gb` and writes no PDF. So do `pt_BR` and `xx`.
+  text/hyphen/language/en_gb` and writes no PDF. So do `pt_BR` and `xx`, and
+  `hyphens: true` in a document with `:lang: xx`.
 - **Ours:** the key is reported with its file and line, the value inherited
   is kept, which in the default theme divides no word, and the PDF is
   written
@@ -612,7 +614,8 @@ base:
   should be reported, and the rest of the document still printed.
 - **Approved:** 2026-12-19. **Test:**
   `a_language_the_reference_does_not_know_is_reported_and_the_pdf_written`,
-  `a_language_the_reference_does_not_know_is_reported_and_the_inherited_kept`
+  `a_language_the_reference_does_not_know_is_reported_and_the_inherited_kept`,
+  `the_document_s_language_the_reference_does_not_know_is_reported_and_the_pdf_written`
 
 ### Six languages are not divided
 

@@ -893,6 +893,32 @@ fn a_language_the_reference_does_not_know_is_reported_and_the_pdf_written() {
 }
 
 #[test]
+fn the_document_s_language_the_reference_does_not_know_is_reported_and_the_pdf_written() {
+    let project = Project::new()
+        .with(
+            "themes/words-theme.yml",
+            "extends: default\nbase:\n  hyphens: true\n",
+        )
+        .with(
+            "doc.adoc",
+            &format!("= Title\n:lang: xx\n{IN_THEMES}:pdf-theme: words\n\nText.\n"),
+        );
+
+    let rendered = project.render(&[]);
+
+    rendered.succeeded();
+    let report = about_hyphens(&rendered);
+    assert_eq!(report.len(), 1, "{}", rendered.report);
+    for expected in [r#""xx""#, "themes/words-theme.yml line 3"] {
+        assert!(
+            report[0].contains(expected),
+            "{expected}\nin\n{}",
+            report[0]
+        );
+    }
+}
+
+#[test]
 fn a_language_whose_words_are_not_divided_here_is_reported_once() {
     let rendered = hyphenated("id").render(&[]);
 

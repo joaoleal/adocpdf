@@ -50,8 +50,10 @@ wins over what it merges, and one written before it loses.
 
 `base_hyphens` names the language words are divided in, as the reference
 names it: `en_us`, `en_uk`, `de`, `fr` and so on, in any case and with a hyphen
-or an underscore. `true` and `en` mean `en_us`, and `false` divides no word. A
-name the reference does not know is reported and the value inherited kept. In
+or an underscore. `true` means the document's `:lang:`, and `en`, or no
+`:lang:`, means `en_us`; `false` divides no word. A name the reference does
+not know, in the theme or in `:lang:`, is reported and the value inherited
+kept. In
 `eu`, `ga`, `hsb`, `ia`, `id` and `ms` no word is divided, and that is reported.
 
 ## Fonts

@@ -48,17 +48,7 @@ pub(crate) fn theme(reader: &Reader<'_>, asked: &Page) -> Result<Theme, InvalidP
         .alignment
         .or_else(|| reader.alignment("base_text_align"))
         .unwrap_or(Alignment::Left);
-    typography.hyphenation = match reader.read("base_hyphens", hyphenation) {
-        Some(Hyphens::In(tag)) => Some(tag),
-        Some(Hyphens::Undivided(name)) => {
-            reader.note(
-                "base_hyphens",
-                format!("{name:?}, a language whose words are not divided here"),
-            );
-            None
-        }
-        Some(Hyphens::Not) | None => None,
-    };
+    typography.hyphenation = hyphens(reader);
 
     Ok(Theme::new(geometry(reader, asked, &plain)?, typography)
         .with_background(page_color(reader, "page_background_color"))
@@ -131,6 +121,8 @@ enum Hyphens {
     Not,
     /// In a language the engine has no patterns for, by the reference's name.
     Undivided(&'static str),
+    /// In the document's language, as it wrote it, which is not known.
+    Unknown(String),
 }
 
 /// The languages of `text-hyphen` 1.5.0, which the reference divides words
@@ -175,26 +167,60 @@ const LANGUAGES: [(&str, Option<&str>); 36] = [
     ("sv", Some("sv")),
 ];
 
+/// The language words are divided in, and the report of a language in
+/// which they are not.
+fn hyphens(reader: &Reader<'_>) -> Option<LanguageTag> {
+    const KEY: &str = "base_hyphens";
+    let read = |value: &Value| hyphenation(value, reader.language());
+    match reader.read(KEY, read)? {
+        Hyphens::In(tag) => Some(tag),
+        Hyphens::Not => None,
+        Hyphens::Undivided(name) => {
+            reader.note(
+                KEY,
+                format!("{name:?}, a language whose words are not divided here"),
+            );
+            None
+        }
+        Hyphens::Unknown(language) => {
+            reader.note(
+                KEY,
+                format!("set to take the document's language, {language:?}, which is not known"),
+            );
+            reader
+                .inherited(KEY, |value| match read(value)? {
+                    Hyphens::In(tag) => Some(Some(tag)),
+                    Hyphens::Not | Hyphens::Undivided(_) => Some(None),
+                    Hyphens::Unknown(_) => None,
+                })
+                .flatten()
+        }
+    }
+}
+
 /// The language words are divided in, read as the reference reads it: text
-/// in any case, with a hyphen for an underscore, and `en`, nothing or any
-/// value but text and `false` for `en_us`. A name `text-hyphen` does not
-/// have is none, as the reference stops there.
-fn hyphenation(value: &Value) -> Option<Hyphens> {
-    let name = match value {
+/// in any case, with a hyphen for an underscore. `true`, empty text and any
+/// value but text and `false` are the document's `language`, and `en` and
+/// no language at all are `en_us`. A name in the theme that `text-hyphen`
+/// does not have is none, as the reference stops there.
+fn hyphenation(value: &Value, language: Option<&str>) -> Option<Hyphens> {
+    let (written, the_document_s) = match value {
         Value::Bool(false) => return Some(Hyphens::Not),
-        Value::Text(name) => name.trim().replace('-', "_").to_ascii_lowercase(),
-        _ => String::new(),
+        Value::Text(name) if !name.is_empty() => (name.as_str(), false),
+        _ => (language.unwrap_or_default(), true),
     };
+    let name = written.trim().replace('-', "_").to_ascii_lowercase();
     let name = if name.is_empty() || name == "en" {
         "en_us"
     } else {
         name.as_str()
     };
-    let (known, engine) = LANGUAGES.iter().find(|(known, _)| *known == name)?;
-    Some(match engine {
-        Some(tag) => Hyphens::In(LanguageTag::new(tag).ok()?),
-        None => Hyphens::Undivided(known),
-    })
+    match LANGUAGES.iter().find(|(known, _)| *known == name) {
+        Some((_, Some(tag))) => LanguageTag::new(tag).ok().map(Hyphens::In),
+        Some((known, None)) => Some(Hyphens::Undivided(known)),
+        None if the_document_s => Some(Hyphens::Unknown(written.to_owned())),
+        None => None,
+    }
 }
 
 fn look(reader: &Reader<'_>) -> Look {
@@ -838,32 +864,107 @@ mod tests {
         assert_eq!(look.thematic_break.padding.top, pt(1.0));
     }
 
+    /// The theme the default makes with each of `files` read after it, as
+    /// `parent-theme.yml` and then `my-theme.yml`, for a document in
+    /// `language`, and what is reported of it.
+    fn after(files: &[&str], language: Option<&str>) -> (Theme, Vec<Meaningless>) {
+        let mut settings = library::settings("default").unwrap();
+        let names = ["parent-theme.yml", "my-theme.yml"];
+        for (file, name) in files.iter().zip(&names[names.len() - files.len()..]) {
+            settings
+                .read(
+                    &yaml::read(file).unwrap().unwrap(),
+                    &File {
+                        name: Rc::from(*name),
+                        ships: false,
+                        literal: false,
+                    },
+                    &mut crate::budget::Budget::default(),
+                )
+                .unwrap();
+        }
+        let reader = Reader::new(&settings).speaking(language);
+        let theme = theme(&reader, &Page::default()).unwrap();
+        (theme, reader.into_meaningless())
+    }
+
+    /// The language words are divided in under `theme`.
+    fn language_of(theme: &Theme) -> Option<String> {
+        theme
+            .typography()
+            .hyphenation
+            .as_ref()
+            .map(|tag| tag.as_str().to_owned())
+    }
+
     /// The language words are divided in under a theme that extends the
     /// default and sets `base_hyphens` to `value`, and what is reported of
     /// it.
     fn hyphens(value: &str) -> (Option<String>, Vec<Meaningless>) {
-        let mut settings = library::settings("default").unwrap();
-        settings
-            .read(
-                &yaml::read(&format!("base:\n  hyphens: {value}\n"))
-                    .unwrap()
-                    .unwrap(),
-                &File {
-                    name: Rc::from("my-theme.yml"),
-                    ships: false,
-                    literal: false,
-                },
-                &mut crate::budget::Budget::default(),
-            )
-            .unwrap();
-        let reader = Reader::new(&settings);
-        let theme = theme(&reader, &Page::default()).unwrap();
-        let language = theme
-            .typography()
-            .hyphenation
-            .as_ref()
-            .map(|tag| tag.as_str().to_owned());
-        (language, reader.into_meaningless())
+        let (theme, reported) = after(&[&format!("base:\n  hyphens: {value}\n")], None);
+        (language_of(&theme), reported)
+    }
+
+    /// Each key reported, with its file and line.
+    fn places(reported: &[Meaningless]) -> Vec<(&str, &str, usize)> {
+        reported
+            .iter()
+            .map(|key| (key.key.as_str(), &*key.place.file, key.place.line))
+            .collect()
+    }
+
+    #[test]
+    fn a_value_that_means_nothing_keeps_the_one_the_parent_theme_gave() {
+        let (theme, reported) = after(
+            &["base:\n  font-size: 12\n", "base:\n  font-size: abc\n"],
+            None,
+        );
+        assert!((theme.typography().text.size.points() - 12.0).abs() < 1e-9);
+        assert_eq!(places(&reported), [("base_font_size", "my-theme.yml", 2)]);
+    }
+
+    #[test]
+    fn a_language_that_means_nothing_keeps_the_one_the_parent_theme_gave() {
+        let (theme, reported) = after(
+            &["base:\n  hyphens: de\n", "base:\n  hyphens: en-GB\n"],
+            None,
+        );
+        assert_eq!(language_of(&theme).as_deref(), Some("de"));
+        assert_eq!(places(&reported), [("base_hyphens", "my-theme.yml", 2)]);
+    }
+
+    #[test]
+    fn true_is_the_document_s_language() {
+        for (lang, language) in [
+            (None, "en-us"),
+            (Some("de"), "de"),
+            (Some("EN-us"), "en-us"),
+            (Some("en"), "en-us"),
+            (Some(""), "en-us"),
+            (Some("pt"), "pt"),
+        ] {
+            let (theme, reported) = after(&["base:\n  hyphens: true\n"], lang);
+            assert_eq!(language_of(&theme).as_deref(), Some(language), "{lang:?}");
+            assert_eq!(reported, [], "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn a_named_language_is_not_the_document_s() {
+        let (theme, _) = after(&["base:\n  hyphens: fr\n"], Some("de"));
+        assert_eq!(language_of(&theme).as_deref(), Some("fr"));
+    }
+
+    #[test]
+    fn a_document_s_language_the_reference_does_not_know_is_reported_and_the_inherited_kept() {
+        let (theme, reported) = after(
+            &["base:\n  hyphens: de\n", "base:\n  hyphens: true\n"],
+            Some("xx"),
+        );
+        assert_eq!(language_of(&theme).as_deref(), Some("de"));
+        assert_eq!(places(&reported), [("base_hyphens", "my-theme.yml", 2)]);
+        let why = reported[0].why.as_deref().unwrap_or_default();
+        assert!(why.contains(r#""xx""#), "{why}");
     }
 
     #[test]
@@ -874,7 +975,7 @@ mod tests {
             ("en", "en-us"),
             ("''", "en-us"),
             ("true", "en-us"),
-            // Anything but text is the document's language, which is English.
+            // Anything but text is the document's language, here none.
             ("12", "en-us"),
             ("en_uk", "en-gb"),
             ("de1", "de"),

@@ -65,9 +65,9 @@ pub(crate) struct Setting {
     pub(crate) value: Value,
     /// Where that was given.
     pub(crate) place: Place,
-    /// What it had in the files that ship, before an author's file gave it
-    /// another. It is what counts when the author's means nothing.
-    pub(crate) shipped: Option<Value>,
+    /// What it had before, the latest last. Where what it has means
+    /// nothing, the latest of these that means something counts.
+    pub(crate) earlier: Vec<Value>,
     /// Whether an author's file gave it, and not one that ships.
     pub(crate) authored: bool,
     /// Which of the theme's changes gave it, so that what was worked out
@@ -157,7 +157,7 @@ impl Settings {
                     file: Rc::from("(the start of every theme)"),
                     line: 0,
                 },
-                shipped: None,
+                earlier: Vec::new(),
                 authored: false,
                 version: 0,
             });
@@ -273,23 +273,22 @@ impl Settings {
         let value = self
             .value_of(&key, given, &place, budget)
             .map_err(|spent| spent.at(place.line))?;
-        let shipped = if file.ships {
-            None
-        } else {
-            self.values.get(&key).and_then(|before| {
-                before
-                    .shipped
-                    .clone()
-                    .or_else(|| Some(before.value.clone()))
+        let earlier = self
+            .values
+            .remove(&key)
+            .map(|before| {
+                let mut earlier = before.earlier;
+                earlier.push(before.value);
+                earlier
             })
-        };
+            .unwrap_or_default();
         self.changes += 1;
         self.values.insert(
             key,
             Setting {
                 value,
                 place,
-                shipped,
+                earlier,
                 authored: !file.ships,
                 version: self.changes,
             },
@@ -862,7 +861,7 @@ mod tests {
     }
 
     #[test]
-    fn what_an_author_changes_remembers_what_shipped() {
+    fn each_value_a_key_had_before_is_remembered() {
         let mut settings = Settings::default();
         settings
             .read(
@@ -871,7 +870,7 @@ mod tests {
                 &mut Budget::default(),
             )
             .unwrap();
-        assert_eq!(settings.get("a").unwrap().shipped, None);
+        assert_eq!(settings.get("a").unwrap().earlier, []);
         for later in ["a: 2", "a: wrong"] {
             settings
                 .read(
@@ -881,6 +880,9 @@ mod tests {
                 )
                 .unwrap();
         }
-        assert_eq!(settings.get("a").unwrap().shipped, Some(Value::Number(1.0)));
+        assert_eq!(
+            settings.get("a").unwrap().earlier,
+            [Value::Number(1.0), Value::Number(2.0)]
+        );
     }
 }

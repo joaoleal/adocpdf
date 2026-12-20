@@ -165,6 +165,7 @@ pub(crate) fn of_the_theme(
         themes_dir: asked("pdf-themesdir"),
         fonts_dir: asked("pdf-fontsdir"),
         media: asked("media"),
+        language: asked("lang"),
         ..ThemeRequest::default()
     }
 }

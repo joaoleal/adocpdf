@@ -176,6 +176,9 @@ pub struct ThemeRequest {
     pub fonts_dir: Option<Asked>,
     /// What it is for: `screen`, `print` or `prepress`.
     pub media: Option<Asked>,
+    /// The language it is written in, `lang`: the one its theme divides
+    /// words in where the theme says only that they are divided.
+    pub language: Option<Asked>,
     /// The theme the command line names. It wins over the document's. A file
     /// it names is in the document's themes directory where there is one,
     /// and otherwise where the program runs, not beside the document.

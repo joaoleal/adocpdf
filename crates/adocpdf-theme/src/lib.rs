@@ -117,6 +117,7 @@ impl ShippedThemes {
                 catalog: &mut catalog,
                 named: &mut named,
                 limits,
+                language: request.language.as_ref(),
             };
             let Some((theme, refused)) = section.theme(&name, &default)? else {
                 continue;
@@ -372,6 +373,9 @@ struct Section<'s, 'f> {
     catalog: &'s mut FontCatalog,
     named: &'s mut std::collections::BTreeSet<&'static str>,
     limits: &'s ThemeLimits,
+    /// The language the document is written in, which a section's theme
+    /// divides words in as the document's does.
+    language: Option<&'s Asked>,
 }
 
 impl Section<'_, '_> {
@@ -430,8 +434,11 @@ impl Section<'_, '_> {
         // not the one the document asks for.
         *self.catalog = catalog::with_places_named(added, &found.settings);
         catalog::stand_ins_named(&found.settings, self.named);
-        let (theme, refused) =
-            asked::theme(&found.settings, name, &ThemeRequest::default(), self.limits)?;
+        let request = ThemeRequest {
+            language: self.language.cloned(),
+            ..ThemeRequest::default()
+        };
+        let (theme, refused) = asked::theme(&found.settings, name, &request, self.limits)?;
         Ok(Some((theme, refused)))
     }
 }

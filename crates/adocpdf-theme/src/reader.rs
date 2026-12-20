@@ -45,8 +45,8 @@ const STYLES: [(&str, FontStyle); 5] = [
 
 /// Reads settings, and keeps what it could make nothing of.
 ///
-/// A value that means nothing counts as the one that shipped, so one mistake in
-/// an author's file costs one property and never a page.
+/// A value that means nothing counts as the one its key had before, so one
+/// mistake in an author's file costs one property and never a page.
 #[derive(Debug)]
 pub(crate) struct Reader<'a> {
     settings: &'a Settings,
@@ -56,6 +56,8 @@ pub(crate) struct Reader<'a> {
     asked: RefCell<BTreeSet<String>>,
     /// The limits of the render.
     limits: ThemeLimits,
+    /// The language the document is written in, as it wrote it.
+    language: Option<String>,
 }
 
 impl<'a> Reader<'a> {
@@ -65,7 +67,19 @@ impl<'a> Reader<'a> {
             meaningless: RefCell::new(Vec::new()),
             asked: RefCell::new(BTreeSet::new()),
             limits: ThemeLimits::default(),
+            language: None,
         }
+    }
+
+    /// The same, for a document written in `language`.
+    pub(crate) fn speaking(mut self, language: Option<&str>) -> Self {
+        self.language = language.map(str::to_owned);
+        self
+    }
+
+    /// The language the document is written in, as it wrote it.
+    pub(crate) fn language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 
     /// The same, within `limits`.
@@ -117,7 +131,13 @@ impl<'a> Reader<'a> {
                 place: setting.place.clone(),
             });
         }
-        setting.shipped.as_ref().and_then(read)
+        setting.earlier.iter().rev().find_map(read)
+    }
+
+    /// What `key` had before its value, as `read` understands it: the latest
+    /// earlier value that means something.
+    pub(crate) fn inherited<T>(&self, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        self.settings.get(key)?.earlier.iter().rev().find_map(read)
     }
 
     /// Reports `key` for `why`, though what it has is taken.
@@ -137,8 +157,9 @@ impl<'a> Reader<'a> {
     }
 
     /// The text `key` has, where it is at most `most` characters long, the
-    /// limit called `limit`. Longer text is reported by its length, and what
-    /// the files that ship give counts in its place.
+    /// limit called `limit`. Longer text is reported by its length, and the
+    /// latest text the key had before that is short enough counts in its
+    /// place.
     pub(crate) fn text_of_at_most(&self, key: &str, most: usize, limit: &str) -> Option<String> {
         let text = self.text(key)?;
         let length = text.chars().count();
@@ -159,10 +180,11 @@ impl<'a> Reader<'a> {
         });
         drop(meaningless);
         setting
-            .shipped
-            .as_ref()
+            .earlier
+            .iter()
+            .rev()
             .map(Value::to_text)
-            .filter(|text| text.chars().count() <= most)
+            .find(|text| text.chars().count() <= most)
     }
 
     /// What the first of `keys` to have anything has.
