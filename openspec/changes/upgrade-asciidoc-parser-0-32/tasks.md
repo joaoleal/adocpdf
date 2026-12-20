@@ -201,6 +201,19 @@
       ends. 18 of 18 jobs pass; line coverage 97.34%. The properties pass
       at 50,000 cases.
 
+- [ ] 7.8 Find the line an index term or an anchor stands on without
+      reading back over the text before it. 7.7 counted the line endings in
+      everything written so far at each one, so a `[subs=+macros]` listing
+      of many `[[a]]` or `(((t)))` lines took time quadratic in its length,
+      and nothing in `cost` bounds either. Write a failing timing test
+      first, through the public parser, then keep a count of line endings
+      as text is gathered, committed and trimmed. *Verified by:* the timing
+      test; a test and a property that the kept count agrees with a full
+      recount through quotes, passthroughs, character references, hard
+      breaks and trailing whitespace; the existing blank-ends tests
+      unchanged; the gate, and `PROPTEST_CASES=50000 cargo test -p
+      adocpdf-asciidoc --lib properties::`.
+
 ## Workflow follow-up
 
 - Archive `settle-the-default-look-review` before this change: the
