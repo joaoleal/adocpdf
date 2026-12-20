@@ -221,7 +221,7 @@
       line after it is two on; that is how it was before, and was left.
       18 of 18 jobs pass; line coverage 98.01%.
 
-- [ ] 7.9 Draw a listing whose only line held an index term or an anchor
+- [x] 7.9 Draw a listing whose only line held an index term or an anchor
       as one line, not as an empty box (design §10, "A block of one empty
       line"). Its content is the empty string, as an empty listing's is,
       so the model carries whether the block holds a line at all, set by
@@ -236,6 +236,12 @@
       same text from `pdftotext`; the corpus byte-identical; the gate,
       and `PROPTEST_CASES=50000 cargo test -p adocpdf-asciidoc --lib
       properties::`.
+      *Outcome:* at 60 dpi the box is 33 px for `(((term)))` alone, for
+      `[[x]]` alone and for `(((term)))` alone fitted, 45 px for two held
+      lines and 23 px for an empty listing, the same as Asciidoctor PDF
+      in each case, and `pdftotext` gives the same text. The corpus is
+      unchanged. 18 of 18 jobs pass; line coverage 98.00%. The
+      properties pass at 50,000 cases.
 
 ## Workflow follow-up
 
