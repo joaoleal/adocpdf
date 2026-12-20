@@ -881,3 +881,20 @@ fn a_line_holding_only_a_no_break_space_stays_at_a_verbatim_blocks_ends() {
         "\u{a0}\ncode\n\u{a0}"
     );
 }
+
+#[test]
+fn a_listing_full_of_anchors_or_index_terms_is_mapped_in_moments() {
+    // Each one notes the line it stood on, and finding that line must not
+    // mean reading back over every line before it.
+    for held in ["[[a]]", "(((t)))"] {
+        let source = format!(
+            "[subs=+macros]\n----\n{}----\n",
+            format!("{held}\n").repeat(20_000)
+        );
+        let started = std::time::Instant::now();
+        let text = first_text(&source);
+        let elapsed = started.elapsed();
+        assert_eq!(text, "\n".repeat(19_999), "{held}");
+        assert!(elapsed.as_secs() < 2, "{held}: {elapsed:?}");
+    }
+}
