@@ -21,11 +21,11 @@ use adocpdf_core::fonts::FontCatalog;
 use adocpdf_core::style::FontStyle;
 use adocpdf_core::typography::FontFamily;
 use adocpdf_domain::limits::raise;
-use typst::foundations::Bytes;
+use typst::foundations::{Bytes, Str, UnicodeNormalForm};
 use typst::layout::Abs;
 use typst::text::{
     Font, FontBook, FontInfo, FontInstance, FontStretch, FontStyle as Slant, FontVariant,
-    FontVariations, FontWeight,
+    FontVariations, FontWeight, is_default_ignorable,
 };
 
 /// The face compiled into the binary: DejaVu Sans 2.37, under the Bitstream
@@ -259,15 +259,24 @@ impl Fonts {
         fallbacks: &[FontFamily],
         style: FontStyle,
     ) -> f64 {
-        let first = self.find(family, style).or_else(|| self.last());
-        let behind = fallbacks
-            .iter()
-            .filter_map(|fallback| self.find(fallback, style).or_else(|| self.any(fallback)));
+        let nearest = |family| {
+            self.find(family, style)
+                .or_else(|| self.nearest(family, style))
+        };
+        let first = nearest(family).or_else(|| self.last());
+        let behind = fallbacks.iter().filter_map(nearest);
         first
             .into_iter()
             .chain(behind)
             .chain(self.last())
-            .find_map(|font| advances(font, cluster))
+            .find_map(|font| {
+                // The shaper composes a letter and a mark the font has only
+                // as one, as `é` from `e` and U+0301.
+                advances(font, cluster).or_else(|| {
+                    let composed = Str::from(cluster).normalize(UnicodeNormalForm::Nfc);
+                    advances(font, composed.as_str())
+                })
+            })
             .or_else(|| {
                 let boxed = drawn(first?).x_advance(0)?.get();
                 let count = u32::try_from(cluster.chars().count()).ok()?;
@@ -276,10 +285,20 @@ impl Fonts {
             .unwrap_or_default()
     }
 
-    /// The face of `family` loaded first, in whatever style: what the engine
-    /// sets a fallback in that has no face in the style asked for.
-    fn any(&self, family: &FontFamily) -> Option<&Font> {
-        let (.., index) = self.names.iter().find(|(name, ..)| name == family)?;
+    /// The face of `family` nearest to `style`, as the engine chooses one
+    /// where the family has none in it: the same slant first, then the same
+    /// weight.
+    fn nearest(&self, family: &FontFamily, style: FontStyle) -> Option<&Font> {
+        let (.., index) = self
+            .names
+            .iter()
+            .filter(|(name, ..)| name == family)
+            .min_by_key(|(_, face, _)| {
+                (
+                    face.is_italic() != style.is_italic(),
+                    face.is_bold() != style.is_bold(),
+                )
+            })?;
         self.parsed.get(*index)
     }
 
@@ -346,31 +365,25 @@ fn last_resort() -> Option<(Font, FontFamily)> {
 }
 
 /// How wide `cluster` is in `font`, as a share of the size, where `font` has
-/// every character of it. A character nothing draws, such as a joiner, need
-/// not be there.
+/// every character of it. A character the shaper hides, a joiner, a
+/// variation selector or any other that Unicode says may be ignored, has no
+/// width, whether the font has it or not.
 fn advances(font: &Font, cluster: &str) -> Option<f64> {
     let font = drawn(font);
     let face = font.ttf();
     let units = f64::from(face.units_per_em());
     cluster
         .chars()
-        .map(|letter| match face.glyph_index(letter) {
-            Some(glyph) => Some(thousandths(
+        .map(|letter| {
+            if is_default_ignorable(letter) {
+                return Some(0.0);
+            }
+            let glyph = face.glyph_index(letter)?;
+            Some(thousandths(
                 f64::from(face.glyph_hor_advance(glyph)?) / units,
-            )),
-            None if is_invisible(letter) => Some(0.0),
-            None => None,
+            ))
         })
         .sum()
-}
-
-/// Whether `letter` is one that is never drawn: a joiner, a variation
-/// selector or a zero-width space.
-const fn is_invisible(letter: char) -> bool {
-    matches!(
-        letter,
-        '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FE00}'..='\u{FE0F}'
-    )
 }
 
 /// `font` as it is drawn. The size matters only to a font that changes its

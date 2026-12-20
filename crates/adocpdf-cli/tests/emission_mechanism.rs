@@ -394,3 +394,103 @@ fn a_wide_word_is_divided_into_whole_characters_and_never_inside_one() {
     }
     assert!(cut.is_empty(), "characters cut in two: {cut:?}");
 }
+
+// Measuring a character as the engine draws it.
+
+/// The fonts of the shipped theme called `name`.
+fn shipped_fonts(name: &str) -> Fonts {
+    use adocpdf_domain::error::SourceLocation;
+    use adocpdf_domain::ports::Asked;
+
+    let request = ThemeRequest {
+        theme: Some(Asked {
+            value: name.to_owned(),
+            location: SourceLocation::new(2, 1),
+        }),
+        ..ThemeRequest::default()
+    };
+    let loaded = ShippedThemes::new()
+        .load(
+            &request,
+            &NoThemeFiles,
+            &adocpdf_domain::limits::ThemeLimits::default(),
+        )
+        .expect("the theme ships");
+    Fonts::load(loaded.themes.fonts())
+}
+
+/// How wide `cluster` is in `family`, regular unless `style` says, with no
+/// fallbacks.
+fn measured(
+    fonts: &Fonts,
+    cluster: &str,
+    family: &str,
+    style: adocpdf_core::style::FontStyle,
+) -> f64 {
+    let family = adocpdf_core::typography::FontFamily::new(family).unwrap();
+    fonts.cluster_width(cluster, &family, &[], style)
+}
+
+#[test]
+fn a_character_the_engine_hides_is_counted_as_no_width() {
+    use adocpdf_core::style::FontStyle::Normal;
+
+    let fonts = shipped_fonts("default");
+    let a = measured(&fonts, "a", "Noto Serif", Normal);
+    for hidden in [
+        "\u{E0100}",
+        "\u{34F}",
+        "\u{FEFF}",
+        "\u{200E}",
+        "\u{2061}",
+        "\u{180F}",
+    ] {
+        let with = measured(&fonts, &format!("a{hidden}"), "Noto Serif", Normal);
+        assert!(
+            (with - a).abs() < 1e-9,
+            "{}: {with} where a alone is {a}",
+            hidden.escape_unicode()
+        );
+    }
+}
+
+#[test]
+fn a_style_the_family_has_no_face_for_is_measured_in_its_nearest_face() {
+    use adocpdf_core::fonts::{FontCatalog, FontData, FontFace};
+    use adocpdf_core::style::FontStyle::{Bold, Normal};
+    use adocpdf_core::typography::FontFamily;
+
+    // M+ 1p has the kana, and the last resort has not; the family has a
+    // regular face and no bold one.
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../adocpdf-theme/assets/fonts/mplus1p-regular-fallback.ttf");
+    let catalog = FontCatalog::new().with_face(
+        FontFamily::new("Kana").unwrap(),
+        Normal,
+        FontFace {
+            file: "kana.ttf".to_owned(),
+            data: FontData::new(std::fs::read(file).unwrap()),
+        },
+    );
+    let fonts = Fonts::load(&catalog);
+    let regular = measured(&fonts, "\u{3042}", "Kana", Normal);
+    let bold = measured(&fonts, "\u{3042}", "Kana", Bold);
+    assert!(regular > 0.9, "{regular}");
+    assert!(
+        (bold - regular).abs() < 1e-9,
+        "{bold} where the regular face gives {regular}"
+    );
+}
+
+#[test]
+fn a_letter_and_a_mark_the_font_has_only_composed_are_measured_composed() {
+    use adocpdf_core::style::FontStyle::Normal;
+
+    let fonts = shipped_fonts("default");
+    let composed = measured(&fonts, "\u{E9}", "M+ 1mn", Normal);
+    let written = measured(&fonts, "e\u{301}", "M+ 1mn", Normal);
+    assert!(
+        (written - composed).abs() < 1e-9,
+        "{written} where the composed letter is {composed}"
+    );
+}

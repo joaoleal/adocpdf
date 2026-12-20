@@ -249,7 +249,7 @@ pub(crate) fn pieces(
     widths: &[f64],
 ) -> Vec<Piece> {
     let letters: Vec<char> = text.chars().collect();
-    let inside = continuing(text);
+    let inside = continuing(state.last, text);
     let wide = wide_letters(&letters, *state, tokens, widths);
     let last_wide = tokens.last_wide;
     tokens.last_wide = wide.last().copied().unwrap_or(last_wide);
@@ -498,13 +498,19 @@ fn between(
 
 /// For each character of `text`, whether it continues the grapheme cluster
 /// of the one before it: what a reader takes for one character, as the
-/// engine finds them. A line never ends inside one.
-fn continuing(text: &str) -> Vec<bool> {
-    let mut continues = Vec::with_capacity(text.len());
-    for cluster in Str::from(text).clusters() {
+/// engine finds them. A line never ends inside one. `last` is the character
+/// the text before ended in, which the first of `text` may continue: a mark
+/// after a change of formatting.
+fn continuing(last: Option<char>, text: &str) -> Vec<bool> {
+    let whole: String = last.into_iter().chain(text.chars()).collect();
+    let mut continues = Vec::with_capacity(whole.len());
+    for cluster in Str::from(whole).clusters() {
         if let Value::Str(cluster) = cluster {
             continues.extend(cluster.chars().enumerate().map(|(at, _)| at > 0));
         }
+    }
+    if last.is_some() {
+        continues.remove(0);
     }
     continues
 }
@@ -624,6 +630,21 @@ mod tests {
             divided("e\u{301}f", 1.5),
             [text("e\u{301}"), Piece::Open, text("f")]
         );
+    }
+
+    #[test]
+    fn a_mark_after_a_change_of_run_stays_with_the_letter_before_it() {
+        for (letter, mark) in [("e", "\u{301}"), ("\u{1F44D}", "\u{1F3FD}")] {
+            let mut tokens = Tokens::new(1.5);
+            let runs = [format!("xx{letter}"), format!("{mark}yy")];
+            let written = written(&[runs[0].as_str(), runs[1].as_str()], &mut tokens);
+            assert_ne!(
+                written[1].first(),
+                Some(&Piece::Open),
+                "{}: {written:?}",
+                mark.escape_unicode()
+            );
+        }
     }
 
     #[test]
