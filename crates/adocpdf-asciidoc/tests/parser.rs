@@ -793,3 +793,18 @@ fn a_listing_keeps_the_line_a_concealed_index_term_left_blank() {
         "\ncode"
     );
 }
+
+#[test]
+fn a_verbatim_paragraph_drops_lines_left_blank_at_its_ends() {
+    // Asciidoctor trims a verbatim block's blank ends after substitution,
+    // paragraphs included.
+    for style in ["source", "listing", "literal"] {
+        assert_eq!(
+            first_text(&format!(
+                "[{style},subs=+attributes]\n{{empty}}\ncode\n{{empty}}\n"
+            )),
+            "code",
+            "{style}"
+        );
+    }
+}
