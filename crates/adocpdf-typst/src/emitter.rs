@@ -319,10 +319,7 @@ impl Emitter<'_> {
         let cased = style
             .letter_case
             .map_or_else(|| plain.clone(), |case| case.apply(&plain));
-        cased
-            .chars()
-            .map(|letter| self.styles.width(letter, style))
-            .sum()
+        self.styles.widths(&cased, style).iter().sum()
     }
 
     /// Writes what `write` does in a place `narrower` points narrower than
@@ -906,11 +903,7 @@ impl Emitter<'_> {
 
     /// Whether `text` is wider than any line, set in `style`.
     fn is_wide(&self, text: &InlineText, style: &TextStyle) -> bool {
-        let across: f64 = text
-            .plain_text()
-            .chars()
-            .map(|letter| self.styles.width(letter, style))
-            .sum();
+        let across: f64 = self.styles.widths(&text.plain_text(), style).iter().sum();
         across > self.widest()
     }
 

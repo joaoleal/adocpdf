@@ -237,17 +237,17 @@ impl Tokens {
 
 /// Divides `text`, which follows the text `state` describes, into pieces
 /// that end lines where the reference ends them, and moves `state` to its
-/// end. A token wider than a line, as `width` measures its characters and
-/// `tokens` its runs, gets a line of its own and may end one between any two
-/// characters.
+/// end. A token wider than a line, as `widths` measures its characters, one
+/// for each, and `tokens` its runs, gets a line of its own and may end one
+/// between any two characters.
 pub(crate) fn pieces(
     text: &str,
     state: &mut State,
     tokens: &mut Tokens,
-    width: impl Fn(char) -> f64,
+    widths: &[f64],
 ) -> Vec<Piece> {
     let letters: Vec<char> = text.chars().collect();
-    let wide = wide_letters(&letters, *state, tokens, &width);
+    let wide = wide_letters(&letters, *state, tokens, widths);
     let last_wide = tokens.last_wide;
     tokens.last_wide = wide.last().copied().unwrap_or(last_wide);
     let is_wide = |index: usize| {
@@ -316,7 +316,7 @@ fn wide_letters(
     letters: &[char],
     mut state: State,
     tokens: &mut Tokens,
-    width: impl Fn(char) -> f64,
+    widths: &[f64],
 ) -> Vec<bool> {
     let mut wide = vec![false; letters.len()];
     let mut start = 0;
@@ -337,7 +337,7 @@ fn wide_letters(
         if is_reference_space(letter) || letter == ZERO_WIDTH_SPACE {
             start = index + 1;
         } else if letter != SOFT_HYPHEN {
-            let letter = width(letter);
+            let letter = widths.get(index).copied().unwrap_or_default();
             here += letter;
             tokens.across += letter;
         }
@@ -507,8 +507,13 @@ mod tests {
             text,
             &mut State::default(),
             &mut Tokens::new(widest),
-            |_| 1.0,
+            &ones(text),
         )
+    }
+
+    /// A width of one for each character of `text`.
+    fn ones(text: &str) -> Vec<f64> {
+        vec![1.0; text.chars().count()]
     }
 
     fn text(text: &str) -> Piece {
@@ -608,10 +613,10 @@ mod tests {
     fn what_came_before_decides_where_the_next_text_may_end_a_line() {
         let mut state = State::default();
         let mut tokens = Tokens::new(100.0);
-        pieces("one/", &mut state, &mut tokens, |_| 1.0);
+        pieces("one/", &mut state, &mut tokens, &ones("one/"));
 
         assert_eq!(
-            pieces("two", &mut state, &mut tokens, |_| 1.0),
+            pieces("two", &mut state, &mut tokens, &ones("two")),
             [Piece::Hold, text("two")]
         );
     }
@@ -632,7 +637,7 @@ mod tests {
         tokens.restart();
         let mut state = State::default();
         runs.iter()
-            .map(|run| pieces(run, &mut state, tokens, |_| 1.0))
+            .map(|run| pieces(run, &mut state, tokens, &ones(run)))
             .collect()
     }
 
@@ -694,10 +699,10 @@ mod tests {
         let mut tokens = Tokens::new(5.0);
         tokens.restart();
         let mut state = State::default();
-        pieces("x aaa", &mut state, &mut tokens, |_| 1.0);
+        pieces("x aaa", &mut state, &mut tokens, &ones("x aaa"));
         tokens.line_break();
         let mut state = State::default();
-        pieces("aaa", &mut state, &mut tokens, |_| 1.0);
+        pieces("aaa", &mut state, &mut tokens, &ones("aaa"));
         assert!(!tokens.misjudged());
         tokens.forget();
         assert!(!tokens.misjudged());

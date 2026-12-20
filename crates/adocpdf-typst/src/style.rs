@@ -14,6 +14,8 @@ use adocpdf_core::style::{
 };
 use adocpdf_core::typography::FontFamily;
 
+use typst::foundations::{Str, Value};
+
 use crate::fonts::{Fonts, LAST_RESORT_FAMILY, Reach};
 use crate::markup::string_literal;
 
@@ -36,6 +38,9 @@ pub(crate) struct Styles<'a> {
     fonts: &'a Fonts,
     /// What follows a typeface in every list of them.
     behind: Vec<String>,
+    /// The theme's fallback families, in order: where the engine looks for
+    /// a character a typeface lacks.
+    fallbacks: Vec<FontFamily>,
     used: RefCell<BTreeSet<(FontFamily, FontStyle)>>,
     /// The paragraph the text being written is in, once its faces are known.
     paragraph: Cell<Option<Paragraph>>,
@@ -78,6 +83,7 @@ impl<'a> Styles<'a> {
         Self {
             fonts,
             behind,
+            fallbacks: catalog.fallbacks().to_vec(),
             used: RefCell::default(),
             paragraph: Cell::new(None),
             seen: Cell::new(Seen::default()),
@@ -159,6 +165,28 @@ impl<'a> Styles<'a> {
     /// How wide `letter` is in `style`, in points.
     pub(crate) fn width(&self, letter: char, style: &TextStyle) -> f64 {
         self.fonts.width(letter, &style.family, style.style) * style.size.points()
+    }
+
+    /// How wide each character of `text` is drawn in `style`, in points. A
+    /// character made of several has its width on the first of them, and
+    /// the rest have none.
+    pub(crate) fn widths(&self, text: &str, style: &TextStyle) -> Vec<f64> {
+        let size = style.size.points();
+        let mut widths = Vec::with_capacity(text.len());
+        for cluster in Str::from(text).clusters() {
+            let Value::Str(cluster) = cluster else {
+                continue;
+            };
+            let width = self.fonts.cluster_width(
+                cluster.as_str(),
+                &style.family,
+                &self.fallbacks,
+                style.style,
+            );
+            widths.push(width * size);
+            widths.extend(cluster.chars().skip(1).map(|_| 0.0));
+        }
+        widths
     }
 
     /// Something that cannot be seen on a line, which reaches `below` further

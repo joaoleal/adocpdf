@@ -237,7 +237,7 @@ The user decided these on 2026-12-19 (design D11).
 
 ## 6. Characters no typeface has
 
-- [ ] 6.1 Measure each grapheme cluster as the engine draws it: in the
+- [x] 6.1 Measure each grapheme cluster as the engine draws it: in the
       first of the text's family, the theme's fallbacks and the last
       resort to have all of it, and otherwise as one box, the .notdef of
       the text's face, for each of its code points, as Typst's
@@ -247,5 +247,9 @@ The user decided these on 2026-12-19 (design D11).
       a word of family emoji and a word of Devanagari, under the default
       theme, are divided inside the margin; a word of emoji under
       `default-with-font-fallbacks` is too.
-- [ ] 6.2 Remove the open problem from the differences file.
+      Outcome, 2026-12-20: both programs draw .notdef boxes half an em
+      wide. They agree on one emoji, a flag and `कि`. For a family emoji
+      the reference draws three boxes and ours five, because the engine
+      boxes the joiners too; that is put to the user.
+- [x] 6.2 Remove the open problem from the differences file.
 - [ ] 6.3 Run `scripts/ci/gate.sh`. Verified by it passing.

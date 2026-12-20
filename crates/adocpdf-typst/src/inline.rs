@@ -347,9 +347,8 @@ impl<'a> Inline<'a> {
     /// nowhere else.
     fn broken(&self, text: &str, style: &TextStyle) -> String {
         let mut state = self.breaks.get();
-        let pieces = breaks::pieces(text, &mut state, &mut self.tokens.borrow_mut(), |letter| {
-            self.styles.width(letter, style)
-        });
+        let widths = self.styles.widths(text, style);
+        let pieces = breaks::pieces(text, &mut state, &mut self.tokens.borrow_mut(), &widths);
         self.breaks.set(state);
         let mut parts: Vec<String> = pieces
             .into_iter()

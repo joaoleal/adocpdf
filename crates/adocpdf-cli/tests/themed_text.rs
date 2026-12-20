@@ -133,6 +133,57 @@ fn a_word_wider_than_the_page_is_divided_only_between_whole_characters() {
     assert!(cut.is_empty(), "characters cut in two: {cut:#?}");
 }
 
+/// The right edge of the page's text under the default theme, in points.
+const RIGHT_MARGIN: f64 = 547.04;
+
+/// Each line of `pages` that runs past the right margin, with its right edge.
+fn past_the_margin(pages: &[Page]) -> Vec<(String, f64)> {
+    pages
+        .iter()
+        .flat_map(Page::lines)
+        .filter(|line| line.right > RIGHT_MARGIN + 0.01)
+        .map(|line| (line.text.escape_unicode().to_string(), line.right))
+        .collect()
+}
+
+#[test]
+fn a_word_of_characters_no_typeface_has_is_divided_inside_the_margin() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let ki = "\u{915}\u{93F}";
+    for (what, word) in [
+        ("family emoji", family.repeat(40)),
+        ("Devanagari", ki.repeat(80)),
+    ] {
+        for (place, pages) in [
+            (
+                "a paragraph",
+                layout::render(&format!("{word} and more.\n")),
+            ),
+            ("an abstract", abstract_of(&format!("{word} and more."))),
+        ] {
+            assert!(pages[0].lines().len() >= 2, "{what} in {place}");
+            assert_eq!(past_the_margin(&pages), [], "{what} in {place}");
+        }
+    }
+}
+
+#[test]
+fn a_word_of_characters_only_a_fallback_font_has_is_divided_inside_the_margin() {
+    let word = "\u{1F468}".repeat(60);
+    for (place, body) in [
+        ("a paragraph", format!("{word} and more.\n")),
+        (
+            "an abstract",
+            format!("[abstract]\n--\n{word} and more.\n--\n"),
+        ),
+    ] {
+        let pages = layout::render(&format!(
+            "= Title\n:pdf-theme: default-with-font-fallbacks\n\n{body}"
+        ));
+        assert_eq!(past_the_margin(&pages), [], "{place}");
+    }
+}
+
 #[test]
 fn formatting_across_the_end_of_an_abstract_s_first_line_goes_on_in_the_next() {
     let words = "seven or eight ordinary words for each one of these ".repeat(4);

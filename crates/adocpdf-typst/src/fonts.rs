@@ -243,6 +243,46 @@ impl Fonts {
         .unwrap_or_default()
     }
 
+    /// How wide `cluster`, one grapheme cluster, is drawn in `family` and
+    /// `style`, as a share of the size.
+    ///
+    /// The engine sets it in the first of `family`, `fallbacks` and the last
+    /// resort to have every character of it, and where none has, draws a box,
+    /// the .notdef of `family`'s face, for each of its characters. A word of
+    /// such characters is as wide as those boxes, and is divided where they
+    /// reach the margin.
+    #[must_use]
+    pub fn cluster_width(
+        &self,
+        cluster: &str,
+        family: &FontFamily,
+        fallbacks: &[FontFamily],
+        style: FontStyle,
+    ) -> f64 {
+        let first = self.find(family, style).or_else(|| self.last());
+        let behind = fallbacks
+            .iter()
+            .filter_map(|fallback| self.find(fallback, style).or_else(|| self.any(fallback)));
+        first
+            .into_iter()
+            .chain(behind)
+            .chain(self.last())
+            .find_map(|font| advances(font, cluster))
+            .or_else(|| {
+                let boxed = drawn(first?).x_advance(0)?.get();
+                let count = u32::try_from(cluster.chars().count()).ok()?;
+                Some(thousandths(boxed) * f64::from(count))
+            })
+            .unwrap_or_default()
+    }
+
+    /// The face of `family` loaded first, in whatever style: what the engine
+    /// sets a fallback in that has no face in the style asked for.
+    fn any(&self, family: &FontFamily) -> Option<&Font> {
+        let (.., index) = self.names.iter().find(|(name, ..)| name == family)?;
+        self.parsed.get(*index)
+    }
+
     fn find(&self, family: &FontFamily, style: FontStyle) -> Option<&Font> {
         let (.., index) = self
             .names
@@ -303,6 +343,34 @@ fn last_resort() -> Option<(Font, FontFamily)> {
     let font = Font::new(Bytes::new(LAST_RESORT), 0)?;
     let family = FontFamily::new(LAST_RESORT_FAMILY).ok()?;
     Some((font, family))
+}
+
+/// How wide `cluster` is in `font`, as a share of the size, where `font` has
+/// every character of it. A character nothing draws, such as a joiner, need
+/// not be there.
+fn advances(font: &Font, cluster: &str) -> Option<f64> {
+    let font = drawn(font);
+    let face = font.ttf();
+    let units = f64::from(face.units_per_em());
+    cluster
+        .chars()
+        .map(|letter| match face.glyph_index(letter) {
+            Some(glyph) => Some(thousandths(
+                f64::from(face.glyph_hor_advance(glyph)?) / units,
+            )),
+            None if is_invisible(letter) => Some(0.0),
+            None => None,
+        })
+        .sum()
+}
+
+/// Whether `letter` is one that is never drawn: a joiner, a variation
+/// selector or a zero-width space.
+const fn is_invisible(letter: char) -> bool {
+    matches!(
+        letter,
+        '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FE00}'..='\u{FE0F}'
+    )
 }
 
 /// `font` as it is drawn. The size matters only to a font that changes its

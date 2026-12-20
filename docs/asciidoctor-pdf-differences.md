@@ -1116,12 +1116,6 @@ missing content of lists and captions.
 The points at which words are divided have not been compared with Asciidoctor
 PDF's, which uses other rules for each language.
 
-### Characters no typeface has
-
-A character that no typeface of the theme has counts as no width. A word
-made of such characters, such as emoji under the default theme, is never
-divided, and runs past the right margin.
-
 ### Theme keys that wait for a construct
 
 Asciidoctor PDF's themes have keys for tables, headers and footers, images,
